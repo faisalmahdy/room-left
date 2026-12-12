@@ -1,0 +1,252 @@
+//! Reads Grok's billing-period usage.
+//!
+//! Two routes, the same answer. Newer Grok CLIs answer `x.ai/billing` over their
+//! agent protocol (`grok agent stdio`). Others do not have that method, and then
+//! the figure comes from the billing endpoint the CLI itself calls, with the
+//! sign-in the CLI saved. Either way the sign-in is the CLI's: Sisa never creates
+//! one, and the token never leaves the request it was read for.
+
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::model::*;
+
+pub const AGENT_ARGS: [&str; 2] = ["agent", "stdio"];
+pub const METHOD: &str = "x.ai/billing";
+pub const BILLING_URL: &str = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
+/// JSON-RPC's "method not found": this CLI cannot answer `x.ai/billing`.
+pub const METHOD_NOT_FOUND: i64 = -32601;
+
+pub fn initialize(id: u64) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "fs": { "readTextFile": false, "writeTextFile": false },
+                "terminal": false
+            },
+            "_meta": {
+                "startupHints": { "nonInteractive": true, "skipGitStatus": true, "skipProjectLayout": true },
+                "clientType": "sisa",
+                "clientVersion": env!("CARGO_PKG_VERSION")
+            }
+        }
+    })
+}
+
+pub fn request(id: u64) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": METHOD, "params": {} })
+}
+
+/// The CLI's saved sign-in, as much of it as the billing request needs.
+pub struct Credential {
+    pub token: String,
+    pub user_id: String,
+}
+
+// Never printed: a credential has no business in a log or an error message.
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Credential(…)")
+    }
+}
+
+/// Picks the sign-in out of the Grok CLI's `auth.json`. `None` if there is none
+/// the billing endpoint accepts.
+pub fn credential(auth_json: &str) -> Option<Credential> {
+    let root: Value = serde_json::from_str(auth_json).ok()?;
+    let mut scopes: Vec<(&String, &Value)> =
+        root.as_object()?.iter().filter(|(key, _)| key.starts_with("https://auth.x.ai::")).collect();
+    scopes.sort_by_key(|(key, _)| key.as_str());
+    let entry = scopes.first()?.1;
+    if entry.get("auth_mode").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("web_login")) {
+        return None;
+    }
+    let token = entry.get("key")?.as_str().filter(|s| !s.is_empty())?;
+    let user_id = entry.get("user_id")?.as_str().filter(|s| !s.is_empty())?;
+    Some(Credential { token: token.to_string(), user_id: user_id.to_string() })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Billing {
+    config: Option<Config>,
+    subscription_tier: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    credit_usage_percent: Option<f64>,
+    current_period: Option<Period>,
+    #[serde(default)]
+    product_usage: Vec<Product>,
+    billing_period_start: Option<String>,
+    billing_period_end: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Period {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    start: Option<String>,
+    end: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Product {
+    product: Option<String>,
+    usage_percent: Option<f64>,
+}
+
+/// Turns a billing answer into a reading. Accepts the bare object the endpoint
+/// returns and the `{"result": …}` wrapper the agent protocol adds.
+pub fn read(body: &Value, now: DateTime<Utc>) -> Result<Reading, ReadError> {
+    let unreadable = || ReadError::Unreadable("Couldn't read Grok's usage answer.".into());
+    let inner = body.get("result").filter(|v| v.is_object()).unwrap_or(body);
+    let billing: Billing = serde_json::from_value(inner.clone()).map_err(|_| unreadable())?;
+    let config = billing.config.ok_or_else(unreadable)?;
+
+    let parse = |text: &Option<String>| {
+        text.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|d| d.with_timezone(&Utc))
+    };
+    let period = config.current_period.as_ref();
+    let start = parse(&period.and_then(|p| p.start.clone()).or(config.billing_period_start));
+    // No real end date, no row: a reset time is never made up.
+    let end = parse(&period.and_then(|p| p.end.clone()).or(config.billing_period_end))
+        .ok_or_else(unreadable)?;
+    let length_secs = start.map(|s| (end - s).num_seconds()).filter(|secs| *secs > 0);
+
+    // The endpoint leaves the percentage out when it is zero.
+    let used = match (config.credit_usage_percent, period) {
+        (Some(percent), _) => percent,
+        (None, Some(_)) => 0.0,
+        (None, None) => return Err(unreadable()),
+    };
+
+    let declared = period.and_then(|p| p.kind.as_deref()).unwrap_or("").to_uppercase();
+    let kind = if declared.contains("WEEKLY") || length_secs == Some(604_800) {
+        WindowKind::Weekly
+    } else if declared.contains("MONTHLY") || length_secs.is_some_and(|s| (27 * 86_400..=32 * 86_400).contains(&s)) {
+        WindowKind::Monthly
+    } else {
+        WindowKind::Other
+    };
+    let id = match kind {
+        WindowKind::Weekly => "weekly",
+        WindowKind::Monthly => "monthly",
+        _ => "period",
+    };
+
+    let split = config
+        .product_usage
+        .into_iter()
+        .filter_map(|p| Some(ActivityItem { text: product_name(&p.product?), share: p.usage_percent? }))
+        .collect();
+
+    Ok(Reading {
+        plan: billing.subscription_tier,
+        split,
+        ..Reading::new(
+            now,
+            vec![LimitWindow {
+                id: id.into(),
+                kind,
+                scope: Scope::Account,
+                used: used.clamp(0.0, 100.0),
+                resets_at: Some(end),
+                length_secs,
+            }],
+        )
+    })
+}
+
+/// "GrokBot" -> "Grok Build" style names are the provider's to choose; Sisa only
+/// spaces out the run-together ones it is given.
+fn product_name(raw: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in raw.chars().enumerate() {
+        if i > 0 && c.is_uppercase() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = include_str!("../tests/fixtures/grok-billing-1.0.106.json");
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-12T13:40:00Z".parse().unwrap()
+    }
+
+    #[test]
+    fn reads_the_captured_answer() {
+        let body: Value = serde_json::from_str(FIXTURE).unwrap();
+        let reading = read(&body, now()).unwrap();
+        assert_eq!(reading.windows.len(), 1);
+        let week = &reading.windows[0];
+        assert_eq!((week.id.as_str(), week.kind), ("weekly", WindowKind::Weekly));
+        assert_eq!(week.used, 100.0);
+        assert_eq!(week.resets_at, Some("2026-12-15T13:45:32.216Z".parse().unwrap()));
+        assert_eq!(week.length_secs, Some(604_800));
+        assert_eq!(reading.split.len(), 2);
+        assert_eq!(reading.split[0].text, "Grok Bot");
+        assert_eq!(reading.split[0].share, 99.0);
+        assert_eq!(reading.plan, None);
+    }
+
+    #[test]
+    fn reads_the_agent_protocol_wrapper() {
+        let body: Value = serde_json::from_str(FIXTURE).unwrap();
+        let wrapped = json!({ "result": body });
+        assert_eq!(read(&wrapped, now()).unwrap().windows[0].used, 100.0);
+    }
+
+    #[test]
+    fn a_missing_percentage_in_a_typed_period_means_zero() {
+        let body = json!({"config": {"currentPeriod": {
+            "type": "USAGE_PERIOD_TYPE_MONTHLY",
+            "start": "2026-12-01T00:00:00+00:00", "end": "2027-01-01T00:00:00+00:00"}},
+            "subscriptionTier": "SuperGrok"});
+        let reading = read(&body, now()).unwrap();
+        assert_eq!(reading.windows[0].used, 0.0);
+        assert_eq!(reading.windows[0].kind, WindowKind::Monthly);
+        assert_eq!(reading.plan.as_deref(), Some("SuperGrok"));
+    }
+
+    #[test]
+    fn no_end_date_means_no_reading() {
+        let body = json!({"config": {"creditUsagePercent": 40.0}});
+        assert!(matches!(read(&body, now()), Err(ReadError::Unreadable(_))));
+        assert!(matches!(read(&json!({}), now()), Err(ReadError::Unreadable(_))));
+    }
+
+    #[test]
+    fn picks_the_cli_sign_in_and_never_prints_it() {
+        let auth = r#"{"https://auth.x.ai::client":{"key":"secret-token","auth_mode":"oidc","user_id":"user-1","email":"someone@example.com"}}"#;
+        let credential = credential(auth).unwrap();
+        assert_eq!(credential.token, "secret-token");
+        assert_eq!(credential.user_id, "user-1");
+        assert_eq!(format!("{credential:?}"), "Credential(…)");
+    }
+
+    #[test]
+    fn refuses_sign_ins_the_endpoint_does_not_accept() {
+        assert!(credential("{}").is_none());
+        assert!(credential("not json").is_none());
+        let web = r#"{"https://auth.x.ai::client":{"key":"k","auth_mode":"web_login","user_id":"u"}}"#;
+        assert!(credential(web).is_none());
+        let no_user = r#"{"https://auth.x.ai::client":{"key":"k","auth_mode":"oidc"}}"#;
+        assert!(credential(no_user).is_none());
+    }
+}

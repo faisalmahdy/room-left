@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sisa_core::view::{Tray, TrayState, View};
+use sisa_core::ProviderId;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -40,6 +41,17 @@ struct Preferences {
     interval_secs: u64,
     autostart: bool,
     version: String,
+    apps: Vec<App>,
+}
+
+/// One provider on the settings screen.
+#[derive(Serialize)]
+struct App {
+    id: ProviderId,
+    name: &'static str,
+    cli: &'static str,
+    tracked: bool,
+    installed: bool,
 }
 
 #[tauri::command]
@@ -48,16 +60,37 @@ fn get_view(engine: State<'_, Arc<Engine>>) -> View {
 }
 
 #[tauri::command]
-fn check_now(engine: State<'_, Arc<Engine>>) {
-    engine.check_now();
+fn check_now(engine: State<'_, Arc<Engine>>, provider: Option<ProviderId>) {
+    engine.check_now(provider);
+}
+
+#[tauri::command]
+fn set_tracked(engine: State<'_, Arc<Engine>>, provider: ProviderId, tracked: bool) {
+    engine.set_tracked(provider, tracked);
+}
+
+#[tauri::command]
+fn get_history(engine: State<'_, Arc<Engine>>, provider: ProviderId) -> Vec<engine::Series> {
+    engine.history(provider)
 }
 
 #[tauri::command]
 fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preferences {
+    let settings = engine.settings();
     Preferences {
-        interval_secs: engine.settings().interval_secs,
+        interval_secs: settings.interval_secs,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: app.package_info().version.to_string(),
+        apps: ProviderId::ALL
+            .iter()
+            .map(|id| App {
+                id: *id,
+                name: id.name(),
+                cli: id.cli(),
+                tracked: !settings.off.contains(id),
+                installed: exec::find_cli(*id).is_some(),
+            })
+            .collect(),
     }
 }
 
@@ -177,8 +210,7 @@ fn refresh_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY) else { return };
     let view = app.state::<Arc<Engine>>().view();
     let _ = tray.set_icon(Some(tray_image(app, &view.tray)));
-    let offset = *chrono::Local::now().offset();
-    let _ = tray.set_tooltip(Some(sisa_core::format::tooltip(&view, offset)));
+    let _ = tray.set_tooltip(Some(view.tooltip));
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -186,7 +218,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Sisa").build(app)?;
     let menu = MenuBuilder::new(app).items(&[&open, &check]).separator().item(&quit).build()?;
-    let loading = Tray { state: TrayState::Loading, left: None, severity: None };
+    let loading = Tray { state: TrayState::Loading, left: None, severity: None, unsure: false };
     TrayIconBuilder::with_id(TRAY)
         .icon(tray_image(app, &loading))
         .tooltip("Sisa")
@@ -194,7 +226,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_flyout(app, None),
-            "check" => app.state::<Arc<Engine>>().check_now(),
+            "check" => app.state::<Arc<Engine>>().check_now(None),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -226,6 +258,8 @@ fn main() {
             get_view,
             check_now,
             get_preferences,
+            get_history,
+            set_tracked,
             set_interval,
             set_autostart,
             fit,

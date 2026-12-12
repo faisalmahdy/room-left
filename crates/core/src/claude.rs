@@ -24,14 +24,6 @@ pub const USAGE_ARGS: [&str; 5] =
 pub const SESSION_SECS: i64 = 5 * 60 * 60;
 pub const WEEK_SECS: i64 = 7 * 24 * 60 * 60;
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ReadError {
-    SignedOut,
-    /// The answer shows a model turn or token use.
-    SpentTokens,
-    Unreadable(String),
-}
-
 #[derive(Deserialize)]
 struct Envelope {
     #[serde(default)]
@@ -169,11 +161,11 @@ pub fn parse_report(text: &str, now: DateTime<Utc>, local: FixedOffset) -> Readi
 
     windows.sort_by_key(|w| match (&w.kind, &w.scope) {
         (WindowKind::Session, _) => 0,
-        (WindowKind::Weekly, Scope::Account) => 1,
-        (WindowKind::Weekly, Scope::Model(_)) => 2,
+        (_, Scope::Account) => 1,
+        _ => 2,
     });
 
-    Reading { observed_at: now, plan: plan(text), windows, activity, activity_note }
+    Reading { plan: plan(text), activity, activity_note, ..Reading::new(now, windows) }
 }
 
 /// "Current week (Fable): 76% used · resets Dec 14, 11am (Asia/Bangkok)".

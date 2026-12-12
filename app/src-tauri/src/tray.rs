@@ -1,5 +1,6 @@
-//! Draws the tray icon: one small vessel showing how much of the tightest limit
-//! is left. Ten fill steps, neutral ink while healthy, colour only when low.
+//! Draws the tray icon: one small vessel showing how many of the tracked apps are
+//! ready to use. Full when all are, empty and red when none is. A dot beside it
+//! means some app's state is not known.
 //!
 //! Drawn on a 16-unit grid and scaled to the taskbar's real icon size, with
 //! edges snapped to whole pixels so it stays crisp at 100% as well as 200%.
@@ -77,7 +78,6 @@ pub fn render(tray: &Tray, size: u32, light_taskbar: bool) -> Vec<u8> {
     let (outline, outline_alpha) = match tray.state {
         TrayState::Empty => (palette.critical, 1.0),
         TrayState::Level if tray.severity == Some(Severity::Critical) => (palette.critical, 1.0),
-        TrayState::Stale => (palette.ink, 0.45),
         _ => (palette.ink, ink_alpha),
     };
 
@@ -107,9 +107,8 @@ pub fn render(tray: &Tray, size: u32, light_taskbar: bool) -> Vec<u8> {
             let fill_alpha = if tray.severity == Some(Severity::Healthy) { ink_alpha } else { 1.0 };
             layers.push(solid(Rect { y0: top.round(), ..well }, tone, fill_alpha));
         }
-        // Nothing left is an empty red vessel. A last sliver still shows one row,
-        // so the two can be told apart.
-        TrayState::Empty | TrayState::Stale => {}
+        // Nothing ready is an empty red vessel.
+        TrayState::Empty => {}
         TrayState::Attention => {
             layers.push(solid(Rect::units(7.0, 4.0, 9.0, 9.0, scale), palette.ink, ink_alpha));
             layers.push(solid(Rect::units(7.0, 10.0, 9.0, 12.0, scale), palette.ink, ink_alpha));
@@ -132,6 +131,11 @@ pub fn render(tray: &Tray, size: u32, light_taskbar: bool) -> Vec<u8> {
                 });
             }
         }
+    }
+
+    if tray.unsure {
+        // Something could not be checked: a dot in the corner the vessel leaves free.
+        layers.push(solid(Rect::units(13.0, 1.0, 15.0, 3.0, scale), palette.ink, ink_alpha));
     }
 
     // Four by four samples per pixel: straight edges land on pixel boundaries,
@@ -216,7 +220,7 @@ mod tests {
     }
 
     fn level(left: f64, severity: Severity) -> Tray {
-        Tray { state: TrayState::Level, left: Some(left), severity: Some(severity) }
+        Tray { state: TrayState::Level, left: Some(left), severity: Some(severity), unsure: false }
     }
 
     #[test]
@@ -259,8 +263,12 @@ mod tests {
 
     #[test]
     fn nothing_left_is_an_empty_red_vessel() {
-        let tray =
-            Tray { state: TrayState::Empty, left: Some(0.0), severity: Some(Severity::Critical) };
+        let tray = Tray {
+            state: TrayState::Empty,
+            left: Some(0.0),
+            severity: Some(Severity::Critical),
+            unsure: false,
+        };
         let px = render(&tray, 16, false);
         assert_eq!(colour(&px, 16, 3, 8), ON_DARK.critical);
         for y in 3..13 {
@@ -271,7 +279,8 @@ mod tests {
     #[test]
     fn loading_dots_are_even_at_every_size() {
         for size in [16u32, 20, 24, 32] {
-            let tray = Tray { state: TrayState::Loading, left: None, severity: None };
+            let tray =
+                Tray { state: TrayState::Loading, left: None, severity: None, unsure: false };
             let px = render(&tray, size, false);
             let row = size / 2;
             // Runs of lit pixels across the middle row: wall, three dots, wall.
@@ -298,12 +307,21 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_vessel_is_faint_and_empty() {
-        let tray = Tray { state: TrayState::Stale, left: Some(60.0), severity: None };
-        let px = render(&tray, 16, false);
-        assert_eq!(alpha(&px, 16, 7, 10), 0);
-        let edge = alpha(&px, 16, 3, 8);
-        assert!(edge > 80 && edge < 140, "outline should be faint, was {edge}");
+    fn half_the_apps_ready_is_a_half_full_vessel() {
+        // Two of four ready: five of the ten rows, in neutral ink.
+        let px = render(&level(50.0, Severity::Healthy), 16, false);
+        assert!(alpha(&px, 16, 7, 8) > 200);
+        assert_eq!(alpha(&px, 16, 7, 7), 0);
+        assert_eq!(colour(&px, 16, 7, 10), ON_DARK.ink);
+    }
+
+    #[test]
+    fn a_dot_marks_an_app_whose_state_is_unknown() {
+        let sure = render(&level(50.0, Severity::Healthy), 16, false);
+        assert_eq!(alpha(&sure, 16, 13, 1), 0);
+        let unsure = render(&Tray { unsure: true, ..level(50.0, Severity::Healthy) }, 16, false);
+        assert!(alpha(&unsure, 16, 13, 1) > 200);
+        assert!(alpha(&unsure, 16, 14, 2) > 200);
     }
 
     /// Writes every state at every size as raw RGBA, for looking at the icon:
@@ -314,13 +332,13 @@ mod tests {
     fn dump_icons() {
         let Ok(dir) = std::env::var("SISA_TRAY_DUMP") else { return };
         std::fs::create_dir_all(&dir).unwrap();
-        let plain = |state| Tray { state, left: None, severity: None };
+        let plain = |state| Tray { state, left: None, severity: None, unsure: false };
         let states = [
             ("1-healthy", level(72.0, Severity::Healthy)),
             ("2-low", level(23.0, Severity::Low)),
             ("3-critical", level(8.0, Severity::Critical)),
-            ("4-empty", Tray { state: TrayState::Empty, left: Some(0.0), severity: Some(Severity::Critical) }),
-            ("5-stale", plain(TrayState::Stale)),
+            ("4-empty", Tray { state: TrayState::Empty, left: Some(0.0), severity: Some(Severity::Critical), unsure: false }),
+            ("5-unsure", Tray { unsure: true, ..level(50.0, Severity::Healthy) }),
             ("6-attention", plain(TrayState::Attention)),
             ("7-loading", plain(TrayState::Loading)),
         ];

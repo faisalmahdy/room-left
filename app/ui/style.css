@@ -1,5 +1,5 @@
-/* Sisa's one surface. Quiet and neutral: the provider's colour lives only in its
-   small mark, and a meter takes colour only when a limit is running low. */
+/* Sisa's one surface. Quiet and neutral: a meter takes colour only when a limit
+   is running low, and nothing else on the page is coloured at all. */
 
 :root {
   color-scheme: light dark;
@@ -7,15 +7,13 @@
   --card: #ffffff;
   --ink: #191c20;
   --ink-2: #58616b;
-  --ink-3: #78818b;
   --hairline: #e1e4e8;
   --track: #e5e8ec;
   --fill: #475462;
   --low: #a86108;
   --critical: #bc3737;
-  --hover: rgba(25, 28, 32, 0.06);
-  --press: rgba(25, 28, 32, 0.1);
-  --claude: #d97757;
+  --hover: rgba(25, 28, 32, 0.05);
+  --press: rgba(25, 28, 32, 0.09);
   --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -25,14 +23,13 @@
     --card: #1d1f22;
     --ink: #f1f2f4;
     --ink-2: #adb4be;
-    --ink-3: #868e98;
     --hairline: #31353a;
     --track: #373c43;
     --fill: #c3cbd5;
     --low: #e9b458;
     --critical: #f17676;
-    --hover: rgba(241, 242, 244, 0.08);
-    --press: rgba(241, 242, 244, 0.13);
+    --hover: rgba(241, 242, 244, 0.06);
+    --press: rgba(241, 242, 244, 0.11);
   }
 }
 
@@ -61,7 +58,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 10px 12px;
   animation: arrive 120ms var(--ease);
 }
 
@@ -71,37 +68,19 @@ body {
   }
 }
 
-/* Header */
-
-.top {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 0 0 4px;
+button {
+  font: inherit;
+  color: inherit;
 }
 
-.top h1 {
-  flex: 1;
-  margin: 0;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: -2px;
 }
 
-.icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--ink-2);
-}
-
-.icon svg {
+svg {
+  flex: none;
   width: 16px;
   height: 16px;
   fill: none;
@@ -109,6 +88,52 @@ body {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Header: what is ready, then the next thing worth knowing */
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 2px 0 0 4px;
+}
+
+.heads {
+  flex: 1;
+  min-width: 0;
+}
+
+.heads h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.heads p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.top .icon:first-child {
+  margin: 0 4px 0 -6px;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
 }
 
 .icon:hover {
@@ -125,42 +150,8 @@ body {
   background: none;
 }
 
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--ink-2);
-  outline-offset: 1px;
-}
-
-/* Card */
-
-.card {
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  padding: 16px;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 20px;
-}
-
-.mark {
-  width: 12px;
-  height: 12px;
-  border-radius: 4px;
-  background: var(--claude);
-}
-
-.name {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-}
-
 .plan {
+  display: inline-block;
   padding: 0 6px;
   border-radius: 9px;
   background: var(--hover);
@@ -168,6 +159,55 @@ input:focus-visible {
   font-size: 11px;
   line-height: 18px;
   font-weight: 500;
+  letter-spacing: 0;
+  vertical-align: 2px;
+}
+
+/* One surface, the apps in a list */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.card.list {
+  padding: 0;
+  overflow: hidden;
+}
+
+.app {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.app + .app {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+
+.app:hover {
+  background: var(--hover);
+}
+
+.app:active {
+  background: var(--press);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.name {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
 }
 
 .status {
@@ -177,63 +217,16 @@ input:focus-visible {
   line-height: 16px;
 }
 
-.quiet {
-  margin: 12px 0 0;
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-/* A problem, and what to do about it */
-
-.trouble {
-  margin-top: 12px;
-}
-
-.trouble strong {
-  display: block;
-  font-weight: 600;
-}
-
-.trouble p {
-  margin: 2px 0 0;
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 16px;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.blocked {
-  margin-top: 12px;
-  color: var(--critical);
-  font-weight: 600;
-}
-
-.button {
-  margin-top: 10px;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: var(--card);
+.app.blocked .status,
+.app.partial .status {
   color: var(--ink);
-  font: inherit;
   font-weight: 500;
 }
 
-.button:hover {
-  background: var(--hover);
-}
-
-.button:active {
-  background: var(--press);
-}
-
-/* One limit: what's left, a meter, and when it comes back */
-
-.limit {
-  margin-top: 16px;
+.line svg {
+  margin-right: -4px;
+  color: var(--ink-2);
+  opacity: 0.7;
 }
 
 .row {
@@ -241,6 +234,11 @@ input:focus-visible {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.app .row,
+.app .note:first-of-type {
+  margin-top: 8px;
 }
 
 .label {
@@ -257,24 +255,48 @@ input:focus-visible {
 
 .value b {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 600;
 }
 
+.note {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.app.blocked .note {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.aside {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* The meter: what is left, and where an even pace would leave you */
+
 .meter {
   position: relative;
-  height: 6px;
-  margin: 7px 0 6px;
+  height: 5px;
+  margin: 5px 0;
   border-radius: 3px;
   background: var(--track);
 }
 
 .fill {
   height: 100%;
-  min-width: 0;
   border-radius: 3px;
   background: var(--fill);
-  transition: width 180ms var(--ease);
+  transition: width 120ms var(--ease);
 }
 
 .sev-low .fill {
@@ -285,33 +307,154 @@ input:focus-visible {
   background: var(--critical);
 }
 
-/* Where an even burn would leave you. A gap either side keeps it legible on the fill. */
+/* An old reading stays visible, but it cannot claim to be current. */
+.meter.stale .fill {
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+
 .tick {
   position: absolute;
   top: -3px;
   width: 2px;
-  height: 12px;
+  height: 11px;
   margin-left: -1px;
   border-radius: 1px;
   background: var(--ink);
-  box-shadow: 0 0 0 2px var(--card);
+  box-shadow: 0 0 0 1px var(--card);
 }
 
-.sub {
+.app:hover .tick {
+  box-shadow: none;
+}
+
+/* A problem, and what to do about it */
+
+.trouble {
+  margin-top: 6px;
+}
+
+.trouble strong,
+.lead strong {
+  display: block;
+  font-weight: 600;
+}
+
+.trouble p,
+.lead p {
+  margin: 1px 0 0;
   color: var(--ink-2);
   font-size: 12px;
   line-height: 16px;
 }
 
-.pace {
-  margin-top: 1px;
+.card > .trouble:first-child {
+  margin-top: 0;
+}
+
+.lead {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.lead strong {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.trouble + .limit,
+.trouble + .lead {
+  margin-top: 14px;
+}
+
+.button {
+  height: 28px;
+  margin-top: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--card);
+  font-weight: 500;
+}
+
+.button:hover {
+  background: var(--hover);
+}
+
+.button:active {
+  background: var(--press);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+/* Footer */
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.foot.end {
+  justify-content: flex-end;
+}
+
+.foot.end .button {
+  margin: 0;
   color: var(--ink);
 }
 
-/* An old reading stays visible, but it cannot claim to be current. */
-.limit.stale .fill {
-  background: var(--ink-3);
-  opacity: 0.45;
+.quiet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 4px 2px 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.link:hover {
+  background: var(--hover);
+}
+
+.link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lone {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* One app in detail */
+
+.limit + .limit {
+  margin-top: 14px;
+}
+
+.sub {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .limit.stale .value b,
@@ -324,24 +467,29 @@ input:focus-visible {
   align-items: center;
   gap: 6px;
   margin-top: 14px;
-  color: var(--ink-3);
-  font-size: 11px;
-  line-height: 14px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .legend i {
   width: 2px;
-  height: 10px;
+  height: 11px;
   border-radius: 1px;
-  background: var(--ink-3);
+  background: var(--ink);
 }
 
-/* What the usage went on */
-
-.activity {
-  margin-top: 16px;
-  padding-top: 14px;
+.fact + .fact {
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--hairline);
+}
+
+.fact p {
+  margin: 1px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .section {
@@ -350,6 +498,7 @@ input:focus-visible {
 
 .segs {
   display: flex;
+  flex: none;
   gap: 2px;
   padding: 2px;
   border-radius: 8px;
@@ -357,15 +506,15 @@ input:focus-visible {
 }
 
 .seg {
-  height: 20px;
+  height: 22px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: none;
   color: var(--ink-2);
-  font: inherit;
   font-size: 12px;
-  line-height: 20px;
+  line-height: 22px;
+  white-space: nowrap;
 }
 
 .seg:hover {
@@ -379,11 +528,81 @@ input:focus-visible {
   box-shadow: 0 0 0 1px var(--hairline);
 }
 
-.counts {
-  margin-top: 6px;
+/* History: what was left at each check, across the current window */
+
+.history .row {
+  align-items: center;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0 6px;
+  stroke: none;
+}
+
+.chart .guide {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.chart .axis {
+  fill: var(--ink-2);
+  stroke: none;
+  font-size: 10px;
+}
+
+.chart .even {
+  stroke: var(--ink-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+
+.chart .reset {
+  stroke: var(--ink-2);
+  stroke-width: 1;
+}
+
+.chart .burn {
+  fill: none;
+  stroke: var(--fill);
+  stroke-width: 2;
+}
+
+.chart .now {
+  fill: var(--ink);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+
+/* Earlier readings are invisible targets for the hover label. */
+.chart .seen {
+  fill: transparent;
+  stroke: none;
+}
+
+/* Claude Code's own breakdown, folded away until asked for */
+
+.fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.fold svg {
   color: var(--ink-2);
-  font-size: 12px;
-  line-height: 16px;
+}
+
+.counts {
+  align-items: center;
+  margin-top: 8px;
 }
 
 .activity ul {
@@ -411,11 +630,31 @@ input:focus-visible {
   color: var(--ink-2);
 }
 
-.note {
+.fine {
   margin: 8px 0 0;
-  color: var(--ink-3);
-  font-size: 11px;
-  line-height: 14px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Resets */
+
+.resets .row {
+  padding: 7px 0;
+}
+
+.resets .row + .row {
+  border-top: 1px solid var(--hairline);
+}
+
+.resets .section {
+  margin-bottom: 4px;
+}
+
+.when {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
 }
 
 /* Settings */
@@ -427,14 +666,14 @@ input:focus-visible {
   gap: 16px;
 }
 
-.setting + .setting {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--hairline);
+.section + .setting {
+  margin-top: 10px;
 }
 
-.setting .quiet {
-  margin: 2px 0 0;
+.setting + .setting {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
 }
 
 .switch {
@@ -489,15 +728,6 @@ input:focus-visible {
 
 .about p + p {
   margin-top: 8px;
-}
-
-.foot {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.foot .button {
-  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

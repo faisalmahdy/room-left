@@ -1,48 +1,58 @@
-//! Wording shared by every surface, and the strings the tray tooltip needs.
-//! The flyout formats its own clock times and countdowns so they follow the
-//! system locale and keep ticking between readings.
+//! The small pieces of wording every sentence is built from: names, numbers,
+//! countdowns and clock times. Sentences themselves are put together in `view`.
 
 use chrono::{DateTime, Datelike, FixedOffset, Utc};
 
 use crate::model::*;
-use crate::view::{LimitState, ProviderStatus, SummaryKind, View};
 
-pub fn limit_label(kind: WindowKind, scope: &Scope, has_model_limits: bool) -> String {
-    match (kind, scope) {
-        (WindowKind::Session, Scope::Account) => "5-hour session".into(),
-        (WindowKind::Session, Scope::Model(model)) => format!("5-hour session · {model}"),
-        (WindowKind::Weekly, Scope::Account) if has_model_limits => "Weekly · All models".into(),
-        (WindowKind::Weekly, Scope::Account) => "Weekly".into(),
-        (WindowKind::Weekly, Scope::Model(model)) => format!("Weekly · {model}"),
+/// A limit's name. `siblings` says whether the provider also reports narrower
+/// limits beside an account-wide one, in which case that one is "All models".
+pub fn limit_label(window: &LimitWindow, siblings: bool) -> String {
+    let span = match window.kind {
+        WindowKind::Session => "5-hour".to_string(),
+        WindowKind::Weekly => "Weekly".to_string(),
+        WindowKind::Monthly => "Monthly".to_string(),
+        WindowKind::Other => match window.length_secs {
+            Some(secs) if secs < 48 * 3600 => format!("{}-hour", (secs as f64 / 3600.0).round()),
+            Some(secs) => format!("{}-day", (secs as f64 / 86_400.0).round()),
+            None => "Limit".to_string(),
+        },
+    };
+    match &window.scope {
+        Scope::Account if window.kind == WindowKind::Session => "5-hour session".into(),
+        Scope::Account if siblings => format!("{span} · All models"),
+        Scope::Account => span,
+        Scope::Model(name) => format!("{span} · {name}"),
+        Scope::Pool(name) => format!("{name} · {span}"),
     }
 }
 
-pub fn failure_title(kind: FailureKind) -> &'static str {
+pub fn failure_title(provider: ProviderId, kind: FailureKind) -> String {
+    let cli = provider.cli();
     match kind {
-        FailureKind::CliMissing => "Claude Code not found",
-        FailureKind::SignedOut => "Sign in to Claude Code",
-        FailureKind::TimedOut => "Claude Code took too long to answer",
-        FailureKind::Unreadable => "Couldn't read Claude Code's usage report",
-        FailureKind::SpentTokens => "Checks paused",
-        FailureKind::Failed => "Couldn't check Claude usage",
+        FailureKind::CliMissing => format!("{cli} not found"),
+        FailureKind::SignedOut => format!("Sign in to {cli}"),
+        FailureKind::TimedOut => format!("{cli} took too long to answer"),
+        FailureKind::Unreadable => format!("Couldn't read {cli}'s usage report"),
+        FailureKind::SpentTokens => format!("{} checks paused", provider.name()),
+        FailureKind::Failed => format!("Couldn't check {}", provider.name()),
     }
 }
 
-pub fn failure_hint(failure: &Failure) -> String {
+pub fn failure_hint(provider: ProviderId, failure: &Failure) -> String {
+    let cli = provider.cli();
     match failure.kind {
-        FailureKind::CliMissing => {
-            "Install Claude Code and sign in, then check again.".into()
-        }
+        FailureKind::CliMissing => format!("Install {cli} and sign in, then check again."),
         FailureKind::SignedOut => {
-            "Run \"claude auth login\" in a terminal, then check again.".into()
+            format!("Run \"{}\" in a terminal, then check again.", provider.sign_in())
         }
-        FailureKind::TimedOut => "Sisa tries again on its next check.".into(),
-        FailureKind::SpentTokens => {
-            "The last check used tokens, and reading usage should be free. Sisa has stopped checking on its own. Update Claude Code, then check again."
-                .into()
-        }
+        FailureKind::TimedOut => "Sisa will try again automatically.".into(),
+        FailureKind::SpentTokens => format!(
+            "The last check used tokens, and reading usage should be free. Sisa has stopped checking {} on its own. Update {cli}, then check again.",
+            provider.name()
+        ),
         FailureKind::Unreadable | FailureKind::Failed if failure.detail.is_empty() => {
-            "Sisa tries again on its next check.".into()
+            "Sisa will try again automatically.".into()
         }
         FailureKind::Unreadable | FailureKind::Failed => failure.detail.clone(),
     }
@@ -57,6 +67,22 @@ pub fn percent(left: f64) -> String {
     } else {
         format!("{}", left.floor() as i64)
     }
+}
+
+/// 60846 -> "60,846".
+pub fn grouped(value: i64) -> String {
+    let digits = value.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if value < 0 {
+        out.insert(0, '-');
+    }
+    out
 }
 
 /// "1d 14h", "2h 08m", "12m", "<1m".
@@ -101,70 +127,9 @@ pub fn clock(at: DateTime<Utc>, now: DateTime<Utc>, offset: FixedOffset) -> Stri
     }
 }
 
-/// "Resets Mon 11:00 · in 1d 14h".
-pub fn reset_line(at: DateTime<Utc>, now: DateTime<Utc>, offset: FixedOffset) -> String {
-    format!("Resets {} · in {}", clock(at, now, offset), countdown((at - now).num_seconds()))
-}
-
-/// The tray tooltip. Windows cuts a tooltip at 127 characters, so this stays short.
-pub fn tooltip(view: &View, offset: FixedOffset) -> String {
-    let now = view.now;
-    let provider = view
-        .summary
-        .provider
-        .and_then(|id| view.providers.iter().find(|p| p.provider == id));
-    let name = provider.map(|p| p.name.as_str()).unwrap_or("Sisa");
-    let limit = view.summary.limit.as_deref().unwrap_or("");
-
-    let mut lines: Vec<String> = Vec::new();
-    match view.summary.kind {
-        SummaryKind::Waiting => lines.push("Sisa · Checking Claude…".into()),
-        SummaryKind::Blocked => {
-            lines.push(format!("{name} · {limit} limit reached"));
-            match view.summary.resets_at {
-                Some(at) => lines.push(reset_line(at, now, offset)),
-                None => lines.push("Reset time unavailable".into()),
-            }
-        }
-        SummaryKind::Lowest => {
-            let left = view.summary.left.unwrap_or(0.0);
-            lines.push(format!("{name} · {limit} · {}% left", percent(left)));
-            if let Some(at) = view.summary.resets_at {
-                lines.push(reset_line(at, now, offset));
-            }
-        }
-        SummaryKind::Attention => {
-            let Some(p) = provider else { return "Sisa".into() };
-            match &p.failure {
-                Some(failure) => lines.push(format!("{name} · {}", failure.title)),
-                None if p.limits.iter().all(|l| l.state == LimitState::Expired) => {
-                    lines.push(format!("{name} · Waiting for a new reading"))
-                }
-                None => lines.push(format!("{name} · No current reading")),
-            }
-        }
-    }
-    if let Some(p) = provider {
-        if let Some(at) = p.observed_at {
-            let age = age((now - at).num_seconds());
-            lines.push(if p.status == ProviderStatus::Live {
-                format!("Updated {age}")
-            } else {
-                format!("Last reading {age}")
-            });
-        }
-    }
-    let mut text = lines.join("\n");
-    if text.chars().count() > 127 {
-        text = text.chars().take(126).collect::<String>() + "…";
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::present;
     use chrono::Duration;
 
     fn now() -> DateTime<Utc> {
@@ -176,6 +141,35 @@ mod tests {
         FixedOffset::east_opt(7 * 3600).unwrap()
     }
 
+    fn window(kind: WindowKind, scope: Scope, length_secs: Option<i64>) -> LimitWindow {
+        LimitWindow { id: "x".into(), kind, scope, used: 0.0, resets_at: None, length_secs }
+    }
+
+    #[test]
+    fn limit_names() {
+        let label = |kind, scope, siblings| limit_label(&window(kind, scope, None), siblings);
+        assert_eq!(label(WindowKind::Session, Scope::Account, true), "5-hour session");
+        assert_eq!(label(WindowKind::Weekly, Scope::Account, false), "Weekly");
+        assert_eq!(label(WindowKind::Weekly, Scope::Account, true), "Weekly · All models");
+        assert_eq!(label(WindowKind::Weekly, Scope::Model("Fable".into()), true), "Weekly · Fable");
+        assert_eq!(label(WindowKind::Session, Scope::Pool("Gemini".into()), true), "Gemini · 5-hour");
+        assert_eq!(label(WindowKind::Monthly, Scope::Account, false), "Monthly");
+        let odd = window(WindowKind::Other, Scope::Account, Some(3 * 86_400));
+        assert_eq!(limit_label(&odd, false), "3-day");
+    }
+
+    #[test]
+    fn failures_name_the_app_and_the_fix() {
+        let failure = |kind| Failure { kind, detail: String::new(), at: now() };
+        assert_eq!(failure_title(ProviderId::Codex, FailureKind::CliMissing), "Codex CLI not found");
+        assert_eq!(failure_title(ProviderId::Grok, FailureKind::SignedOut), "Sign in to Grok CLI");
+        assert_eq!(
+            failure_hint(ProviderId::Codex, &failure(FailureKind::SignedOut)),
+            "Run \"codex login\" in a terminal, then check again."
+        );
+        assert_eq!(failure_title(ProviderId::Claude, FailureKind::SpentTokens), "Claude checks paused");
+    }
+
     #[test]
     fn percent_never_overstates() {
         assert_eq!(percent(38.9), "38");
@@ -183,6 +177,14 @@ mod tests {
         assert_eq!(percent(0.4), "<1");
         assert_eq!(percent(0.0), "0");
         assert_eq!(percent(100.0), "100");
+    }
+
+    #[test]
+    fn grouping() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(60_846), "60,846");
+        assert_eq!(grouped(1_234_567), "1,234,567");
     }
 
     #[test]
@@ -205,30 +207,9 @@ mod tests {
     #[test]
     fn clock_names_the_day_only_when_it_is_not_today() {
         assert_eq!(clock(now() + Duration::hours(2), now(), bangkok()), "21:00");
-        // Monday 11:00 Bangkok.
         let monday: DateTime<Utc> = "2026-12-14T04:00:00Z".parse().unwrap();
         assert_eq!(clock(monday, now(), bangkok()), "Mon 11:00");
         let far: DateTime<Utc> = "2027-01-02T02:00:00Z".parse().unwrap();
         assert_eq!(clock(far, now(), bangkok()), "Jan 2 09:00");
-    }
-
-    #[test]
-    fn tooltip_for_a_live_reading() {
-        let fixture = include_str!("../tests/fixtures/claude-usage-2.1.346.json");
-        let read_at = now() - Duration::minutes(2);
-        let reading = crate::claude::read(fixture, "", read_at, bangkok()).unwrap();
-        let mut snapshot = Snapshot::default();
-        snapshot.providers[0].reading = Some(reading);
-        let text = tooltip(&present(&snapshot, now()), bangkok());
-        assert_eq!(
-            text,
-            "Claude · Weekly · Fable · 23% left\nResets Mon 11:00 · in 1d 16h\nUpdated 2m ago"
-        );
-        assert!(text.chars().count() <= 127);
-    }
-
-    #[test]
-    fn tooltip_before_the_first_reading() {
-        assert_eq!(tooltip(&present(&Snapshot::default(), now()), bangkok()), "Sisa · Checking Claude…");
     }
 }

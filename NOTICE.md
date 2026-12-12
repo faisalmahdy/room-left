@@ -14,6 +14,9 @@ source, and it carries over Headroom's approach rather than its code:
 | Sisa file | What it takes from Headroom |
 |---|---|
 | `crates/core/src/claude.rs` | How the Claude Code `/usage` report is read: the CLI arguments, and matching on the report's stable wording ("N% used", "resets …", the window labels) from `Sources/HeadroomCore/Providers/ClaudeUsageParser.swift` and `ClaudeUsageCLIProbe.swift` |
+| `crates/core/src/grok.rs` | The two routes to Grok's billing usage (the CLI's `x.ai/billing` method, then the billing endpoint with the CLI's own sign-in), the request headers and the reading of the answer, from `Sources/HeadroomCore/Providers/GrokUsageSource.swift`, `GrokProvider.swift` and `GrokDTOs.swift` |
+| `crates/core/src/antigravity.rs` | Reading `agy -p "/usage" --output-format json` and refusing an answer that does not prove it used no model turn, from `Sources/HeadroomCore/Providers/AntigravityUsageSource.swift` and `AntigravityDTOs.swift` |
+| `crates/core/src/codex.rs` | Naming a Codex window by its own length instead of its slot, from `CodexWindowClassifier` in `Sources/HeadroomCore/Providers/UsageDTOs.swift`. Sisa reads Codex through the CLI's app server, which Headroom does not |
 | `crates/core/src/view.rs` | The rules that a stale reading is dimmed and dated and that a figure past its reset is hidden, described in `docs/how-it-works.md` |
 | `app/src-tauri/src/exec.rs` | Running the CLI with a hard deadline and killing its whole process tree |
 
