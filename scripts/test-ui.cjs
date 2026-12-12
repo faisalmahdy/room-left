@@ -40,7 +40,7 @@ function setup() {
   }))).sort((a,b) => a.at.localeCompare(b.at));
   const prefs = { visible:true, display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.3.0" };
+    autostart:false, interval_secs:300, version:"0.3.1" };
   const state = window.fixture = {prefs, view:{providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
@@ -95,6 +95,8 @@ async function run() {
     const pref = () => page.evaluate(() => fixture.prefs.display);
     await page.goto(pathToFileURL(path.resolve(__dirname,"../app/ui/index.html")).href);
     await page.waitForSelector(".provider");
+    assert.equal(await page.title(), "Room Left");
+    assert.equal(await page.locator("h1").innerText(), "Room Left");
     await assertCount(".provider",4);
     await assertCount(".quota",10);
     await screenshot("overview");
@@ -121,7 +123,7 @@ async function run() {
     await page.getByText("45 requests",{exact:false}).waitFor();
     await click("[data-pin=weekly]");
     assert.equal((await pref()).tray.limit,"weekly");
-    await page.evaluate(() => fixture.events["sisa://changed"]());
+    await page.evaluate(() => fixture.events["roomleft://changed"]());
     assert.equal(await page.evaluate(() => fixture.historyReads),2);
     await page.keyboard.press("Escape");
     await action("customize");
@@ -156,7 +158,7 @@ async function run() {
       c.limits.forEach(l=>Object.assign(l,{state:"stale",severity:null,tick:null}));
       x.limits[0] = {...x.limits[0],state:"expired",left:null,value:"—",countdown:null};
       x.status="Awaiting new reading"; x.availability="unknown";
-      return fixture.events["sisa://changed"]();
+      return fixture.events["roomleft://changed"]();
     });
     await assertCount(".expired",1);
     await assertCount(".stale",2);
@@ -165,8 +167,8 @@ async function run() {
     for (const id of ["codex","claude","antigravity"]) await click("[data-app="+id+"]");
     await action("back");
     await page.getByText("Choose apps to track").waitFor();
-    const reads = await page.evaluate(() => {fixture.events["sisa://hidden"](); return fixture.reads});
-    await page.evaluate(() => fixture.events["sisa://changed"]());
+    const reads = await page.evaluate(() => {fixture.events["roomleft://hidden"](); return fixture.reads});
+    await page.evaluate(() => fixture.events["roomleft://changed"]());
     assert.equal(await page.evaluate(() => fixture.reads),reads);
     assert.deepEqual(errors,[]);
     console.log("Flyout smoke tests passed.");

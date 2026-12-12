@@ -5,7 +5,7 @@
 //! Drawn on a 16-unit grid and scaled to the taskbar's real icon size, with
 //! edges snapped to whole pixels so it stays crisp at 100% as well as 200%.
 
-use sisa_core::view::{Severity, Tray, TrayState};
+use roomleft_core::view::{Severity, Tray, TrayState};
 
 type Rgb = (u8, u8, u8);
 
@@ -59,7 +59,7 @@ fn glyph(c: u8) -> &'static [(u8, u8)] {
 pub fn number(left: f64, size: u32, light: bool) -> Vec<u8> {
     let palette = if light { &ON_LIGHT } else { &ON_DARK };
     let (r, g, b) = palette.tone(Some(Severity::of(left)));
-    let text = sisa_core::format::percent(left.clamp(0.0, 100.0));
+    let text = roomleft_core::format::percent(left.clamp(0.0, 100.0));
     let scale = size as f32 / 16.0;
     let (width, height, stroke) = match text.len() {
         1 => (8.0, 12.0, 2.0),
@@ -447,12 +447,12 @@ mod tests {
     }
 
     /// Writes every state at every size as raw RGBA, for looking at the icon:
-    /// `SISA_TRAY_DUMP=<folder> cargo test -p sisa dump_icons -- --ignored`.
+    /// `ROOMLEFT_TRAY_DUMP=<folder> cargo test -p roomleft dump_icons -- --ignored`.
     /// Files are named `<state>-<taskbar>-<size>.rgba`.
     #[test]
     #[ignore]
     fn dump_icons() {
-        let Ok(dir) = std::env::var("SISA_TRAY_DUMP") else { return };
+        let Ok(dir) = std::env::var("ROOMLEFT_TRAY_DUMP") else { return };
         std::fs::create_dir_all(&dir).unwrap();
         let plain = |state| Tray { state, left: None, severity: None, unsure: false };
         let states = [

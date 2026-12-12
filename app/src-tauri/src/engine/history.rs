@@ -8,7 +8,7 @@ use std::path::Path;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
-use sisa_core::{ProviderId, Reading, Snapshot};
+use roomleft_core::{ProviderId, Reading, Snapshot};
 
 const CURRENT: &str = "history.jsonl";
 const PREVIOUS: &str = "history.previous.jsonl";

@@ -1,13 +1,13 @@
-# Sisa for Windows
+# Room Left for Windows
 
-**[Download Sisa 0.3.0 for Windows x64](https://github.com/faisalmahdy/sisa/releases/download/v0.3.0/Sisa_0.3.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/sisa/releases/download/v0.3.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/sisa/releases)
+**[Download Room Left 0.3.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.3.1/RoomLeft_0.3.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.3.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**See which AI apps are ready and when blocked ones reset.** Sisa follows
-Claude, Codex, Grok and Antigravity from the Windows tray. Its name comes
-from *sisa kuota*, Indonesian for the allowance you have left.
+**See which AI apps are ready and when blocked ones reset.** Room Left follows
+Claude, Codex, Grok and Antigravity from the Windows tray. Each meter shows how much
+you have left before a limit and when that allowance resets.
 
 <p align="center">
-  <img src="docs/overview.png" width="375" alt="Sisa showing remaining quotas and reset times for four apps with sample readings">
+  <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
   <img src="docs/detail.png" width="375" alt="Claude detail with three limits, daily budgets and quota history using sample readings">
 </p>
 
@@ -16,12 +16,25 @@ from *sisa kuota*, Indonesian for the allowance you have left.
 1. Use Windows 10 or 11 x64 with the WebView2 runtime. Install and sign in to
    the official command-line tool for each app you want to track.
 2. Quit any portable copy from its tray menu, then run the installer from the
-   [latest release](https://github.com/faisalmahdy/sisa/releases/latest)
+   [latest release](https://github.com/faisalmahdy/room-left/releases/latest)
    or [build locally](#build-locally). The installer is unsigned, so Windows
    may show an unknown publisher warning.
-3. Open Sisa from Start. Click the tray icon to bring it back. Under
+3. Open Room Left from Start. Click the tray icon to bring it back. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
+
+### Upgrading from Sisa 0.3.0
+
+Room Left is the new name for Sisa. Windows lists them separately, but they
+share the same local settings and history.
+
+1. In Sisa, turn off **Start with Windows** if enabled, then quit from the tray.
+2. If you installed Sisa, uninstall it and **leave the option to delete app
+   data unchecked**. Portable users can skip this step.
+3. Install Room Left. Turn **Start with Windows** back on if desired.
+
+The [original 0.3.0 release](https://github.com/faisalmahdy/room-left/releases/tag/v0.3.0)
+is still available.
 
 ## Pick a quota design
 
@@ -56,10 +69,10 @@ and Blocks also mark the amount you would have left at an even pace.
   spare resets and Claude activity when available. The chart covers the
   current window only. The dashed line is a steady pace, not a prediction.
 - **Quota alerts** are opt-in for the installed app. Select 10%, 20% or 30%
-  left for a low warning. Sisa also watches for critical levels at 5% and
+  left for a low warning. Room Left also watches for critical levels at 5% and
   a confirmed refill after a limit was empty. The first reading is silent.
 - **F5** or **Ctrl+R** refreshes the selected provider or the overview.
-  **Esc** goes back or hides Sisa. A provider paused after token use needs
+  **Esc** goes back or hides Room Left. A provider paused after token use needs
   an individual retry.
 
 ## Readings and privacy
@@ -68,18 +81,18 @@ and Blocks also mark the amount you would have left at an even pace.
 |---|---|
 | Claude | Claude Code's `claude -p "/usage"` report |
 | Codex / ChatGPT | `codex app-server` using `account/rateLimits/read` |
-| Grok | `grok agent stdio` using `x.ai/billing`. If unavailable, Sisa reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
+| Grok | `grok agent stdio` using `x.ai/billing`. If unavailable, Room Left reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
 | Antigravity | `agy -p "/usage" --output-format json`. This CLI may start configured MCP servers during a check. |
 
-Sisa checks the accounts currently signed in through those tools. It has no
+Room Left checks the accounts currently signed in through those tools. It has no
 analytics service, cloud sync or browser cookie access. Provider status checks
 are designed to avoid prompts. If Claude Code or Antigravity reports a model
-turn or token use, Sisa rejects that result and pauses automatic checks for
+turn or token use, Room Left rejects that result and pauses automatic checks for
 that provider. Check your CLI version before retrying.
 
 The readings, preferences and history are stored under
 `%APPDATA%\io.github.faisalmahdy.sisa`. These files can include private usage
-and local activity. Keep them out of public bug reports. Sisa loads recent
+and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
@@ -93,7 +106,7 @@ prior reading are listed separately.
 
 Use a current stable Windows Rust toolchain and MSVC build tools with the
 Windows SDK, or MinGW with the GNU Rust toolchain. The helper script detects
-`C:\mingw64` and uses `C:\sisa-target` for project paths containing spaces
+`C:\mingw64` and uses `C:\roomleft-target` for project paths containing spaces
 unless you set `CARGO_TARGET_DIR`.
 
 ```powershell
@@ -123,11 +136,11 @@ The Rust workspace contains the provider readers and display rules in
 
 ## Credits and licence
 
-Sisa is an independent Windows project inspired by
+Room Left is an independent Windows project inspired by
 [Headroom](https://github.com/kylezantos/headroom) by Kyle Zantos and its
 [interactive usage demo](https://headroom.day/). It has its own name and icon.
 The screenshots here use synthetic data.
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
-See [NOTICE.md](NOTICE.md) for attribution. Sisa is not affiliated with
+See [NOTICE.md](NOTICE.md) for attribution. Room Left is not affiliated with
 Headroom or the AI providers. Product names are trademarks of their owners.

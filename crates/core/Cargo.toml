@@ -1,6 +1,6 @@
 [package]
-name = "sisa-core"
-description = "Usage model, report parsers and presentation rules for Sisa. Pure: no I/O."
+name = "roomleft-core"
+description = "Usage model, report parsers and presentation rules for Room Left. Pure: no I/O."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -9,7 +9,7 @@ fn main() {
             let mut lines = specs.lines().skip_while(|s| *s != "*endfile:");
             if let Some(rule) = lines.nth(1).filter(|s| s.contains(auto)) {
                 let path = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap())
-                    .join("sisa.specs");
+                    .join("roomleft.specs");
                 std::fs::write(&path, format!("*endfile:\n{}\n\n", rule.replace(auto, "")))
                     .expect("failed to prepare MinGW manifest rule");
                 println!("cargo:rustc-link-arg=-specs={}", path.display());

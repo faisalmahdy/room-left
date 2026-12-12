@@ -1,7 +1,7 @@
 //! Preferences only affect presentation. Changing the layout never polls a CLI.
 use serde::{Deserialize, Serialize};
-use sisa_core::view::{LimitState, Tray, TrayState, View};
-use sisa_core::ProviderId;
+use roomleft_core::view::{LimitState, Tray, TrayState, View};
+use roomleft_core::ProviderId;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
@@ -67,14 +67,14 @@ pub fn tray_content(view: &View, pin: Option<&Quota>) -> (Tray, Option<f64>, Str
         return (view.tray, l.left, text.chars().take(127).collect());
     }
     let waiting = Tray { state: TrayState::Attention, left: None, severity: None, unsure: true };
-    (waiting, None, format!("Sisa · {name}\nPinned quota unavailable. Open Sisa to review."))
+    (waiting, None, format!("Room Left · {name}\nPinned quota unavailable. Open Room Left to review."))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::{Duration, Offset, Utc};
-    use sisa_core::{view::present, LimitWindow, Reading, Scope, Snapshot, WindowKind};
+    use roomleft_core::{view::present, LimitWindow, Reading, Scope, Snapshot, WindowKind};
 
     #[test]
     fn a_pin_never_falls_through_to_another_number() {

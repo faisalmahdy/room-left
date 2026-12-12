@@ -667,9 +667,9 @@ fn tooltip(headline: &str, providers: &[ProviderView], at: Moment) -> String {
             parts.push(format!("{} blocked", blocked.len()));
         }
         parts.push(format!("{unknown} unknown"));
-        format!("Sisa · {}", parts.join(" · "))
+        format!("Room Left · {}", parts.join(" · "))
     } else {
-        format!("Sisa · {headline}")
+        format!("Room Left · {headline}")
     }];
 
     if let Some(broken) = providers.iter().find(|p| p.failure.is_some()) {
@@ -940,7 +940,7 @@ mod tests {
         assert_eq!(view.tray.severity, Some(Severity::Critical));
         assert_eq!(
             view.tooltip,
-            "Sisa · All limits reached\nNext reset · Codex in 58m\nLast back · Grok Tue 19:00"
+            "Room Left · All limits reached\nNext reset · Codex in 58m\nLast back · Grok Tue 19:00"
         );
     }
 
@@ -994,7 +994,7 @@ mod tests {
         assert!(view.tray.unsure);
         assert_eq!(
             view.tooltip,
-            "Sisa · 1 ready · 1 unknown\nSign in to Claude Code\nLast reading just now"
+            "Room Left · 1 ready · 1 unknown\nSign in to Claude Code\nLast reading just now"
         );
     }
 
@@ -1015,7 +1015,7 @@ mod tests {
         let view = present(&Snapshot::default(), now(), bangkok());
         assert_eq!(view.headline, "Checking your apps…");
         assert_eq!(view.tray.state, TrayState::Loading);
-        assert_eq!(view.tooltip, "Sisa · Checking your apps…");
+        assert_eq!(view.tooltip, "Room Left · Checking your apps…");
         assert_eq!(view.providers[0].status, "No reading yet");
     }
 
@@ -1026,7 +1026,7 @@ mod tests {
             show(vec![fine(ProviderId::Claude), fine(ProviderId::Codex), fine(ProviderId::Grok)]);
         assert_eq!(view.headline, "All 3 ready");
         assert_eq!(view.subline, "Checked 2m ago");
-        assert_eq!(view.tooltip, "Sisa · All 3 ready\nClaude · Codex · Grok\nChecked 2m ago");
+        assert_eq!(view.tooltip, "Room Left · All 3 ready\nClaude · Codex · Grok\nChecked 2m ago");
         assert!(!view.tray.unsure);
     }
 

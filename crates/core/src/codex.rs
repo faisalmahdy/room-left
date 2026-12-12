@@ -2,7 +2,7 @@
 //!
 //! `codex app-server` speaks JSON-RPC on stdin and stdout. After `initialize`,
 //! the `account/rateLimits/read` method returns the same limits `/status` shows.
-//! The CLI makes the request itself, so Sisa never touches Codex's sign-in file.
+//! The CLI makes the request itself, so Room Left never touches Codex's sign-in file.
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
@@ -18,7 +18,7 @@ pub fn initialize(id: u64) -> Value {
     json!({
         "id": id,
         "method": "initialize",
-        "params": { "clientInfo": { "name": "sisa", "title": "Sisa", "version": env!("CARGO_PKG_VERSION") } }
+        "params": { "clientInfo": { "name": "roomleft", "title": "Room Left", "version": env!("CARGO_PKG_VERSION") } }
     })
 }
 

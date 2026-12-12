@@ -1,5 +1,5 @@
 [package]
-name = "sisa"
+name = "roomleft"
 description = "What's left of your AI subscription limits, from the Windows system tray."
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ repository.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-sisa-core = { path = "../../crates/core" }
+roomleft-core = { path = "../../crates/core" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = { version = "2", default-features = false }

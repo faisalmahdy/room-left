@@ -1,4 +1,4 @@
-// Sisa's flyout is a view over the same Rust snapshot in every layout.
+// Room Left's flyout is a view over the same Rust snapshot in every layout.
 // Hidden quotas change the overview only. They never change availability.
 "use strict";
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
@@ -105,7 +105,7 @@ function overview() {
   const ready = view.providers.some(p => ["ready", "partial"].includes(p.availability));
   const uninstalled = view.not_set_up.join(", ");
   return `<header>
-    ${icon("logo")}<h1>Sisa</h1>
+    ${icon("logo")}<h1>Room Left</h1>
     <div class="head tally ${ready ? 'good' : ''}" aria-live="polite">${esc(view.tally)}</div>
     ${button("check", "Check all now (F5)", "check", disabled(checking))}
     ${button("mini", "Keep a mini view on top", "mini", disabled(!view.providers.length))}
@@ -258,7 +258,7 @@ function settings() {
       <select id="alerts" data-focus="alerts">${[0,10,20,30].map(n => `<option value="${n}" ${selected(n===(display.alerts||0))}>${n ? n + "% left" : "Off"}</option>`).join("")}</select></label>
     <label class="setting">Start with Windows<input type="checkbox" role="switch" id="autostart" data-focus="autostart" ${checked(prefs.autostart)}></label>
   </section>
-  <footer><span>Sisa ${esc(prefs.version)} · GPL-3.0</span><button class="link" data-act="quit" data-focus="quit">Quit Sisa</button></footer>`;
+  <footer><span>Room Left ${esc(prefs.version)} · GPL-3.0</span><button class="link" data-act="quit" data-focus="quit">Quit Room Left</button></footer>`;
 }
 
 function customize() {
@@ -367,7 +367,7 @@ async function refresh() {
 let noticeTimer;
 function report(error) {
   const message = document.getElementById("message");
-  message.textContent = String(error || "Couldn’t update Sisa.");
+  message.textContent = String(error || "Couldn’t update Room Left.");
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => message.textContent = "", 5000);
 }
@@ -458,9 +458,9 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 
 async function start() {
   await Promise.all([
-    listen("sisa://changed", refresh),
-    listen("sisa://hidden", () => { visible = false; }),
-    listen("sisa://shown", () => {
+    listen("roomleft://changed", refresh),
+    listen("roomleft://hidden", () => { visible = false; }),
+    listen("roomleft://shown", () => {
       visible = true;
       page = "overview";
       historyKey = "";

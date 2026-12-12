@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Sisa",
+  "productName": "Room Left",
   "identifier": "io.github.faisalmahdy.sisa",
   "build": {
     "frontendDist": "../ui"
@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "flyout",
-        "title": "Sisa",
+        "title": "Room Left",
         "url": "index.html",
         "width": 416,
         "height": 360,

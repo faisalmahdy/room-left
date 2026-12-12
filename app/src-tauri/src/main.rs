@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sisa_core::view::{Tray, TrayState, View};
-use sisa_core::ProviderId;
+use roomleft_core::view::{Tray, TrayState, View};
+use roomleft_core::ProviderId;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -26,7 +26,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use engine::Engine;
 
 const FLYOUT: &str = "flyout";
-const TRAY: &str = "sisa";
+const TRAY: &str = "roomleft";
 /// Flyout width in logical pixels. The height follows the content.
 const WIDTH: f64 = 416.0;
 const MAX_HEIGHT: f64 = 680.0;
@@ -174,7 +174,7 @@ fn quit(app: AppHandle) {
 
 fn mark_hidden(app: &AppHandle) {
     *app.state::<Flyout>().hidden_at.lock().unwrap() = Some(Instant::now());
-    let _ = app.emit("sisa://hidden", ());
+    let _ = app.emit("roomleft://hidden", ());
 }
 
 fn show_flyout(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
@@ -187,7 +187,7 @@ fn show_flyout(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
     }
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit("sisa://shown", ());
+    let _ = app.emit("roomleft://shown", ());
 }
 
 fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
@@ -266,14 +266,14 @@ fn refresh_tray(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", "Open Sisa").build(app)?;
+    let open = MenuItemBuilder::with_id("open", "Open Room Left").build(app)?;
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit Sisa").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
     let menu = MenuBuilder::new(app).items(&[&open, &check]).separator().item(&quit).build()?;
     let loading = Tray { state: TrayState::Loading, left: None, severity: None, unsure: false };
     TrayIconBuilder::with_id(TRAY)
         .icon(tray_image(app, &loading, None))
-        .tooltip("Sisa")
+        .tooltip("Room Left")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -337,7 +337,7 @@ fn main() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(engine.run(move || {
                 refresh_tray(&handle);
-                let _ = handle.emit("sisa://changed", ());
+                let _ = handle.emit("roomleft://changed", ());
             }));
 
             // Countdowns, staleness and passed resets change with time alone.
@@ -366,7 +366,7 @@ fn main() {
                     let _ = window.hide();
                     mark_hidden(window.app_handle());
                 }
-                // Closing the flyout hides it. Sisa quits from the tray menu.
+                // Closing the flyout hides it. Room Left quits from the tray menu.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     let _ = window.hide();
@@ -376,5 +376,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Sisa could not start");
+        .expect("Room Left could not start");
 }

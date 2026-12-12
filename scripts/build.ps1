@@ -1,4 +1,4 @@
-# Builds Sisa on Windows, working around two things a plain `cargo build` can trip on:
+# Builds Room Left on Windows, working around two things a plain `cargo build` can trip on:
 #
 #   1. No Windows SDK. Without it the default MSVC toolchain cannot link, so this
 #      uses the GNU toolchain with MinGW when C:\mingw64 is present.
@@ -9,7 +9,7 @@
 # Usage:  scripts\build.ps1            release build
 #         scripts\build.ps1 test       run the tests
 #         scripts\build.ps1 bundle     build the app and Windows installer (needs npm)
-#         scripts\build.ps1 run        build, then start Sisa with the flyout pinned open
+#         scripts\build.ps1 run        build, then start Room Left with the flyout pinned open
 
 param([ValidateSet("build", "test", "run", "bundle")][string]$Task = "build")
 
@@ -22,7 +22,7 @@ if (Test-Path "C:\mingw64\bin\gcc.exe") {
     $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 }
 if ($root -match " " -and -not $env:CARGO_TARGET_DIR) {
-    $env:CARGO_TARGET_DIR = "C:\sisa-target"
+    $env:CARGO_TARGET_DIR = "C:\roomleft-target"
 }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 
@@ -32,9 +32,9 @@ switch ($Task) {
         exit $LASTEXITCODE
     }
     default {
-        cargo build --locked -p sisa --release --features custom-protocol
+        cargo build --locked -p roomleft --release --features custom-protocol
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $exe = Join-Path $target "release\sisa.exe"
+        $exe = Join-Path $target "release\roomleft.exe"
         Write-Host "Built $exe"
         if ($Task -eq "run") { & $exe --pin }
         if ($Task -eq "bundle") {

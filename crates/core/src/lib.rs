@@ -1,4 +1,4 @@
-//! Sisa's core: what a usage reading is, how the official CLIs' reports are read,
+//! Room Left's core: what a usage reading is, how the official CLIs' reports are read,
 //! and the rules that decide what may be shown. Nothing here touches the disk,
 //! the network or the clock, so every rule is testable from captured fixtures.
 

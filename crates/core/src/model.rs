@@ -23,7 +23,7 @@ impl ProviderId {
         }
     }
 
-    /// The official command-line app Sisa reads this provider through.
+    /// The official command-line app Room Left reads this provider through.
     pub fn cli(self) -> &'static str {
         match self {
             ProviderId::Claude => "Claude Code",

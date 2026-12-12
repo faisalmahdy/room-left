@@ -3,7 +3,7 @@
 //! Two routes, the same answer. Newer Grok CLIs answer `x.ai/billing` over their
 //! agent protocol (`grok agent stdio`). Others do not have that method, and then
 //! the figure comes from the billing endpoint the CLI itself calls, with the
-//! sign-in the CLI saved. Either way the sign-in is the CLI's: Sisa never creates
+//! sign-in the CLI saved. Either way the sign-in is the CLI's: Room Left never creates
 //! one, and the token never leaves the request it was read for.
 
 use chrono::{DateTime, Utc};
@@ -31,7 +31,7 @@ pub fn initialize(id: u64) -> Value {
             },
             "_meta": {
                 "startupHints": { "nonInteractive": true, "skipGitStatus": true, "skipProjectLayout": true },
-                "clientType": "sisa",
+                "clientType": "roomleft",
                 "clientVersion": env!("CARGO_PKG_VERSION")
             }
         }
@@ -166,7 +166,7 @@ pub fn read(body: &Value, now: DateTime<Utc>) -> Result<Reading, ReadError> {
     })
 }
 
-/// "GrokBot" -> "Grok Build" style names are the provider's to choose; Sisa only
+/// "GrokBot" -> "Grok Build" style names are the provider's to choose; Room Left only
 /// spaces out the run-together ones it is given.
 fn product_name(raw: &str) -> String {
     let mut out = String::new();

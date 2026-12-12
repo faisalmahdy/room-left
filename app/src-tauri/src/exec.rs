@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use sisa_core::ProviderId;
+use roomleft_core::ProviderId;
 
 pub struct Output {
     pub stdout: String,

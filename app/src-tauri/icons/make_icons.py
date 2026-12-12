@@ -1,4 +1,4 @@
-"""Draws Sisa's app icon: a vessel, a little over half full, on a dark tile.
+"""Draws Room Left's app icon: a vessel, a little over half full, on a dark tile.
 
 Run from this folder with Pillow installed:  python make_icons.py
 Writes icon.png, 128x128.png, 32x32.png and icon.ico.

@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sisa_core::view::{LimitState, View};
-use sisa_core::ProviderId;
+use roomleft_core::view::{LimitState, View};
+use roomleft_core::ProviderId;
 use tauri_plugin_notification::NotificationExt;
 
 #[derive(Default)]
@@ -143,8 +143,8 @@ impl Alerts {
 mod tests {
     use super::*;
     use chrono::{Duration, Offset, TimeZone};
-    use sisa_core::view::present;
-    use sisa_core::{
+    use roomleft_core::view::present;
+    use roomleft_core::{
         Failure, FailureKind, LimitWindow, ProviderState, Reading, Scope, Snapshot, WindowKind,
     };
 

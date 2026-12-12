@@ -3,7 +3,7 @@
 //!
 //! This is a statement about the present, computed from one reading. It is not a
 //! forecast: AI usage is bursty, and predicting when a limit runs out needs
-//! recorded history, which Sisa collects but does not yet project from.
+//! recorded history, which Room Left collects but does not yet project from.
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;

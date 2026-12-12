@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sisa_core::view::{present, View};
-use sisa_core::{
+use roomleft_core::view::{present, View};
+use roomleft_core::{
     antigravity, claude, codex, grok, Failure, FailureKind, ProviderId, ReadError, Reading,
     Snapshot,
 };
@@ -217,7 +217,7 @@ impl Engine {
         let mut settings = inner.settings.clone();
         change(&mut settings);
         write_json(&self.data_dir.join("settings.json"), &settings).map_err(|_| {
-            "Couldn’t save your preferences. Check that Sisa can write to its app data folder."
+            "Couldn’t save your preferences. Check that Room Left can write to its app data folder."
                 .to_string()
         })?;
         inner.settings = settings;
@@ -446,7 +446,7 @@ impl Engine {
             401 | 403 => Err(fail(FailureKind::SignedOut, "")),
             429 => Err(fail(
                 FailureKind::Failed,
-                "Grok is rate limiting checks. Sisa will try again automatically.",
+                "Grok is rate limiting checks. Room Left will try again automatically.",
             )),
             other => {
                 Err(fail(FailureKind::Failed, &format!("Grok answered with an error ({other}).")))
@@ -509,7 +509,7 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use chrono::TimeDelta;
-    use sisa_core::{LimitWindow, Scope, WindowKind};
+    use roomleft_core::{LimitWindow, Scope, WindowKind};
     use std::fs;
     use std::sync::atomic::AtomicUsize;
 
@@ -536,7 +536,7 @@ mod tests {
         pub fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = std::env::temp_dir().join(format!(
-                "sisa-engine-{}-{}",
+                "roomleft-engine-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
