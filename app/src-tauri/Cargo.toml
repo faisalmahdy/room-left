@@ -1,0 +1,33 @@
+[package]
+name = "sisa"
+description = "What's left of your AI subscription limits, from the Windows system tray."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sisa-core = { path = "../../crates/core" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tokio = { version = "1", features = ["process", "time", "sync", "io-util", "macros", "rt"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+] }
+
+[features]
+# Serve the bundled UI instead of a dev server. Set by `tauri build`.
+custom-protocol = ["tauri/custom-protocol"]
