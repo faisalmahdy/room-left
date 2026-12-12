@@ -66,6 +66,8 @@ pub struct LimitView {
     pub resets_at: Option<DateTime<Utc>>,
     /// "Resets Mon 11:00 · in 1d 13h".
     pub reset: String,
+    /// Compact relative reset time for the overview.
+    pub countdown: Option<String>,
     /// Where an even burn would leave this limit now, in percent. The meter's tick.
     pub tick: Option<f64>,
     /// "On pace · 21% left, 22% expected".
@@ -94,25 +96,6 @@ pub struct FailureView {
     pub hint: String,
 }
 
-/// One line of a provider's summary on the overview.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Row {
-    Meter {
-        label: String,
-        value: String,
-        left: f64,
-        severity: Option<Severity>,
-        stale: bool,
-        tick: Option<f64>,
-    },
-    Text {
-        text: String,
-        /// Shown at the far end of the line.
-        aside: Option<String>,
-    },
-}
-
 /// A labelled figure on the detail screen: credits, spare resets, product share.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Fact {
@@ -133,8 +116,6 @@ pub struct ProviderView {
     pub paused: bool,
     pub observed_at: Option<DateTime<Utc>>,
     pub failure: Option<FailureView>,
-    /// The overview: the few lines that matter.
-    pub rows: Vec<Row>,
     /// The detail screen's opening lines when something needs saying.
     pub lead: Vec<String>,
     /// Every limit, for the detail screen.
@@ -148,6 +129,7 @@ pub struct ProviderView {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResetEntry {
+    pub provider: ProviderId,
     pub at: DateTime<Utc>,
     /// "Codex · 5-hour session".
     pub what: String,
@@ -266,23 +248,33 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
     let live: Vec<&LimitView> = limits.iter().filter(|l| l.state == LimitState::Live).collect();
     // The provider's own word that plan usage is refused outranks everything,
     // including a credit balance: nobody has said what credits buy.
-    let refused = !stale && reading.is_some_and(|r| r.usage_allowed == Some(false));
+    let account_expired =
+        limits.iter().any(|l| l.scope == Scope::Account && l.state == LimitState::Expired);
+    let refused =
+        !stale && !account_expired && reading.is_some_and(|r| r.usage_allowed == Some(false));
     let account_reached: Vec<&&LimitView> =
         live.iter().filter(|l| l.reached && l.scope == Scope::Account).collect();
     let pools = pool_names(&limits);
     let pool_open = |pool: &str| {
-        live.iter().any(|l| l.scope == Scope::Pool(pool.to_string()))
-            && !live.iter().any(|l| l.reached && l.scope == Scope::Pool(pool.to_string()))
+        limits
+            .iter()
+            .filter(|l| matches!(&l.scope, Scope::Pool(name) if name == pool))
+            .all(|l| l.state == LimitState::Live && !l.reached)
     };
     let open_pools: Vec<&String> = pools.iter().filter(|p| pool_open(p)).collect();
     let narrower_reached = live.iter().any(|l| l.reached && l.scope != Scope::Account);
 
+    let all_pools_blocked = !pools.is_empty()
+        && pools.iter().all(|pool| {
+            live.iter().any(|l| l.reached && matches!(&l.scope, Scope::Pool(name) if name == pool))
+        });
     let availability = if live.is_empty() {
         Availability::Unknown
-    } else if refused || !account_reached.is_empty() || (!pools.is_empty() && open_pools.is_empty())
-    {
+    } else if refused || !account_reached.is_empty() || all_pools_blocked {
         Availability::Blocked
-    } else if narrower_reached {
+    } else if account_expired || (!pools.is_empty() && open_pools.is_empty()) {
+        Availability::Unknown
+    } else if narrower_reached || open_pools.len() < pools.len() {
         Availability::Partial
     } else {
         Availability::Ready
@@ -303,15 +295,15 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
             .iter()
             .filter_map(|pool| {
                 live.iter()
-                    .filter(|l| l.reached && l.scope == Scope::Pool(pool.clone()))
+                    .filter(|l| l.reached && matches!(&l.scope, Scope::Pool(name) if name == pool))
                     .map(|l| l.resets_at)
                     .collect::<Option<Vec<_>>>()
                     .and_then(|all| all.into_iter().max())
             })
             .min()
     } else {
-        // Refused, yet no limit reads as reached: the soonest reset is the best lead.
-        live.iter().filter_map(|l| l.resets_at).min()
+        // A refusal without a corresponding reached limit has no reliable end time.
+        None
     };
 
     let since = reading.map(|r| age((at.now - r.observed_at).num_seconds()));
@@ -323,8 +315,8 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
             _ if state.failure.is_some() => String::new(),
             _ => "No reading yet".into(),
         }
-    } else if live.is_empty() {
-        if limits.iter().all(|l| l.state == LimitState::Expired) {
+    } else if availability == Availability::Unknown {
+        if limits.iter().any(|l| l.state == LimitState::Expired) {
             "Awaiting new reading".into()
         } else {
             format!("Last reading {}", since.clone().unwrap_or_default())
@@ -340,10 +332,9 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
         }
     };
 
-    let spare = reading.and_then(|r| r.spare_resets.as_ref()).filter(|_| !stale);
-    let spare_text = spare.map(|s| {
-        format!("{} full reset{} left", s.count, if s.count == 1 { "" } else { "s" })
-    });
+    let spare = reading
+        .and_then(|r| r.spare_resets.as_ref())
+        .filter(|s| !stale && s.next_expiry.is_none_or(|t| t > at.now));
 
     let mut lead = Vec::new();
     if availability == Availability::Blocked {
@@ -358,7 +349,7 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
             None => "Reset time unavailable".into(),
         });
         if let (Some(spare), Some(until)) = (spare, blocked_until) {
-            if spare.next_expiry.is_none_or(|expiry| until < expiry) {
+            if spare.next_expiry.is_some_and(|expiry| until < expiry) {
                 lead.push(format!(
                     "It resets on its own before {} expires.",
                     if spare.count == 1 { "your spare reset" } else { "either spare reset" }
@@ -383,19 +374,14 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
         });
     }
     if let Some(reading) = reading.filter(|r| !r.split.is_empty() && !stale) {
-        let shares: Vec<String> = reading
-            .split
-            .iter()
-            .map(|s| format!("{} {}%", s.text, s.share.round()))
-            .collect();
+        let shares: Vec<String> =
+            reading.split.iter().map(|s| format!("{} {}%", s.text, s.share.round())).collect();
         facts.push(Fact {
             label: "Share of use".into(),
             value: String::new(),
             lines: vec![shares.join(" · ")],
         });
     }
-
-    let rows = rows(&limits, availability, &pools, spare_text, at);
 
     ProviderView {
         provider: state.provider,
@@ -411,7 +397,6 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
             title: format::failure_title(state.provider, f.kind),
             hint: format::failure_hint(state.provider, f),
         }),
-        rows,
         lead,
         limits,
         facts,
@@ -473,6 +458,10 @@ fn limit_view(window: &LimitWindow, stale: bool, siblings: bool, at: Moment) -> 
         reached,
         resets_at: window.resets_at,
         reset,
+        countdown: window
+            .resets_at
+            .filter(|_| !expired)
+            .map(|t| countdown((t - at.now).num_seconds())),
         tick: standing.map(|p| p.even_left).filter(|even| (1.0..=99.0).contains(even)),
         pace: pace_text,
         budget,
@@ -531,110 +520,6 @@ fn join_names<S: AsRef<str>>(names: &[S]) -> String {
     }
 }
 
-/// The overview's lines for one provider: enough to act on, never a wall.
-/// A blocked provider gets words, not empty meters. Otherwise at most two meters.
-fn rows(
-    limits: &[LimitView],
-    availability: Availability,
-    pools: &[String],
-    spare: Option<String>,
-    at: Moment,
-) -> Vec<Row> {
-    let shown: Vec<&LimitView> = limits.iter().filter(|l| l.state != LimitState::Expired).collect();
-    if shown.is_empty() {
-        return if limits.is_empty() {
-            vec![]
-        } else {
-            vec![Row::Text { text: "Reset time passed · waiting for a new reading".into(), aside: None }]
-        };
-    }
-    let text = |text: String| Row::Text { text, aside: None };
-    let meter = |l: &LimitView, label: String| Row::Meter {
-        label,
-        value: l.value.clone(),
-        left: l.left.unwrap_or(0.0),
-        severity: l.severity,
-        stale: l.state == LimitState::Stale,
-        tick: l.tick,
-    };
-    let reset_of = |l: &LimitView| match l.resets_at {
-        Some(reset) => format!("Resets {}", at.when(reset)),
-        None => l.reset.clone(),
-    };
-
-    let mut rows = Vec::new();
-    if availability == Availability::Blocked {
-        let mut spare = spare;
-        for l in &shown {
-            if l.reached {
-                rows.push(text(format!("{} · 0% left · {}", l.label, reset_of(l))));
-            } else {
-                rows.push(Row::Text {
-                    text: format!("{} · {}", l.label, l.value),
-                    aside: spare.take(),
-                });
-            }
-        }
-        if let (Some(spare), Some(Row::Text { aside, .. })) = (spare, rows.last_mut()) {
-            *aside = Some(spare);
-        }
-        return rows;
-    }
-
-    if !pools.is_empty() {
-        // One meter per pool: its tightest window. The other window rides along as text.
-        for pool in pools {
-            let mut mine: Vec<&&LimitView> =
-                shown.iter().filter(|l| l.scope == Scope::Pool(pool.clone())).collect();
-            if mine.is_empty() {
-                continue;
-            }
-            if mine.iter().all(|l| l.left.is_some_and(|x| x >= 100.0)) {
-                let all = if mine.len() == 2 { "both windows" } else { "every window" };
-                rows.push(text(format!("{pool} · 100% left in {all}")));
-                continue;
-            }
-            mine.sort_by(|a, b| a.left.unwrap_or(0.0).total_cmp(&b.left.unwrap_or(0.0)));
-            let tightest = mine[0];
-            rows.push(meter(tightest, format!("{pool} · {}", span(tightest.kind))));
-            let mut tail = vec![reset_of(tightest)];
-            for other in &mine[1..] {
-                tail.push(format!("{} {}", span(other.kind), other.value));
-            }
-            rows.push(text(tail.join(" · ")));
-        }
-        return rows;
-    }
-
-    // Up to two meters: the tightest two, kept in their natural order.
-    let mut by_need: Vec<&&LimitView> = shown.iter().collect();
-    by_need.sort_by(|a, b| a.left.unwrap_or(0.0).total_cmp(&b.left.unwrap_or(0.0)));
-    let keep: Vec<&str> = by_need.iter().take(2).map(|l| l.id.as_str()).collect();
-    let visible: Vec<&&LimitView> = shown.iter().filter(|l| keep.contains(&l.id.as_str())).collect();
-    let same_reset = visible.len() > 1 && visible.iter().all(|l| l.resets_at == visible[0].resets_at);
-    for l in &visible {
-        rows.push(meter(l, l.label.clone()));
-        if !same_reset {
-            rows.push(text(reset_of(l)));
-        }
-    }
-    if same_reset {
-        let lead = if visible.len() == 2 { "Both reset" } else { "All reset" };
-        rows.push(text(match visible[0].resets_at {
-            Some(reset) => format!("{lead} {}", at.when(reset)),
-            None => visible[0].reset.clone(),
-        }));
-    }
-    let hidden = shown.len() - visible.len();
-    if hidden > 0 {
-        rows.push(text(format!("{hidden} more limit{}", if hidden == 1 { "" } else { "s" })));
-    }
-    if let (Some(spare), Some(Row::Text { aside, .. })) = (spare, rows.last_mut()) {
-        *aside = Some(spare);
-    }
-    rows
-}
-
 fn is_ready(p: &ProviderView) -> bool {
     matches!(p.availability, Availability::Ready | Availability::Partial)
 }
@@ -663,11 +548,8 @@ fn summarise(providers: &[ProviderView], at: Moment) -> (String, String, String)
     } else {
         format!("{} of {tracked} ready", ready.len())
     };
-    let tally = if tracked == 0 {
-        String::new()
-    } else {
-        format!("{} of {tracked} ready", ready.len())
-    };
+    let tally =
+        if tracked == 0 { String::new() } else { format!("{} of {tracked} ready", ready.len()) };
 
     // Something broken first, then the next thing to come back, then what is tight.
     let broken = providers.iter().find(|p| p.failure.is_some());
@@ -713,7 +595,8 @@ fn summarise(providers: &[ProviderView], at: Moment) -> (String, String, String)
 fn reset_name(limit: &LimitView) -> String {
     match &limit.scope {
         Scope::Account => span(limit.kind).to_string(),
-        Scope::Model(name) => name.clone(),
+        Scope::Model(name) if limit.kind == WindowKind::Weekly => name.clone(),
+        Scope::Model(_) => limit.label.clone(),
         Scope::Pool(name) => format!("{name} {}", span(limit.kind).to_lowercase()),
     }
 }
@@ -724,16 +607,15 @@ fn resets(providers: &[ProviderView], at: Moment) -> Vec<ResetEntry> {
     for p in providers {
         for l in p.limits.iter().filter(|l| l.state == LimitState::Live) {
             let Some(reset) = l.resets_at else { continue };
-            let restores = p.availability == Availability::Blocked && l.reached;
-            let existing = entries
-                .iter_mut()
-                .find(|e| e.at == reset && e.what.starts_with(&format!("{} · ", p.name)));
+            let restores = l.reached && p.blocked_until == Some(reset);
+            let existing = entries.iter_mut().find(|e| e.at == reset && e.provider == p.provider);
             match existing {
                 Some(entry) => {
                     entry.what = format!("{} + {}", entry.what, reset_name(l));
                     entry.restores |= restores;
                 }
                 None => entries.push(ResetEntry {
+                    provider: p.provider,
                     at: reset,
                     what: format!("{} · {}", p.name, reset_name(l)),
                     when: at.when(reset),
@@ -795,11 +677,15 @@ fn tooltip(headline: &str, providers: &[ProviderView], at: Moment) -> String {
         if let Some(seen) = broken.observed_at {
             lines.push(format!("Last reading {}", age((at.now - seen).num_seconds())));
         }
-    } else if let Some(next) = blocked.iter().filter(|p| p.blocked_until.is_some()).min_by_key(|p| p.blocked_until) {
+    } else if let Some(next) =
+        blocked.iter().filter(|p| p.blocked_until.is_some()).min_by_key(|p| p.blocked_until)
+    {
         let until = next.blocked_until.unwrap();
         if ready == 0 {
             lines.push(format!("Next reset · {} {}", next.name, at.until(until)));
-            if let Some(last) = blocked.iter().filter(|p| p.blocked_until.is_some()).max_by_key(|p| p.blocked_until) {
+            if let Some(last) =
+                blocked.iter().filter(|p| p.blocked_until.is_some()).max_by_key(|p| p.blocked_until)
+            {
                 if last.provider != next.provider {
                     lines.push(format!(
                         "Last back · {} {}",
@@ -923,7 +809,7 @@ mod tests {
         )
     }
 
-    /// Today's real readings: the test the redesign is judged by.
+    /// A mix of usable and blocked accounts.
     #[test]
     fn answers_the_four_questions_at_a_glance() {
         let view = show(vec![claude(), codex_blocked(), grok_blocked(), antigravity()]);
@@ -947,42 +833,20 @@ mod tests {
         assert_eq!(codex.lead[0], "5-hour limit reached");
         assert_eq!(codex.lead[1], "Resets in 58m · 19:58");
         assert_eq!(codex.lead[2], "It resets on its own before either spare reset expires.");
-        assert_eq!(
-            codex.rows,
-            vec![
-                Row::Text { text: "5-hour session · 0% left · Resets in 58m · 19:58".into(), aside: None },
-                Row::Text { text: "Weekly · 69% left".into(), aside: Some("2 full resets left".into()) },
-            ]
-        );
+        assert_eq!(codex.limits[0].countdown.as_deref(), Some("58m"));
+        assert_eq!(codex.limits[1].value, "69% left");
         assert_eq!(codex.facts[0].label, "Full resets");
         assert_eq!(codex.facts[1].value, "60,846");
     }
 
     #[test]
-    fn the_overview_keeps_each_provider_to_a_few_lines() {
+    fn one_set_of_limits_drives_every_layout() {
         let view = show(vec![claude(), antigravity()]);
-        let claude = &view.providers[0];
-        assert_eq!(claude.rows.len(), 3);
-        assert!(matches!(&claude.rows[0], Row::Meter { label, value, .. }
-            if label == "Weekly · All models" && value == "36% left"));
-        assert!(matches!(&claude.rows[1], Row::Meter { label, .. } if label == "Weekly · Fable"));
-        assert_eq!(
-            claude.rows[2],
-            Row::Text { text: "Both reset Mon 11:00 · in 1d 16h".into(), aside: None }
-        );
-
+        assert_eq!(view.providers[0].limits[0].label, "Weekly · All models");
+        assert_eq!(view.providers[0].limits[1].label, "Weekly · Fable");
         let agy = &view.providers[1];
-        assert_eq!(agy.rows.len(), 3);
-        assert!(matches!(&agy.rows[0], Row::Meter { label, value, .. }
-            if label == "Gemini · Weekly" && value == "77% left"));
-        assert_eq!(
-            agy.rows[1],
-            Row::Text { text: "Resets Wed 19:00 · in 4d · 5-hour 90% left".into(), aside: None }
-        );
-        assert_eq!(
-            agy.rows[2],
-            Row::Text { text: "Claude and GPT · 100% left in both windows".into(), aside: None }
-        );
+        assert_eq!(agy.limits.len(), 4);
+        assert_eq!(agy.limits[2].countdown, None);
         assert_eq!(agy.limits[2].reset, "No reset scheduled");
         // A nearly full 5-hour window gets no daily budget; the week does.
         assert_eq!(agy.limits[0].budget, None);
@@ -1052,6 +916,8 @@ mod tests {
             ],
             30,
         )]);
+        assert!(!both.resets[0].restores);
+        assert!(both.resets[1].restores);
         assert_eq!(both.providers[0].blocked_until, Some(now() + Duration::seconds(2 * DAY)));
 
         let unknown = show(vec![state(
@@ -1072,7 +938,10 @@ mod tests {
         assert_eq!(view.headline, "All limits reached");
         assert_eq!(view.tray.state, TrayState::Empty);
         assert_eq!(view.tray.severity, Some(Severity::Critical));
-        assert_eq!(view.tooltip, "Sisa · All limits reached\nNext reset · Codex in 58m\nLast back · Grok Tue 19:00");
+        assert_eq!(
+            view.tooltip,
+            "Sisa · All limits reached\nNext reset · Codex in 58m\nLast back · Grok Tue 19:00"
+        );
     }
 
     #[test]
@@ -1153,7 +1022,8 @@ mod tests {
     #[test]
     fn all_ready() {
         let fine = |id| state(id, vec![window("weekly", Scope::Account, 20.0, Some(3 * DAY))], 120);
-        let view = show(vec![fine(ProviderId::Claude), fine(ProviderId::Codex), fine(ProviderId::Grok)]);
+        let view =
+            show(vec![fine(ProviderId::Claude), fine(ProviderId::Codex), fine(ProviderId::Grok)]);
         assert_eq!(view.headline, "All 3 ready");
         assert_eq!(view.subline, "Checked 2m ago");
         assert_eq!(view.tooltip, "Sisa · All 3 ready\nClaude · Codex · Grok\nChecked 2m ago");
@@ -1179,7 +1049,7 @@ mod tests {
     }
 
     #[test]
-    fn a_third_limit_is_tucked_away() {
+    fn extra_limits_remain_selectable() {
         let view = show(vec![state(
             ProviderId::Claude,
             vec![
@@ -1189,9 +1059,22 @@ mod tests {
             ],
             30,
         )]);
-        let rows = &view.providers[0].rows;
-        assert!(matches!(&rows[0], Row::Meter { label, .. } if label == "Weekly · All models"));
-        assert!(matches!(&rows[1], Row::Meter { label, .. } if label == "Weekly · Fable"));
-        assert_eq!(rows.last(), Some(&Row::Text { text: "1 more limit".into(), aside: None }));
+        assert_eq!(view.providers[0].limits.len(), 3);
+        assert_eq!(view.providers[0].limits[2].id, "weekly:fable");
+    }
+
+    #[test]
+    fn a_passed_session_reset_cannot_claim_the_whole_app_is_ready() {
+        let v = show(vec![state(
+            ProviderId::Codex,
+            vec![
+                window("session", Scope::Account, 100.0, Some(-1)),
+                window("weekly", Scope::Account, 60.0, Some(DAY)),
+            ],
+            30,
+        )]);
+        assert_eq!(v.providers[0].availability, Availability::Unknown);
+        assert_eq!(v.providers[0].limits[0].countdown, None);
+        assert_eq!(v.providers[0].limits[1].value, "40% left");
     }
 }

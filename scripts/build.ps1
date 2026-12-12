@@ -8,9 +8,10 @@
 #
 # Usage:  scripts\build.ps1            release build
 #         scripts\build.ps1 test       run the tests
+#         scripts\build.ps1 bundle     build the app and Windows installer (needs npm)
 #         scripts\build.ps1 run        build, then start Sisa with the flyout pinned open
 
-param([ValidateSet("build", "test", "run")][string]$Task = "build")
+param([ValidateSet("build", "test", "run", "bundle")][string]$Task = "build")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,12 +27,30 @@ if ($root -match " " -and -not $env:CARGO_TARGET_DIR) {
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 
 switch ($Task) {
-    "test" { cargo test --workspace }
+    "test" {
+        cargo test --workspace --locked
+        exit $LASTEXITCODE
+    }
     default {
-        cargo build -p sisa --release --features custom-protocol
+        cargo build --locked -p sisa --release --features custom-protocol
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $exe = Join-Path $target "release\sisa.exe"
         Write-Host "Built $exe"
         if ($Task -eq "run") { & $exe --pin }
+        if ($Task -eq "bundle") {
+            # MSVC normally statically links the WebView2 loader. MinGW needs
+            # the DLL installed beside the executable, even in a custom target dir.
+            $release = (Resolve-Path -LiteralPath (Join-Path $target "release")).Path
+            $loader = Join-Path $release "WebView2Loader.dll"
+            $config = Join-Path $release "nsis.config.json"
+            $resources = @{}
+            if (Test-Path -LiteralPath $loader) { $resources[$loader] = "WebView2Loader.dll" }
+            $json = @{ bundle = @{ resources = $resources } } | ConvertTo-Json -Depth 4
+            [IO.File]::WriteAllText($config, $json)
+            $env:CARGO_TARGET_DIR = Split-Path -Parent $release
+            Set-Location (Join-Path $root "app\src-tauri")
+            npx.cmd --yes --package "@tauri-apps/cli@2.13.0" tauri bundle --ci --bundles nsis --config $config
+            exit $LASTEXITCODE
+        }
     }
 }

@@ -1,128 +1,131 @@
-# Sisa
+# Sisa for Windows
 
-**Which of your AI apps can you use right now, and when are the rest back?** Sisa answers
-that from the Windows system tray, for Claude, Codex, Grok and Antigravity side by side.
-
-*Sisa* is Indonesian for "what's left", as in *sisa kuota*.
+**See which AI apps are ready and when blocked ones reset.** Sisa follows
+Claude, Codex, Grok and Antigravity from the Windows tray. Its name comes
+from *sisa kuota*, Indonesian for the allowance you have left.
 
 <p align="center">
-  <img src="docs/overview.png" width="384" alt="The Sisa flyout with sample data. Headline: Claude and Antigravity ready. Next reset: Codex in 58 minutes. Claude shows two weekly meters at 36% and 21% left. Codex and Grok show Limit reached with their reset times. Antigravity shows its Gemini weekly meter at 77% left.">
-  <img src="docs/detail.png" width="384" alt="Claude in detail, with sample data: each weekly limit with its reset time, how it stands against an even pace and a daily budget, above a chart of what was left over the week against an even-pace line.">
+  <img src="docs/overview.png" width="375" alt="Sisa showing remaining quotas and reset times for four apps with sample readings">
+  <img src="docs/detail.png" width="375" alt="Claude detail with three limits, daily budgets and quota history using sample readings">
 </p>
 
-## What it tells you
+## Get started
 
-Open it for three seconds and you know:
+1. Use Windows 10 or 11 x64 with the WebView2 runtime. Install and sign in to
+   the official command-line tool for each app you want to track.
+2. Get the **sisa-windows-x64** artifact from a successful
+   [Windows build](https://github.com/faisalmahdy/sisa/actions/workflows/ci.yml)
+   or [build locally](#build-locally). Unzip the artifact and run the setup executable.
+   These builds are unsigned, so Windows may show an unknown publisher warning.
+3. Open Sisa from Start. Click the tray icon to bring it back. Under
+   **Settings**, choose your apps, theme, check interval and whether to start
+   with Windows. Right-click the tray icon to quit.
 
-- **What you can use now.** The headline names the apps that are ready. An app counts as
-  ready only on a fresh reading that confirms it.
-- **When the rest are back.** The next reset is named under the headline, and *All resets*
-  lists every one in order, with the ones that restore access first.
-- **What is running tight.** Every limit is shown as what is *left*. A meter takes colour
-  only at 30% or less (low) and 10% or less (critical).
-- **Whether your pace will last.** A tick on each meter marks where an even burn would
-  leave you now. The detail screen says it in words ("On pace · 20% left, 22% expected"),
-  gives a daily budget to the reset ("About 12% a day until reset"), and draws what was
-  left at each check against an even-pace line.
-- **What a limit actually blocks.** A model's own limit running out (Claude's Fable weekly)
-  leaves the other models available. One Antigravity pool running out leaves the other
-  usable. An account-wide limit blocks the app until it resets.
-- **What else you hold.** Codex credits and spare limit resets, with when the first
-  expires and whether the limit resets on its own before then.
+## Pick a quota design
 
-The tray icon is a small vessel filled with the share of your tracked apps that are ready:
-full when all are, empty and red when none is, with a dot when something could not be
-checked.
+Click **Bars**, **Blocks**, **Rings** or **Compact** to change the overview
+immediately. Each shows the same percentage **left** and time to reset. Bars
+and Blocks also mark the amount you would have left at an even pace.
 
-## How it reads your usage
+<p align="center">
+  <img src="docs/blocks.png" width="30%" alt="Blocks divide each allowance into tenths">
+  <img src="docs/rings.png" width="30%" alt="Rings show a gauge beside each quota">
+  <img src="docs/compact.png" width="30%" alt="Compact fits the numbers into fewer lines">
+</p>
 
-Sisa reads each app through its **official command-line tool**. You sign in through that
-tool. Sisa never signs in for you and never reads browser cookies.
+- **[Customize](docs/customize.png)** lets you reorder apps, set a different
+  style for any app and choose the quotas to show. A hidden limit still counts
+  toward availability. New limits appear automatically. Reset layout restores
+  the defaults without touching alerts, theme or tracking.
+- **Pin** one limit in Customize or in the app's details to put its remaining
+  percentage in the tray. Hover for the name and reset. Missing or stale pins
+  show a warning. Unpin to return to the icon showing the share of apps ready.
+- **Mini view** is a movable, always-on-top strip. Drag the handle to place it
+  beside your work. Each app shows its visible pinned limit or the lowest
+  remaining nonempty quota. A blocked app shows its reset countdown when
+  known. Hover for details or click an app to open it.
 
-| App | How | Notes |
-|---|---|---|
-| Claude | `claude -p "/usage"` | The report `/usage` shows in Claude Code. Sisa does not read or reuse Claude's sign-in tokens. |
-| Codex / ChatGPT | `codex app-server`, method `account/rateLimits/read` | The Codex CLI makes the request. Sisa never opens Codex's sign-in file. |
-| Antigravity | `agy -p "/usage" --output-format json` | Reports the Gemini and the Claude and GPT pools. The CLI starts its configured MCP servers during a check. |
-| Grok | `grok agent stdio`, method `x.ai/billing`; otherwise the billing endpoint the CLI itself calls | Grok CLIs without that method are read from the endpoint with the sign-in the CLI saved: one GET, redirects refused, the token never stored or logged. |
+<p align="center"><img src="docs/mini.png" width="416" alt="Mini view with a Codex reset countdown and three remaining percentages"></p>
 
-- **Checking is free, and Sisa proves it where the CLI says.** Claude Code and Antigravity
-  state how many model turns and tokens a read used. If that is ever not zero, Sisa throws
-  the reading away and stops checking that app on its own until you ask again.
-- **Nothing is collected.** No account, no analytics, no servers of Sisa's. Readings stay
-  in `%APPDATA%\io.github.faisalmahdy.sisa`.
-- An app whose CLI is not installed is listed as "Not set up" and left out of the count.
-  Turn any app off under Settings.
+- **Resets** groups resets that restore access first. If two account limits
+  are empty, the later reset is the one that matters. Hitting a single
+  model or pool limit can leave other models available.
+- **App details** show all reported limits, plan extras such as Codex credits,
+  spare resets and Claude activity when available. The chart covers the
+  current window only. The dashed line is a steady pace, not a prediction.
+- **Quota alerts** are opt-in for the installed app. Select 10%, 20% or 30%
+  left for a low warning. Sisa also watches for critical levels at 5% and
+  a confirmed refill after a limit was empty. The first reading is silent.
+- **F5** or **Ctrl+R** refreshes the selected provider or the overview.
+  **Esc** goes back or hides Sisa. A provider paused after token use needs
+  an individual retry.
 
-## Honest numbers
+## Readings and privacy
 
-Sisa would rather show nothing than a figure that is no longer true.
+| App | Source |
+|---|---|
+| Claude | Claude Code's `claude -p "/usage"` report |
+| Codex / ChatGPT | `codex app-server` using `account/rateLimits/read` |
+| Grok | `grok agent stdio` using `x.ai/billing`. If unavailable, Sisa reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
+| Antigravity | `agy -p "/usage" --output-format json`. This CLI may start configured MCP servers during a check. |
 
-- A reading whose check failed, or that is more than 15 minutes old, is drawn dimmed and
-  labelled with its age. It cannot make an app count as ready.
-- A figure whose reset time has passed is hidden: the allowance it described is gone.
-- A failed check keeps the last good reading and says what went wrong and what to do.
-- Credits are shown as a balance, never as a percentage or as time left. No provider says
-  what a credit buys.
+Sisa checks the accounts currently signed in through those tools. It has no
+analytics service, cloud sync or browser cookie access. Provider status checks
+are designed to avoid prompts. If Claude Code or Antigravity reports a model
+turn or token use, Sisa rejects that result and pauses automatic checks for
+that provider. Check your CLI version before retrying.
 
-## Requirements
+The readings, preferences and history are stored under
+`%APPDATA%\io.github.faisalmahdy.sisa`. These files can include private usage
+and local activity. Keep them out of public bug reports. Sisa loads recent
+history once, rotates the log at 8 MiB with one previous segment, and sends
+at most 1,024 points per chart to the interface.
 
-- Windows 10 or 11 with the WebView2 runtime (included in Windows 11).
-- The official CLI of each app you want tracked, signed in: `claude`, `codex`, `grok`, `agy`.
+Each provider checks independently, every five minutes by default and shortly
+after a known reset. Failures or readings older than 15 minutes dim the old
+figures. Passed resets hide the old percentage until there is a new reading.
+Unavailable apps do not count as ready. Apps with no installed CLI and no
+prior reading are listed separately.
 
-## Build from source
+## Build locally
 
-Needs a Rust toolchain.
-
-```sh
-cargo test --workspace
-cargo build -p sisa --release --features custom-protocol
-target/release/sisa.exe            # lives in the tray
-target/release/sisa.exe --pin      # open the flyout and keep it open
-```
-
-On a PC without the Windows SDK, or with a space in the path to the project (for example
-`C:\Users\First Last`), use the script instead. It builds with the GNU toolchain and MinGW
-when `C:\mingw64` exists, and puts build output in `C:\sisa-target`, because MinGW's resource
-compiler cannot work under a path with a space:
+Use a current stable Windows Rust toolchain and MSVC build tools with the
+Windows SDK, or MinGW with the GNU Rust toolchain. The helper script detects
+`C:\mingw64` and uses `C:\sisa-target` for project paths containing spaces
+unless you set `CARGO_TARGET_DIR`.
 
 ```powershell
-scripts\build.ps1          # release build
-scripts\build.ps1 test     # tests
-scripts\build.ps1 run      # build, then open the flyout
+.\scripts\build.ps1 test
+.\scripts\build.ps1          # release executable
+.\scripts\build.ps1 run      # keep the window open for development
+.\scripts\build.ps1 bundle   # NSIS installer, requires Node.js and npm
 ```
 
-A GNU-toolchain build needs `WebView2Loader.dll` beside `sisa.exe`; the build puts it there.
+The executable is under `release\` in the target directory. Keep
+`WebView2Loader.dll` beside it if present. The installer is under
+`release\bundle\nsis\`. Launch with `--quiet` for tray-only startup.
 
-To see what Sisa would show for its saved readings without opening it:
+The app uses plain HTML, CSS and JavaScript with no frontend build step.
+To exercise the interface with synthetic readings and a local Chromium browser,
+run the following from the repository root.
 
-```sh
-cargo run -p sisa-core --example view -- "%APPDATA%\io.github.faisalmahdy.sisa\state.json"
+```powershell
+npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
+$env:CHROME_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+node scripts/test-ui.cjs
 ```
 
-Layout:
-
-| Path | What it is |
-|---|---|
-| `crates/core` | The usage model, one parser per provider, pace maths, and the rules and wording for what may be shown. Pure Rust, no I/O, tested from captured answers. |
-| `app/src-tauri` | The Windows app: runs the CLIs with a deadline, checks each provider independently, keeps readings and history, draws the tray icon, hosts the flyout. |
-| `app/ui` | The flyout: plain HTML, CSS and JavaScript, no build step. |
-
-## Roadmap
-
-- Notifications: when an app's limit is reached, and "tell me when it is back".
-- An Android companion that shows what the PC reads, synced privately over Tailscale.
-- Forecasts from recorded history, once there is enough of it to be honest about.
-- More providers: Cursor, GitHub Copilot, OpenCode.
+The Rust workspace contains the provider readers and display rules in
+`crates/core` and the Windows host, scheduler, history and tray in
+`app/src-tauri`. The interface is in `app/ui`. The tests do not poll providers.
 
 ## Credits and licence
 
-Sisa is a Rust rewrite for Windows of ideas from [Headroom](https://github.com/kylezantos/headroom)
-by Kyle Zantos, a macOS and iOS app. It is an independent project with its own name and
-icon, and is not affiliated with or endorsed by Headroom or its maintainer. See
-[NOTICE.md](NOTICE.md).
+Sisa is an independent Windows project inspired by
+[Headroom](https://github.com/kylezantos/headroom) by Kyle Zantos and its
+[interactive usage demo](https://headroom.day/). It has its own name and icon.
+The screenshots here use synthetic data.
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
-
-Claude, Codex, ChatGPT, Grok, Gemini and Antigravity are trademarks of their owners. Sisa is
-not affiliated with any of them.
+See [NOTICE.md](NOTICE.md) for attribution. Sisa is not affiliated with
+Headroom or the AI providers. Product names are trademarks of their owners.

@@ -1,6 +1,6 @@
-//! Draws the tray icon: one small vessel showing how many of the tracked apps are
-//! ready to use. Full when all are, empty and red when none is. A dot beside it
-//! means some app's state is not known.
+//! The tray shows either the percentage left on a chosen quota or a vessel
+//! showing how many tracked apps are ready. A dot beside the vessel means
+//! some app's state is unknown.
 //!
 //! Drawn on a 16-unit grid and scaled to the taskbar's real icon size, with
 //! edges snapped to whole pixels so it stays crisp at 100% as well as 200%.
@@ -18,6 +18,94 @@ struct Palette {
 const ON_DARK: Palette =
     Palette { ink: (255, 255, 255), low: (233, 180, 88), critical: (241, 118, 118) };
 const ON_LIGHT: Palette = Palette { ink: (27, 29, 33), low: (168, 97, 8), critical: (188, 55, 55) };
+
+impl Palette {
+    fn tone(&self, severity: Option<Severity>) -> Rgb {
+        match severity {
+            Some(Severity::Critical) => self.critical,
+            Some(Severity::Low) => self.low,
+            _ => self.ink,
+        }
+    }
+}
+
+/// Single-stroke numerals on a 4 × 8 grid. At 16px a system font's built-in
+/// spacing would leave very little room for the digits, especially "100".
+fn glyph(c: u8) -> &'static [(u8, u8)] {
+    match c {
+        b'0' => &[(0, 2), (1, 0), (3, 0), (4, 2), (4, 6), (3, 8), (1, 8), (0, 6), (0, 2)],
+        b'1' => &[(0, 2), (2, 0), (2, 8), (0, 8), (4, 8)],
+        b'2' => &[(0, 1), (1, 0), (3, 0), (4, 1), (4, 3), (0, 8), (4, 8)],
+        b'3' => &[(0, 0), (4, 0), (1, 4), (3, 4), (4, 5), (4, 7), (3, 8), (1, 8), (0, 7)],
+        b'4' => &[(0, 0), (0, 5), (4, 5), (3, 5), (3, 2), (3, 8)],
+        b'5' => &[(4, 0), (0, 0), (0, 4), (3, 4), (4, 5), (4, 7), (3, 8), (1, 8), (0, 7)],
+        b'6' => &[
+            (4, 1), (3, 0), (1, 0), (0, 2), (0, 7), (1, 8), (3, 8), (4, 7), (4, 5), (3, 4), (0, 4),
+        ],
+        b'7' => &[(0, 0), (4, 0), (1, 8)],
+        b'8' => &[
+            (1, 4), (0, 3), (0, 1), (1, 0), (3, 0), (4, 1), (4, 3), (3, 4),
+            (1, 4), (0, 5), (0, 7), (1, 8), (3, 8), (4, 7), (4, 5), (3, 4),
+        ],
+        b'9' => &[
+            (0, 7), (1, 8), (3, 8), (4, 6), (4, 1), (3, 0), (1, 0), (0, 1), (0, 3), (1, 4), (4, 4),
+        ],
+        b'<' => &[(4, 1), (0, 4), (4, 7)],
+        _ => &[],
+    }
+}
+
+/// Percentage left in RGBA. Use the same rounding and thresholds as the flyout.
+pub fn number(left: f64, size: u32, light: bool) -> Vec<u8> {
+    let palette = if light { &ON_LIGHT } else { &ON_DARK };
+    let (r, g, b) = palette.tone(Some(Severity::of(left)));
+    let text = sisa_core::format::percent(left.clamp(0.0, 100.0));
+    let scale = size as f32 / 16.0;
+    let (width, height, stroke) = match text.len() {
+        1 => (8.0, 12.0, 2.0),
+        2 => (6.0, 10.0, 1.8),
+        _ => (4.0, 10.0, 1.25),
+    };
+    let width = (width * scale).round();
+    let height = (height * scale).round();
+    let radius = stroke * scale / 2.0;
+    let advance = width + if text.len() == 2 { 2.0 * scale.floor() } else { scale.round() };
+    let start = ((size as f32 - width - (text.len() - 1) as f32 * advance) / 2.0).floor();
+    let top = ((size as f32 - height) / 2.0).floor();
+    let span = |a: f32, b: f32| {
+        (a.min(b) - radius) as u32..((a.max(b) + radius).ceil() as u32).min(size)
+    };
+    let mut pixels = vec![0; (size * size * 4) as usize];
+    for (i, c) in text.bytes().enumerate() {
+        let origin = start + advance * i as f32;
+        let point = |(x, y): (u8, u8)| {
+            (
+                origin + radius + x as f32 * (width - 2.0 * radius) / 4.0,
+                top + radius + y as f32 * (height - 2.0 * radius) / 8.0,
+            )
+        };
+        for segment in glyph(c).windows(2) {
+            let (x, y) = point(segment[0]);
+            let (end_x, end_y) = point(segment[1]);
+            let (dx, dy) = (end_x - x, end_y - y);
+            // Blend the outside pixel of each stroke by distance to the segment.
+            // Overlapping strokes share coverage so corners keep an even weight.
+            for py in span(y, end_y) {
+                for px in span(x, end_x) {
+                    let (u, v) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y);
+                    let t = ((u * dx + v * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    let distance = ((u - t * dx).powi(2) + (v - t * dy).powi(2)).sqrt();
+                    let alpha = ((radius + 0.5 - distance) * 255.0).round() as u8;
+                    let k = ((py * size + px) * 4) as usize;
+                    if alpha > pixels[k + 3] {
+                        pixels[k..k + 4].copy_from_slice(&[r, g, b, alpha]);
+                    }
+                }
+            }
+        }
+    }
+    pixels
+}
 
 #[derive(Clone, Copy)]
 struct Rect {
@@ -70,11 +158,7 @@ pub fn render(tray: &Tray, size: u32, light_taskbar: bool) -> Vec<u8> {
     let stroke = scale.round().max(1.0);
     let ink_alpha = 0.92;
 
-    let tone = match tray.severity {
-        Some(Severity::Critical) => palette.critical,
-        Some(Severity::Low) => palette.low,
-        _ => palette.ink,
-    };
+    let tone = palette.tone(tray.severity);
     let (outline, outline_alpha) = match tray.state {
         TrayState::Empty => (palette.critical, 1.0),
         TrayState::Level if tray.severity == Some(Severity::Critical) => (palette.critical, 1.0),
@@ -221,6 +305,44 @@ mod tests {
 
     fn level(left: f64, severity: Severity) -> Tray {
         Tray { state: TrayState::Level, left: Some(left), severity: Some(severity), unsure: false }
+    }
+
+    #[test]
+    fn quota_numbers_keep_every_value_distinct_including_a_sliver_and_full() {
+        for size in [16, 20, 24, 32] {
+            let mut shapes = std::collections::HashSet::new();
+            for left in (0..=100).map(f64::from).chain([0.4]) {
+                let pixels = number(left, size, false);
+                assert_eq!(pixels.len(), (size * size * 4) as usize);
+                let mask: Vec<_> = pixels.chunks_exact(4).map(|p| p[3] > 127).collect();
+                assert!(mask.contains(&true));
+                assert!(shapes.insert(mask), "duplicate glyph for {left} at {size}px");
+                for row in 0..size {
+                    assert_eq!(alpha(&pixels, size, 0, row), 0);
+                    assert_eq!(alpha(&pixels, size, size - 1, row), 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn quota_numbers_round_down_but_colour_uses_the_exact_reading() {
+        for (light, palette) in [(true, &ON_LIGHT), (false, &ON_DARK)] {
+            assert_eq!(number(99.9, 16, light), number(99.0, 16, light));
+            assert_eq!(number(0.01, 16, light), number(0.99, 16, light));
+            for (left, ink) in [
+                (0.0, palette.critical),
+                (10.0, palette.critical),
+                (10.1, palette.low),
+                (30.0, palette.low),
+                (30.1, palette.ink),
+                (100.0, palette.ink),
+            ] {
+                for p in number(left, 16, light).chunks_exact(4).filter(|p| p[3] > 0) {
+                    assert_eq!((p[0], p[1], p[2]), ink);
+                }
+            }
+        }
     }
 
     #[test]

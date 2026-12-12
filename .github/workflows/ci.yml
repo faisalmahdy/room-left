@@ -15,12 +15,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Test
-        run: cargo test --workspace
-      - name: Build
-        run: cargo build -p sisa --release --features custom-protocol
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test flyout with sample readings
+        shell: pwsh
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
+          $env:CHROME_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          node scripts/test-ui.cjs
+      - name: Test Rust workspace
+        run: cargo test --workspace --locked
+      - name: Build Windows installer
+        run: ./scripts/build.ps1 bundle
       - uses: actions/upload-artifact@v4
         with:
           name: sisa-windows-x64
-          path: target/release/sisa.exe
+          path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error

@@ -4,11 +4,12 @@
 //! independently: a slow or broken one never delays the others. All of it runs
 //! whether or not the flyout is open; the window only ever looks at a snapshot.
 
-use std::collections::HashMap;
-use std::io::Write;
+mod history;
+
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -21,17 +22,20 @@ use sisa_core::{
 };
 use tokio::sync::Notify;
 
+use crate::display::Display;
 use crate::exec::{self, ExecError, Session};
+use history::History;
+pub use history::Series;
 
 pub const MIN_INTERVAL_SECS: u64 = 120;
 const DEFAULT_INTERVAL_SECS: u64 = 300;
 /// The slowest CLI answers in about ten seconds. Past this, something is wrong.
 const READ_DEADLINE: Duration = Duration::from_secs(60);
-/// Two manual checks closer together than this become one.
+/// Keep a burst of manual refreshes from repeatedly launching a CLI.
 const MANUAL_SPACING: Duration = Duration::from_secs(10);
-/// An unchanged figure is still logged this often, so the history shows the
-/// app was watching and the line between two points can be trusted.
-const HEARTBEAT_SECS: i64 = 30 * 60;
+const MISSING_INTERVAL: Duration = Duration::from_secs(30 * 60);
+/// Give the provider a moment to roll over the limit before asking again.
+const RESET_GRACE: chrono::TimeDelta = chrono::TimeDelta::seconds(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -39,53 +43,105 @@ pub struct Settings {
     /// Providers the person has turned off.
     #[serde(default)]
     pub off: Vec<ProviderId>,
+    #[serde(default, deserialize_with = "read_display")]
+    pub display: Display,
+}
+
+/// A new or invalid style shouldn't also discard the list of disabled apps.
+fn read_display<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Display, D::Error> {
+    Ok(serde_json::from_value::<Display>(Value::deserialize(source)?)
+        .ok()
+        .filter(|display| display.validate().is_ok())
+        .unwrap_or_default())
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { interval_secs: DEFAULT_INTERVAL_SECS, off: vec![] }
+        Self { interval_secs: DEFAULT_INTERVAL_SECS, off: vec![], display: Display::default() }
     }
 }
 
+#[derive(Default)]
 struct Inner {
     snapshot: Snapshot,
     settings: Settings,
     failures_in_a_row: HashMap<ProviderId, u32>,
-    /// Last figure written to the history log, per limit, and when.
-    logged: HashMap<String, (f64, Option<DateTime<Utc>>, DateTime<Utc>)>,
+    requested: HashSet<ProviderId>,
+}
+
+impl Inner {
+    /// A manual request can resume a token-use pause only when the person
+    /// explicitly picked this provider. "Refresh all" leaves it paused.
+    fn request(&mut self, id: ProviderId, explicit: bool) -> bool {
+        let state = self.snapshot.provider_mut(id);
+        !self.settings.off.contains(&id)
+            && !state.checking
+            && (!state.paused || explicit)
+            && self.requested.insert(id)
+    }
+
+    /// None parks a watcher until a settings change or an explicit request.
+    /// Recalculate from the last check on each wake, so editing the interval
+    /// doesn't restart the clock or trigger four simultaneous reads.
+    fn delay(
+        &self,
+        id: ProviderId,
+        elapsed: Option<Duration>,
+        now: DateTime<Utc>,
+    ) -> Option<Duration> {
+        let state = self.snapshot.providers.iter().find(|p| p.provider == id)?;
+        let requested = self.requested.contains(&id);
+        if self.settings.off.contains(&id) || (state.paused && !requested) {
+            return None;
+        }
+        let Some(elapsed) = elapsed else { return Some(Duration::ZERO) };
+        let spacing = MANUAL_SPACING.saturating_sub(elapsed);
+        if requested {
+            return Some(spacing);
+        }
+        let interval = Duration::from_secs(self.settings.interval_secs);
+        if let Some(failure) = &state.failure {
+            let retry = match failure.kind {
+                FailureKind::CliMissing => MISSING_INTERVAL.max(interval),
+                FailureKind::SignedOut => interval,
+                _ => match self.failures_in_a_row.get(&id) {
+                    Some(1) => interval.min(Duration::from_secs(60)),
+                    Some(2) => interval.min(Duration::from_secs(120)),
+                    _ => interval,
+                },
+            };
+            return Some(retry.saturating_sub(elapsed));
+        }
+
+        let mut wait = interval.saturating_sub(elapsed);
+        if let Some(reading) = &state.reading {
+            // Ignore already-expired windows returned by the CLI, otherwise an
+            // old report could keep the watcher in an immediate retry loop.
+            if let Some(reset) = reading
+                .windows
+                .iter()
+                .filter_map(|w| w.resets_at)
+                .filter(|at| *at > reading.observed_at)
+                .min()
+            {
+                let until_reset = (reset - now + RESET_GRACE).to_std().unwrap_or_default();
+                wait = wait.min(until_reset);
+            }
+        }
+        Some(wait.max(spacing))
+    }
 }
 
 pub struct Engine {
     inner: Mutex<Inner>,
     wakes: HashMap<ProviderId, Notify>,
     data_dir: PathBuf,
-    http: reqwest::Client,
+    /// Serializes the snapshot write and its associated history append. The
+    /// current view stays available while a background save is in progress.
+    history: Mutex<History>,
+    http: OnceLock<Option<reqwest::Client>>,
     /// Whether this Grok CLI answers `x.ai/billing`. Found out once, on first use.
     grok_agent: AtomicBool,
-}
-
-/// One limit's recorded readings within its current window.
-#[derive(Serialize)]
-pub struct Series {
-    pub limit: String,
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
-    pub points: Vec<Point>,
-}
-
-#[derive(Serialize)]
-pub struct Point {
-    pub at: DateTime<Utc>,
-    pub left: f64,
-}
-
-#[derive(Serialize, Deserialize)]
-struct HistoryLine {
-    at: DateTime<Utc>,
-    provider: ProviderId,
-    limit: String,
-    used: f64,
-    resets_at: Option<DateTime<Utc>>,
 }
 
 impl Engine {
@@ -96,25 +152,15 @@ impl Engine {
         for provider in &mut snapshot.providers {
             provider.checking = false;
         }
-        let mut settings: Settings =
-            read_json(&data_dir.join("settings.json")).unwrap_or_default();
+        let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
         settings.interval_secs = settings.interval_secs.max(MIN_INTERVAL_SECS);
-        let http = reqwest::Client::builder()
-            // The sign-in goes to the billing endpoint and nowhere a redirect points.
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
+        let history = Mutex::new(History::load(&data_dir, &snapshot));
         Arc::new(Self {
-            inner: Mutex::new(Inner {
-                snapshot,
-                settings,
-                failures_in_a_row: HashMap::new(),
-                logged: HashMap::new(),
-            }),
+            inner: Mutex::new(Inner { snapshot, settings, ..Inner::default() }),
             wakes: ProviderId::ALL.iter().map(|id| (*id, Notify::new())).collect(),
             data_dir,
-            http,
+            history,
+            http: OnceLock::new(),
             grok_agent: AtomicBool::new(true),
         })
     }
@@ -134,45 +180,58 @@ impl Engine {
         self.inner.lock().unwrap().settings.clone()
     }
 
-    pub fn set_interval(&self, secs: u64) {
-        self.change_settings(|settings| settings.interval_secs = secs.max(MIN_INTERVAL_SECS));
+    pub fn set_display(&self, display: Display) -> Result<(), String> {
+        display.validate()?;
+        self.change_settings(|settings| settings.display = display)
     }
 
-    pub fn set_tracked(&self, provider: ProviderId, tracked: bool) {
+    pub fn set_interval(&self, secs: u64) -> Result<(), String> {
+        self.change_settings(|settings| settings.interval_secs = secs.max(MIN_INTERVAL_SECS))?;
+        for wake in self.wakes.values() {
+            wake.notify_one();
+        }
+        Ok(())
+    }
+
+    pub fn set_tracked(&self, provider: ProviderId, tracked: bool) -> Result<(), String> {
         self.change_settings(|settings| {
             settings.off.retain(|p| *p != provider);
             if !tracked {
                 settings.off.push(provider);
             }
-        });
-        if tracked {
-            self.check_now(Some(provider));
+        })?;
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.settings.off.contains(&provider) {
+            inner.request(provider, false);
+        } else {
+            inner.requested.remove(&provider);
         }
+        self.wakes[&provider].notify_one();
+        Ok(())
     }
 
-    fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
-        let settings = {
-            let mut inner = self.inner.lock().unwrap();
-            change(&mut inner.settings);
-            inner.settings.clone()
-        };
-        write_json(&self.data_dir.join("settings.json"), &settings);
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        // Keep the read-modify-write together so two UI actions can't race to
+        // rename the same temporary file or lose one another's changes.
+        let mut inner = self.inner.lock().unwrap();
+        let mut settings = inner.settings.clone();
+        change(&mut settings);
+        write_json(&self.data_dir.join("settings.json"), &settings).map_err(|_| {
+            "Couldn’t save your preferences. Check that Sisa can write to its app data folder."
+                .to_string()
+        })?;
+        inner.settings = settings;
+        inner.snapshot.revision += 1;
+        Ok(())
     }
 
     /// Asks for a check now: of one provider, or of all. Also the way out of a paused state.
     pub fn check_now(&self, provider: Option<ProviderId>) {
-        let targets: Vec<ProviderId> = match provider {
-            Some(id) => vec![id],
-            None => ProviderId::ALL.to_vec(),
-        };
-        {
-            let mut inner = self.inner.lock().unwrap();
-            for id in &targets {
-                inner.snapshot.provider_mut(*id).paused = false;
+        let mut inner = self.inner.lock().unwrap();
+        for id in ProviderId::ALL {
+            if provider.is_none_or(|target| target == id) && inner.request(id, provider.is_some()) {
+                self.wakes[&id].notify_one();
             }
-        }
-        for id in targets {
-            self.wakes[&id].notify_one();
         }
     }
 
@@ -190,49 +249,51 @@ impl Engine {
     async fn watch(&self, id: ProviderId, changed: &(dyn Fn() + Send + Sync)) {
         let mut last_check: Option<Instant> = None;
         loop {
-            if self.wanted(id) {
-                if let Some(at) = last_check {
-                    let since = at.elapsed();
-                    if since < MANUAL_SPACING {
-                        tokio::time::sleep(MANUAL_SPACING - since).await;
-                    }
+            let delay = {
+                let mut inner = self.inner.lock().unwrap();
+                let delay = inner.delay(id, last_check.map(|at| at.elapsed()), Utc::now());
+                if delay == Some(Duration::ZERO) {
+                    inner.requested.remove(&id);
+                    inner.snapshot.provider_mut(id).checking = true;
+                    inner.snapshot.revision += 1;
                 }
-                self.check(id, changed).await;
-                last_check = Some(Instant::now());
-            }
-            let delay = self.next_delay(id);
-            tokio::select! {
-                _ = tokio::time::sleep(delay) => {}
-                _ = self.wakes[&id].notified() => {}
+                delay
+            };
+            let wake = self.wakes[&id].notified();
+            match delay {
+                None => wake.await,
+                Some(Duration::ZERO) => {
+                    changed();
+                    // Dropping the read closes its Windows job and ends the
+                    // CLI's process tree when tracking is switched off.
+                    tokio::select! {
+                        biased;
+                        _ = self.disabled(id) => {
+                            self.update(|inner| inner.snapshot.provider_mut(id).checking = false);
+                            last_check = None;
+                        }
+                        result = self.read(id) => {
+                            self.finish(id, result);
+                            last_check = Some(Instant::now());
+                        }
+                    }
+                    changed();
+                }
+                Some(wait) => tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = wake => {}
+                },
             }
         }
     }
 
-    /// Switched on, and not paused.
-    fn wanted(&self, id: ProviderId) -> bool {
-        let mut inner = self.inner.lock().unwrap();
-        !inner.settings.off.contains(&id) && !inner.snapshot.provider_mut(id).paused
+    async fn disabled(&self, id: ProviderId) {
+        while !self.inner.lock().unwrap().settings.off.contains(&id) {
+            self.wakes[&id].notified().await;
+        }
     }
 
-    /// The chosen interval, or sooner after a failure: one minute, two, then the interval.
-    fn next_delay(&self, id: ProviderId) -> Duration {
-        let inner = self.inner.lock().unwrap();
-        let interval = inner.settings.interval_secs;
-        let secs = match inner.failures_in_a_row.get(&id).copied().unwrap_or(0) {
-            0 => interval,
-            1 => interval.min(60),
-            2 => interval.min(120),
-            _ => interval,
-        };
-        Duration::from_secs(secs)
-    }
-
-    async fn check(&self, id: ProviderId, changed: &(dyn Fn() + Send + Sync)) {
-        self.update(|inner| inner.snapshot.provider_mut(id).checking = true);
-        changed();
-
-        let result = self.read(id).await;
-
+    fn finish(&self, id: ProviderId, result: Result<Reading, Failure>) {
         self.update(|inner| {
             let failed = result.is_err();
             let state = inner.snapshot.provider_mut(id);
@@ -251,8 +312,7 @@ impl Engine {
             let count = inner.failures_in_a_row.entry(id).or_insert(0);
             *count = if failed { *count + 1 } else { 0 };
         });
-        self.persist();
-        changed();
+        self.persist(id);
     }
 
     async fn read(&self, id: ProviderId) -> Result<Reading, Failure> {
@@ -331,15 +391,28 @@ impl Engine {
     /// CLI itself calls, with the sign-in it saved. One GET, no redirects, and
     /// the token is never written or logged.
     async fn read_grok_billing(&self) -> Result<Reading, Failure> {
-        let fail = |kind, detail: &str| Failure { kind, detail: detail.to_string(), at: Utc::now() };
+        let fail =
+            |kind, detail: &str| Failure { kind, detail: detail.to_string(), at: Utc::now() };
         let auth = exec::home()
             .map(|home| home.join(".grok").join("auth.json"))
             .and_then(|path| std::fs::read_to_string(path).ok());
         let Some(credential) = auth.as_deref().and_then(grok::credential) else {
             return Err(fail(FailureKind::SignedOut, ""));
         };
-        let response = self
+        // Only the fallback path needs an HTTP client. Never fall back to a
+        // default redirect policy if the restricted client failed to build.
+        let client = self
             .http
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(Duration::from_secs(20))
+                    .build()
+                    .ok()
+            })
+            .as_ref()
+            .ok_or_else(|| fail(FailureKind::Failed, "Couldn’t start the Grok billing client."))?;
+        let response = client
             .get(grok::BILLING_URL)
             .bearer_auth(&credential.token)
             .header("X-XAI-Token-Auth", "xai-grok-cli")
@@ -361,8 +434,9 @@ impl Engine {
                     .text()
                     .await
                     .map_err(|_| fail(FailureKind::Unreadable, "Grok's answer was cut short."))?;
-                let body: Value = serde_json::from_str(&text)
-                    .map_err(|_| fail(FailureKind::Unreadable, "Couldn't read Grok's usage answer."))?;
+                let body: Value = serde_json::from_str(&text).map_err(|_| {
+                    fail(FailureKind::Unreadable, "Couldn't read Grok's usage answer.")
+                })?;
                 grok::read(&body, Utc::now()).map_err(|e| match e {
                     ReadError::SignedOut => fail(FailureKind::SignedOut, ""),
                     ReadError::SpentTokens => fail(FailureKind::SpentTokens, ""),
@@ -370,8 +444,13 @@ impl Engine {
                 })
             }
             401 | 403 => Err(fail(FailureKind::SignedOut, "")),
-            429 => Err(fail(FailureKind::Failed, "Grok is rate limiting checks. Sisa will try again automatically.")),
-            other => Err(fail(FailureKind::Failed, &format!("Grok answered with an error ({other})."))),
+            429 => Err(fail(
+                FailureKind::Failed,
+                "Grok is rate limiting checks. Sisa will try again automatically.",
+            )),
+            other => {
+                Err(fail(FailureKind::Failed, &format!("Grok answered with an error ({other}).")))
+            }
         }
     }
 
@@ -381,95 +460,23 @@ impl Engine {
         inner.snapshot.revision += 1;
     }
 
-    /// Saves the snapshot, and appends to the history log: every changed figure,
-    /// and unchanged ones on a heartbeat.
-    fn persist(&self) {
-        let (snapshot, lines) = {
-            let mut inner = self.inner.lock().unwrap();
-            let snapshot = inner.snapshot.clone();
-            let mut lines = Vec::new();
-            for provider in &snapshot.providers {
-                let Some(reading) = provider.reading.as_ref().filter(|_| provider.failure.is_none())
-                else {
-                    continue;
-                };
-                for window in &reading.windows {
-                    let key = format!("{:?}/{}", provider.provider, window.id);
-                    let due = match inner.logged.get(&key) {
-                        Some((used, resets_at, at)) => {
-                            *used != window.used
-                                || *resets_at != window.resets_at
-                                || (reading.observed_at - *at).num_seconds() >= HEARTBEAT_SECS
-                        }
-                        None => true,
-                    };
-                    if due {
-                        inner
-                            .logged
-                            .insert(key, (window.used, window.resets_at, reading.observed_at));
-                        lines.push(HistoryLine {
-                            at: reading.observed_at,
-                            provider: provider.provider,
-                            limit: window.id.clone(),
-                            used: window.used,
-                            resets_at: window.resets_at,
-                        });
-                    }
-                }
-            }
-            (snapshot, lines)
-        };
-        write_json(&self.data_dir.join("state.json"), &snapshot);
-        if lines.is_empty() {
-            return;
-        }
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.data_dir.join("history.jsonl"));
-        if let Ok(mut log) = log {
-            for line in lines {
-                if let Ok(json) = serde_json::to_string(&line) {
-                    let _ = writeln!(log, "{json}");
-                }
-            }
+    fn persist(&self, id: ProviderId) {
+        let mut history = self.history.lock().unwrap();
+        let snapshot = self.inner.lock().unwrap().snapshot.clone();
+        let _ = write_json(&self.data_dir.join("state.json"), &snapshot);
+        if let Some(reading) = snapshot
+            .providers
+            .iter()
+            .find(|p| p.provider == id && p.failure.is_none())
+            .and_then(|p| p.reading.as_ref())
+        {
+            history.record(&self.data_dir, id, reading);
         }
     }
 
-    /// The recorded readings of each of a provider's limits, within its current window.
+    /// Chart requests only touch the active windows held in memory.
     pub fn history(&self, provider: ProviderId) -> Vec<Series> {
-        let windows = {
-            let inner = self.inner.lock().unwrap();
-            inner
-                .snapshot
-                .providers
-                .iter()
-                .find(|p| p.provider == provider)
-                .and_then(|p| p.reading.as_ref())
-                .map(|r| r.windows.clone())
-                .unwrap_or_default()
-        };
-        let log = std::fs::read_to_string(self.data_dir.join("history.jsonl")).unwrap_or_default();
-        let lines: Vec<HistoryLine> = log
-            .lines()
-            .filter_map(|line| serde_json::from_str::<HistoryLine>(line).ok())
-            .filter(|line| line.provider == provider)
-            .collect();
-        windows
-            .iter()
-            .filter_map(|window| {
-                let end = window.resets_at?;
-                let start = end - chrono::Duration::seconds(window.length_secs?);
-                let points = lines
-                    .iter()
-                    // Readings from an earlier window belong to an allowance that is gone.
-                    .filter(|line| line.limit == window.id && line.resets_at == Some(end))
-                    .filter(|line| line.at >= start && line.at <= end)
-                    .map(|line| Point { at: line.at, left: (100.0 - line.used).clamp(0.0, 100.0) })
-                    .collect();
-                Some(Series { limit: window.id.clone(), start, end, points })
-            })
-            .collect()
+        self.history.lock().unwrap().series(provider, Utc::now())
     }
 }
 
@@ -491,10 +498,161 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 /// Writes through a temporary file so a crash mid-write cannot leave half a file.
-fn write_json<T: Serialize>(path: &Path, value: &T) {
-    let Ok(json) = serde_json::to_string_pretty(value) else { return };
+fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(value)?;
     let temp = path.with_extension("tmp");
-    if std::fs::write(&temp, json).is_ok() {
-        let _ = std::fs::rename(&temp, path);
+    std::fs::write(&temp, json)?;
+    std::fs::rename(temp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeDelta;
+    use sisa_core::{LimitWindow, Scope, WindowKind};
+    use std::fs;
+    use std::sync::atomic::AtomicUsize;
+
+    const ID: ProviderId = ProviderId::Codex;
+
+    pub(super) fn reading(at: DateTime<Utc>, end: DateTime<Utc>, used: f64) -> Reading {
+        Reading::new(
+            at,
+            vec![LimitWindow {
+                id: "weekly".into(),
+                kind: WindowKind::Weekly,
+                scope: Scope::Account,
+                used,
+                resets_at: Some(end),
+                length_secs: Some(7 * 86_400),
+            }],
+        )
+    }
+
+    /// Use an isolated directory for all I/O. Never touch real app preferences.
+    pub(super) struct Scratch(pub PathBuf);
+
+    impl Scratch {
+        pub fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "sisa-engine-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            for entry in fs::read_dir(&self.0).unwrap().flatten() {
+                let _ = fs::remove_file(entry.path());
+            }
+            let _ = fs::remove_dir(self.0.join("workspace"));
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+
+    #[test]
+    fn resets_wake_early_but_old_provider_reports_do_not_loop() {
+        let mut inner = Inner::default();
+        let now = Utc::now();
+        let end = now + TimeDelta::seconds(45);
+        inner.snapshot.provider_mut(ID).reading = Some(reading(now, end, 100.0));
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(Duration::from_secs(50)));
+        let later = end + RESET_GRACE;
+        let elapsed = Some(Duration::from_secs(50));
+        assert_eq!(inner.delay(ID, elapsed, later), Some(Duration::ZERO));
+        inner.snapshot.provider_mut(ID).reading = Some(reading(later, end, 100.0));
+        assert_eq!(inner.delay(ID, elapsed, later), Some(Duration::from_secs(250)));
+    }
+
+    #[test]
+    fn rescheduling_uses_elapsed_time_and_backs_off_missing_clis() {
+        let mut inner = Inner::default();
+        let now = Utc::now();
+        let elapsed = Some(Duration::from_secs(130));
+        inner.settings.interval_secs = 120;
+        assert_eq!(inner.delay(ID, elapsed, now), Some(Duration::ZERO));
+        inner.settings.interval_secs = 900;
+        assert_eq!(inner.delay(ID, elapsed, now), Some(Duration::from_secs(770)));
+        inner.snapshot.provider_mut(ID).failure =
+            Some(Failure { at: now, kind: FailureKind::CliMissing, detail: String::new() });
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(MISSING_INTERVAL));
+        assert!(inner.request(ID, false));
+        assert_eq!(inner.delay(ID, elapsed, now), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn checks_coalesce_and_only_explicit_retries_resume_paused_providers() {
+        let now = Utc::now();
+        let mut inner = Inner::default();
+        inner.settings.off.push(ID);
+        assert_eq!(inner.delay(ID, None, now), None);
+        assert!(!inner.request(ID, true));
+        inner.settings.off.clear();
+        inner.snapshot.provider_mut(ID).checking = true;
+        assert!(!inner.request(ID, true));
+        inner.snapshot.provider_mut(ID).checking = false;
+        inner.snapshot.provider_mut(ID).paused = true;
+        assert!(!inner.request(ID, false));
+        assert_eq!(inner.delay(ID, None, now), None);
+        assert!(inner.request(ID, true));
+        assert!(!inner.request(ID, true));
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(MANUAL_SPACING));
+        assert_eq!(inner.delay(ID, None, now), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn settings_keep_disabled_apps_when_display_settings_are_absent_or_unknown() {
+        for raw in [
+            r#"{"interval_secs":120,"off":["codex"]}"#,
+            r#"{"interval_secs":120,"off":["codex"],"display":{"style":"unknown"}}"#,
+        ] {
+            let settings: Settings = serde_json::from_str(raw).unwrap();
+            assert_eq!(settings.off, vec![ID]);
+            assert_eq!(settings.interval_secs, 120);
+            assert!(settings.display.validate().is_ok());
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn disabling_interrupts_a_pending_read_but_editing_the_interval_does_not() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let disabled = engine.disabled(ID);
+        tokio::pin!(disabled);
+        engine.set_interval(900).unwrap();
+        tokio::select! {
+            biased;
+            _ = &mut disabled => panic!("Changing the interval should keep the current read"),
+            _ = std::future::ready(()) => {}
+        }
+        engine.set_tracked(ID, false).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), disabled).await.unwrap();
+    }
+
+    #[test]
+    fn concurrent_edits_survive_reload_and_failed_saves_do_not_apply() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        std::thread::scope(|s| {
+            s.spawn(|| engine.set_interval(120).unwrap());
+            s.spawn(|| engine.set_tracked(ID, false).unwrap());
+            s.spawn(|| {
+                engine.set_display(Display { order: vec![ID], ..Display::default() }).unwrap()
+            });
+        });
+        let saved = Engine::load(dir.0.clone()).settings();
+        assert_eq!(saved.interval_secs, 120);
+        assert_eq!(saved.off, vec![ID]);
+        assert_eq!(saved.display.order, vec![ID]);
+        let block = dir.0.join("settings.tmp");
+        fs::create_dir(&block).unwrap();
+        assert!(engine.set_interval(900).is_err());
+        assert_eq!(engine.settings().interval_secs, 120);
+        fs::remove_dir(block).unwrap();
     }
 }

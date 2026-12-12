@@ -22,3 +22,8 @@ source, and it carries over Headroom's approach rather than its code:
 
 The Headroom name and app icon are not licensed under the GPL and are not used here. Sisa
 has its own name and icon and does not suggest it is Headroom or made by its maintainer.
+
+The selectable Bars, Blocks and Compact views draw on the interaction demonstrated
+at https://headroom.day/. The website's published JavaScript was inspected locally
+with Morluto's REA (https://github.com/morluto/rea). Sisa implements its own
+rendering and does not bundle the demo, its artwork or REA.
