@@ -1,5 +1,7 @@
 # Sisa for Windows
 
+**[Download Sisa 0.3.0 for Windows x64](https://github.com/faisalmahdy/sisa/releases/download/v0.3.0/Sisa_0.3.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/sisa/releases/download/v0.3.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/sisa/releases)
+
 **See which AI apps are ready and when blocked ones reset.** Sisa follows
 Claude, Codex, Grok and Antigravity from the Windows tray. Its name comes
 from *sisa kuota*, Indonesian for the allowance you have left.
@@ -13,10 +15,10 @@ from *sisa kuota*, Indonesian for the allowance you have left.
 
 1. Use Windows 10 or 11 x64 with the WebView2 runtime. Install and sign in to
    the official command-line tool for each app you want to track.
-2. Get the **sisa-windows-x64** artifact from a successful
-   [Windows build](https://github.com/faisalmahdy/sisa/actions/workflows/ci.yml)
-   or [build locally](#build-locally). Unzip the artifact and run the setup executable.
-   These builds are unsigned, so Windows may show an unknown publisher warning.
+2. Quit any portable copy from its tray menu, then run the installer from the
+   [latest release](https://github.com/faisalmahdy/sisa/releases/latest)
+   or [build locally](#build-locally). The installer is unsigned, so Windows
+   may show an unknown publisher warning.
 3. Open Sisa from Start. Click the tray icon to bring it back. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
