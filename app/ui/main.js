@@ -5,7 +5,6 @@ const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const root = document.querySelector("#app");
 const styles = { bars: "Bars", blocks: "Blocks", rings: "Rings", compact: "Compact" };
 const icons = {
-  logo: '<path d="M4 4h16v12a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path fill="currentColor" stroke="none" d="M7 12q2-2 5 0t5 0v4q0 1-1 1H8q-1 0-1-1Z"/>',
   check: '<path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14.6 2M19 16a8 8 0 0 1-14.6-2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M9.6 3l.6-1h3.6l.6 2.1 2.2 1.3 2-.6 1.9 3.2-1.5 1.6v2.8l1.5 1.6-1.9 3.3-2-.6-2.2 1.3-.6 2.1h-3.6L9.6 18l-2.2-1.3-2 .6L3.5 14 5 12.4V9.6L3.5 8l1.9-3.2 2 .6 2.2-1.3Z" transform="translate(0 1)"/>',
   next: '<path d="m9 5 7 7-7 7"/>', back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
@@ -22,8 +21,8 @@ const icons = {
   rings: '<circle cx="12" cy="12" r="8.6" stroke-width="3.7" opacity=".28"/><path stroke-width="3.7" d="M12 3.4a8.6 8.6 0 1 1-8.6 8.6"/>',
   compact: '<path d="M4 6h9M4 12h9M4 18h9M18 6h2m-2 6h2m-2 6h2"/>',
 };
-// Bundled first-party images. Provider names are already in the label or text.
-const logos = { claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
+// The Room Left mark and provider logos are local. The labels carry the names.
+const logos = { logo: "tide.svg", claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
 const icon = id => Object.hasOwn(logos, id)
   ? `<img class="ico ${id}" src="logos/${logos[id]}" alt="" draggable="false">`
   : `<svg class="ico ${id}" viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>`;

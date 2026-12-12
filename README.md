@@ -1,6 +1,6 @@
-# Room Left for Windows
+# <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows
 
-**[Download Room Left 0.4.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.1/RoomLeft_0.4.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.4.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.2/RoomLeft_0.4.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -20,7 +20,8 @@ have left before a limit and when that allowance resets.
    [latest release](https://github.com/faisalmahdy/room-left/releases/latest)
    or [build locally](#build-locally). The installer is unsigned, so Windows
    may show an unknown publisher warning.
-3. Open Room Left from Start. Click the tray icon to bring it back. Under
+3. Look for the mint wave icon in Start. Click the tray icon to bring Room
+   Left back. The tray still shows live availability or a pinned quota. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
 
@@ -43,8 +44,8 @@ Click **−** on any page to minimize Room Left to a floating button.
 It shows how many apps are ready. Pin a quota to see its remaining percentage
 instead. A dash means the pinned reading is unavailable.
 
-Version 0.4.1 adds the logos of the apps you track to the widget. The logos
-are bundled with Room Left and work offline.
+The widget shows the logos of the apps you track. The logos are bundled
+with Room Left and work offline.
 
 <p align="center">
   <img src="docs/widget.png" width="144" alt="Claude, Codex, Grok and Antigravity logos above a count of 3 of 4 apps ready">
@@ -152,6 +153,11 @@ npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
 $env:CHROME_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 node scripts/test-ui.cjs
 ```
+
+The Tide icon and installer graphics are checked in. To regenerate them after
+editing [the SVG](app/ui/logos/tide.svg), use the same Chromium setup on
+Windows and run `node scripts/make-icons.cjs`. It writes the PNGs, a ten-size
+Windows icon and the two NSIS bitmaps to `app/src-tauri/icons`.
 
 The Rust workspace contains the provider readers and display rules in
 `crates/core` and the Windows host, scheduler, history and tray in

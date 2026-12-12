@@ -40,7 +40,7 @@ function setup() {
   }))).sort((a,b) => a.at.localeCompare(b.at));
   const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.4.1" };
+    autostart:false, interval_secs:300, version:"0.4.2" };
   const state = window.fixture = {prefs, view:{providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
@@ -122,6 +122,7 @@ async function run() {
     await page.waitForSelector(".provider");
     assert.equal(await page.title(), "Room Left");
     assert.equal(await page.locator("h1").innerText(), "Room Left");
+    await checkLogos("header", ["tide.svg"]);
     await assertCount(".provider",4);
     await assertCount(".quota",10);
     await checkLogos(".provider", allLogos);
