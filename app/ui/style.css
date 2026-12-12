@@ -148,9 +148,27 @@ footer { min-height: 43px; justify-content: space-between; color: var(--muted); 
 footer > span { display: flex; align-items: center; gap: 9px; padding-left: 5px }
 footer .link { flex-shrink: 0; padding: 7px 6px }
 .sample-tick { display: inline-block; height: 11px; margin-left: 3px; box-shadow: -4px 0 var(--track),4px 0 var(--track) }
-#app[data-page=mini] { padding: 0 }
+#app:is([data-page=mini],[data-page=widget]) { padding: 0 }
+/* Measure the next page at its expanded width before WebView2 resizes. */
+@media (max-width: 240px) {
+  #app:not([data-page=widget]) { width: 416px }
+}
+.widget {
+  display: flex; align-items: center; height: 40px; padding-right: 3px;
+  background: var(--surface);
+}
+.widget .grip { width: 20px }
+.widget .icon { width: 24px }
+.widget .ico.close { width: 14px }
+.restore {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 34px; flex: 1; border-radius: 8px; white-space: nowrap;
+}
+.restore .ico { width: 19px; height: 19px; margin: 0 }
+.restore strong { font-size: 12px; font-weight: 620; color: var(--figure) }
 .strip { height: 48px; padding: 0 6px 0 0; background: var(--surface) }
-.grip { display: grid; place-items: center; align-self: stretch; width: 23px; color: var(--muted); cursor: move }
+.grip { display: grid; place-items: center; align-self: stretch; flex: none; width: 23px; color: var(--muted); cursor: move }
+.grip:hover { color: var(--text) }
 .mini-item { flex: 1; display: flex; gap: 5px; align-items: center; justify-content: center; height: 32px; border-right: 1px solid var(--line) }
 .mini-item + .icon { margin-left: 4px }
 .mini-item strong { font-size: 13px }
@@ -210,7 +228,7 @@ input[role=switch]:focus-visible { outline-offset: 2px }
 .choice label { flex: 1; display: flex; align-items: center; gap: 9px; min-height: 30px; cursor: pointer }
 .choice { padding-left: 2px; font-size: 12.5px }
 .choice label:hover { color: var(--accent) }
-#app:not([data-page=overview]):not([data-page=mini]) { padding-bottom: 4px }
+#app:not(:is([data-page=overview],[data-page=mini],[data-page=widget])) { padding-bottom: 4px }
 @media (prefers-reduced-motion: no-preference) {
   input[role=switch]::after { transition: transform .15s }
   button { transition: background-color .12s }

@@ -1,10 +1,11 @@
 # Room Left for Windows
 
-**[Download Room Left 0.3.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.3.1/RoomLeft_0.3.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.3.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.4.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.0/RoomLeft_0.4.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
-Claude, Codex, Grok and Antigravity from the Windows tray. Each meter shows how much
-you have left before a limit and when that allowance resets.
+Claude, Codex, Grok and Antigravity from the Windows tray or a
+[floating desktop widget](#desktop-widget). Each meter shows how much you
+have left before a limit and when that allowance resets.
 
 <p align="center">
   <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
@@ -36,6 +37,24 @@ share the same local settings and history.
 The [original 0.3.0 release](https://github.com/faisalmahdy/room-left/releases/tag/v0.3.0)
 is still available.
 
+## Desktop widget
+
+In 0.4.0, click **−** on any page to minimize Room Left to a floating button.
+It shows how many apps are ready, or the remaining percentage of the quota
+you pinned. A dash means the pinned reading is unavailable.
+
+<p align="center">
+  <img src="docs/widget.png" width="144" alt="Floating Room Left button showing 3 of 4 apps ready">
+  <img src="docs/widget-pin.png" width="144" alt="The same button showing 43% left for a pinned Claude quota">
+</p>
+
+- Click the reading to reopen the page you were using. Switch to another app
+  to collapse it again. The regular tray flyout still closes when you click away.
+- Drag the dotted handle to move the button or mini strip. Room Left remembers
+  its position and keeps expanded pages inside the monitor's work area.
+- Click **×** to hide the widget. To bring it back, right-click the Room Left
+  tray icon and choose **Show desktop widget**.
+
 ## Pick a quota design
 
 Click **Bars**, **Blocks**, **Rings** or **Compact** to change the overview
@@ -55,10 +74,9 @@ and Blocks also mark the amount you would have left at an even pace.
 - **Pin** one limit in Customize or in the app's details to put its remaining
   percentage in the tray. Hover for the name and reset. Missing or stale pins
   show a warning. Unpin to return to the icon showing the share of apps ready.
-- **Mini view** is a movable, always-on-top strip. Drag the handle to place it
-  beside your work. Each app shows its visible pinned limit or the lowest
-  remaining nonempty quota. A blocked app shows its reset countdown when
-  known. Hover for details or click an app to open it.
+- **Mini view** is a movable, always-on-top strip. Each app shows its visible
+  pinned limit or the lowest remaining nonempty quota. A blocked app shows
+  its reset countdown when known. Hover for details or click an app to open it.
 
 <p align="center"><img src="docs/mini.png" width="416" alt="Mini view with a Codex reset countdown and three remaining percentages"></p>
 
@@ -118,7 +136,9 @@ unless you set `CARGO_TARGET_DIR`.
 
 The executable is under `release\` in the target directory. Keep
 `WebView2Loader.dll` beside it if present. The installer is under
-`release\bundle\nsis\`. Launch with `--quiet` for tray-only startup.
+`release\bundle\nsis\`. Launch with `--quiet` for tray-only startup or
+`--widget` for the floating button. Running `roomleft.exe --widget` also
+opens the button if Room Left is already running.
 
 The app uses plain HTML, CSS and JavaScript with no frontend build step.
 To exercise the interface with synthetic readings and a local Chromium browser,

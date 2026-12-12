@@ -45,6 +45,14 @@ pub struct Settings {
     pub off: Vec<ProviderId>,
     #[serde(default, deserialize_with = "read_display")]
     pub display: Display,
+    #[serde(default, deserialize_with = "read_widget_position")]
+    pub widget_position: Option<crate::widget::Corner>,
+}
+
+fn read_widget_position<'de, D: serde::Deserializer<'de>>(
+    source: D,
+) -> Result<Option<crate::widget::Corner>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(source)?).ok())
 }
 
 /// A new or invalid style shouldn't also discard the list of disabled apps.
@@ -57,7 +65,12 @@ fn read_display<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Display, 
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { interval_secs: DEFAULT_INTERVAL_SECS, off: vec![], display: Display::default() }
+        Self {
+            interval_secs: DEFAULT_INTERVAL_SECS,
+            off: vec![],
+            display: Display::default(),
+            widget_position: None,
+        }
     }
 }
 
@@ -183,6 +196,10 @@ impl Engine {
     pub fn set_display(&self, display: Display) -> Result<(), String> {
         display.validate()?;
         self.change_settings(|settings| settings.display = display)
+    }
+
+    pub fn set_widget_position(&self, position: crate::widget::Corner) -> Result<(), String> {
+        self.change_settings(|settings| settings.widget_position = Some(position))
     }
 
     pub fn set_interval(&self, secs: u64) -> Result<(), String> {
@@ -610,10 +627,12 @@ mod tests {
         for raw in [
             r#"{"interval_secs":120,"off":["codex"]}"#,
             r#"{"interval_secs":120,"off":["codex"],"display":{"style":"unknown"}}"#,
+            r#"{"interval_secs":120,"off":["codex"],"widget_position":{"x":"bad"}}"#,
         ] {
             let settings: Settings = serde_json::from_str(raw).unwrap();
             assert_eq!(settings.off, vec![ID]);
             assert_eq!(settings.interval_secs, 120);
+            assert_eq!(settings.widget_position, None);
             assert!(settings.display.validate().is_ok());
         }
     }
@@ -638,7 +657,16 @@ mod tests {
     fn concurrent_edits_survive_reload_and_failed_saves_do_not_apply() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
+        let position = crate::widget::Corner::capture(
+            tauri::PhysicalPosition::new(450, 250),
+            tauri::PhysicalSize::new(144, 40),
+            &tauri::PhysicalRect {
+                position: tauri::PhysicalPosition::new(0, 0),
+                size: tauri::PhysicalSize::new(1600, 900),
+            },
+        );
         std::thread::scope(|s| {
+            s.spawn(|| engine.set_widget_position(position).unwrap());
             s.spawn(|| engine.set_interval(120).unwrap());
             s.spawn(|| engine.set_tracked(ID, false).unwrap());
             s.spawn(|| {
@@ -649,6 +677,7 @@ mod tests {
         assert_eq!(saved.interval_secs, 120);
         assert_eq!(saved.off, vec![ID]);
         assert_eq!(saved.display.order, vec![ID]);
+        assert_eq!(saved.widget_position, Some(position));
         let block = dir.0.join("settings.tmp");
         fs::create_dir(&block).unwrap();
         assert!(engine.set_interval(900).is_err());

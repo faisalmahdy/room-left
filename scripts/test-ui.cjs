@@ -38,9 +38,9 @@ function setup() {
   const resets = providers.flatMap(p => p.limits.filter(l => l.resets_at).map(l => ({
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
-  const prefs = { visible:true, display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
+  const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.3.1" };
+    autostart:false, interval_secs:300, version:"0.4.0" };
   const state = window.fixture = {prefs, view:{providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
@@ -62,9 +62,10 @@ function setup() {
         case "set_tracked": prefs.apps.find(a => a.id===args.provider).tracked = args.tracked; return;
         case "set_interval": prefs.interval_secs = args.secs; return;
         case "set_autostart": return prefs.autostart = args.enabled;
-        case "fit": state.size = args; return;
+        case "fit": state.size = args; state.fits = (state.fits || 0) + 1; return;
         case "check_now": state.check = args; return;
-        case "hide": case "quit": case "drag": return;
+        case "hide": return state.events["roomleft://hidden"]();
+        case "quit": case "drag": return;
         default: throw Error("Unexpected IPC " + cmd);
       }
     }}
@@ -91,6 +92,19 @@ async function run() {
     };
     const click = selector => page.locator(selector).first().click();
     const action = id => click("[data-act="+id+"]");
+    const mode = async expected => assert.equal(await page.evaluate(() => fixture.size.mode), expected);
+    const compact = async name => {
+      await mode("widget");
+      await page.setViewportSize({width:144, height:40});
+      assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
+      await screenshot(name);
+    };
+    const expanded = async () => {
+      await mode("expanded");
+      await page.setViewportSize({width:416, height:680});
+    };
+    const show = target => page.evaluate(payload => fixture.events["roomleft://shown"]({payload}), target);
+    const blur = () => page.evaluate(() => fixture.events["roomleft://collapse"]());
     const assertCount = async (sel, expected) => assert.equal(await page.locator(sel).count(), expected,sel);
     const pref = () => page.evaluate(() => fixture.prefs.display);
     await page.goto(pathToFileURL(path.resolve(__dirname,"../app/ui/index.html")).href);
@@ -108,6 +122,24 @@ async function run() {
       if (style !== "bars") await screenshot(style);
     }
     assert.equal(await page.evaluate(() => fixture.reads),1);
+    await mode("tray");
+    await action("minimize");
+    await compact("widget");
+    assert.equal(await page.locator(".restore").innerText(), "3 of 4 ready");
+    await action("restore");
+    await expanded();
+    await blur();
+    await mode("widget");
+    // Simulate restoring the old overview bounds after a Windows minimize.
+    await page.evaluate(() => {
+      const before = fixture.fits;
+      window.dispatchEvent(new Event("focus"));
+      if (fixture.fits !== before + 1) throw Error("Widget did not recover its size");
+    });
+    await action("hide");
+    await show("overview");
+    await mode("tray");
+    assert.equal(await page.evaluate(() => fixture.check), undefined);
     await action("resets");
     await screenshot("resets");
     await click("[data-open=codex]");
@@ -123,6 +155,24 @@ async function run() {
     await page.getByText("45 requests",{exact:false}).waitFor();
     await click("[data-pin=weekly]");
     assert.equal((await pref()).tray.limit,"weekly");
+    await action("minimize");
+    await compact("widget-pin");
+    assert.equal(await page.locator(".restore").innerText(),"43% left");
+    await show("widget");
+    await mode("widget");
+    await page.evaluate(() => {
+      Object.assign(fixture.view.providers[0].limits[1], {left:42, value:"42% left"});
+      return fixture.events["roomleft://changed"]();
+    });
+    assert.equal(await page.locator(".restore").innerText(),"42% left");
+    await page.evaluate(() => {
+      Object.assign(fixture.view.providers[0].limits[1], {left:43, value:"43% left"});
+      return fixture.events["roomleft://changed"]();
+    });
+    await action("restore");
+    await expanded();
+    assert.equal(await page.inputValue("#chart"),"weekly");
+    await page.getByText("45 requests",{exact:false}).waitFor();
     await page.evaluate(() => fixture.events["roomleft://changed"]());
     assert.equal(await page.evaluate(() => fixture.historyReads),2);
     await page.keyboard.press("Escape");
@@ -135,8 +185,19 @@ async function run() {
     await assertCount(".layout-rings .quota",2);
     assert.equal(await page.locator(".provider").first().getAttribute("data-open"),"codex");
     await action("mini");
+    await mode("mini");
+    await page.setViewportSize({width:416, height:48});
     assert.equal(await page.locator(".mini-item").first().innerText(),"48m");
     await screenshot("mini");
+    await page.keyboard.press("Escape");
+    await compact("widget-from-strip");
+    await action("restore");
+    await mode("mini");
+    await page.setViewportSize({width:416, height:48});
+    await click(".mini-item");
+    await expanded();
+    await blur();
+    await mode("mini");
     await click(".mini-item");
     await action("back");
     await action("expand");
@@ -163,9 +224,20 @@ async function run() {
     await assertCount(".expired",1);
     await assertCount(".stale",2);
     await screenshot("stale");
+    await show("widget");
+    await compact("widget-stale");
+    assert.equal(await page.locator(".restore").innerText(),"—");
+    assert.match(await page.locator(".restore").getAttribute("title"),/unavailable/);
+    await show("overview");
+    await expanded();
     await action("settings");
     for (const id of ["codex","claude","antigravity"]) await click("[data-app="+id+"]");
     await action("back");
+    await page.getByText("Choose apps to track").waitFor();
+    await action("minimize");
+    await page.keyboard.press("Escape");
+    await show("widget");
+    await action("restore");
     await page.getByText("Choose apps to track").waitFor();
     const reads = await page.evaluate(() => {fixture.events["roomleft://hidden"](); return fixture.reads});
     await page.evaluate(() => fixture.events["roomleft://changed"]());

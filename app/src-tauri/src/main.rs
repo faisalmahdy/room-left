@@ -6,6 +6,7 @@ mod display;
 mod engine;
 mod exec;
 mod tray;
+mod widget;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,31 +19,30 @@ use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow,
-    WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use engine::Engine;
+use widget::{Corner, Mode};
 
 const FLYOUT: &str = "flyout";
 const TRAY: &str = "roomleft";
-/// Flyout width in logical pixels. The height follows the content.
-const WIDTH: f64 = 416.0;
-const MAX_HEIGHT: f64 = 680.0;
 
 /// Where the flyout opens, and when it last closed.
 struct Flyout {
     anchor: Mutex<Option<PhysicalPosition<f64>>>,
     hidden_at: Mutex<Option<Instant>>,
-    /// Mini view stays visible while working in another app.
-    mini: AtomicBool,
+    mode: Mutex<Mode>,
+    dragging: AtomicBool,
+    /// The first page can load after the native open request.
+    opening: Mutex<Option<&'static str>>,
     pinned: bool,
 }
 
 #[derive(Serialize)]
 struct Preferences {
-    visible: bool,
+    opening: Option<&'static str>,
     display: display::Display,
     interval_secs: u64,
     autostart: bool,
@@ -98,8 +98,25 @@ fn set_display(
 }
 
 #[tauri::command]
-fn drag(window: WebviewWindow) {
-    let _ = window.start_dragging();
+fn drag(window: WebviewWindow, state: State<'_, Flyout>) {
+    if state.mode.lock().unwrap().compact() {
+        state.dragging.store(true, Ordering::Relaxed);
+        let _ = window.start_dragging();
+    }
+}
+
+// Windows posts the drag request asynchronously. Read the final position once
+// when leaving this layout, never for every pixel of a drag or a page resize.
+fn remember_drag(app: &AppHandle, window: &WebviewWindow) {
+    if !app.state::<Flyout>().dragging.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    if let (Ok(origin), Ok(size), Ok(Some(monitor))) =
+        (window.inner_position(), window.inner_size(), window.current_monitor())
+    {
+        let corner = Corner::capture(origin, size, monitor.work_area());
+        let _ = app.state::<Arc<Engine>>().set_widget_position(corner);
+    }
 }
 
 #[tauri::command]
@@ -111,7 +128,7 @@ fn get_history(engine: State<'_, Arc<Engine>>, provider: ProviderId) -> Vec<engi
 fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preferences {
     let settings = engine.settings();
     Preferences {
-        visible: app.get_webview_window(FLYOUT).is_some_and(|w| w.is_visible().unwrap_or(false)),
+        opening: *app.state::<Flyout>().opening.lock().unwrap(),
         interval_secs: settings.interval_secs,
         display: settings.display,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
@@ -143,64 +160,82 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 
 /// The page reports its content height; the window takes it, up to what fits on screen.
 #[tauri::command]
-fn fit(app: AppHandle, window: WebviewWindow, height: f64, mini: bool) {
-    let was_mini = app.state::<Flyout>().mini.swap(mini, Ordering::Relaxed);
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let room = window
-        .current_monitor()
-        .ok()
-        .flatten()
-        .map(|m| m.work_area().size.height as f64 / m.scale_factor() - 32.0)
-        .unwrap_or(MAX_HEIGHT);
-    let height = height.clamp(48.0, room.clamp(48.0, MAX_HEIGHT));
-    let _ = window.set_size(LogicalSize::new(WIDTH, height));
-    // Placed from the size just asked for: the resize may not have landed yet.
-    let size = PhysicalSize::new((WIDTH * scale).round() as u32, (height * scale).round() as u32);
-    if !mini || !was_mini {
-        place(&app, &window, size);
+fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode) {
+    let state = app.state::<Flyout>();
+    remember_drag(&app, &window);
+    *state.mode.lock().unwrap() = mode;
+    let anchor = *state.anchor.lock().unwrap();
+    let corner = if mode == Mode::Tray {
+        None
+    } else {
+        app.state::<Arc<Engine>>().settings().widget_position
+    };
+    let monitor = corner
+        .map(|c| (c.x as f64, c.y as f64))
+        .or_else(|| anchor.map(|a| (a.x, a.y)))
+        .and_then(|(x, y)| app.monitor_from_point(x, y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let scale = monitor.scale_factor();
+        let room = monitor.work_area().size.height as f64 / scale - 32.0;
+        let (width, height) = mode.size(height, room);
+        let size =
+            PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
+        place(&window, &monitor, anchor, corner, size);
+        let _ = window.set_size(size);
+    }
+    let opening = state.opening.lock().unwrap().take();
+    if opening.is_some() {
+        let _ = window.show();
+        let _ = window.set_focus();
     }
 }
 
 #[tauri::command]
-fn hide(app: AppHandle, window: WebviewWindow) {
-    let _ = window.hide();
-    mark_hidden(&app);
+fn hide(app: AppHandle) {
+    hide_flyout(&app);
 }
 
 #[tauri::command]
 fn quit(app: AppHandle) {
+    if let Some(window) = app.get_webview_window(FLYOUT) {
+        remember_drag(&app, &window);
+    }
     app.exit(0);
 }
 
-fn mark_hidden(app: &AppHandle) {
-    *app.state::<Flyout>().hidden_at.lock().unwrap() = Some(Instant::now());
+fn hide_flyout(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(FLYOUT) else { return };
+    let state = app.state::<Flyout>();
+    remember_drag(app, &window);
+    *state.opening.lock().unwrap() = None;
+    *state.hidden_at.lock().unwrap() = Some(Instant::now());
+    let _ = window.hide();
     let _ = app.emit("roomleft://hidden", ());
 }
 
-fn show_flyout(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
-    let Some(window) = app.get_webview_window(FLYOUT) else { return };
+fn dismiss(app: &AppHandle) {
+    let state = app.state::<Flyout>();
+    let mode = *state.mode.lock().unwrap();
+    if mode == Mode::Expanded {
+        *state.hidden_at.lock().unwrap() = Some(Instant::now());
+        let _ = app.emit("roomleft://collapse", ());
+    } else if mode == Mode::Tray {
+        hide_flyout(app);
+    }
+}
+
+fn show_flyout(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>, page: &'static str) {
+    let state = app.state::<Flyout>();
     if let Some(anchor) = anchor {
-        *app.state::<Flyout>().anchor.lock().unwrap() = Some(anchor);
+        *state.anchor.lock().unwrap() = Some(anchor);
     }
-    if let Ok(size) = window.inner_size() {
-        place(app, &window, size);
-    }
-    let _ = window.show();
-    let _ = window.set_focus();
-    let _ = app.emit("roomleft://shown", ());
+    *state.opening.lock().unwrap() = Some(page);
+    let _ = app.emit("roomleft://shown", page);
 }
 
 fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
     let Some(window) = app.get_webview_window(FLYOUT) else { return };
-    if window.is_visible().unwrap_or(false) {
-        if app.state::<Flyout>().mini.load(Ordering::Relaxed) {
-            show_flyout(app, Some(at));
-            return;
-        }
-        let _ = window.hide();
-        mark_hidden(app);
-        return;
-    }
     // Pressing the tray icon takes focus from an open flyout, which closes it.
     // The release of that same click must not open it again.
     let just_closed = app
@@ -209,20 +244,27 @@ fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
         .lock()
         .unwrap()
         .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
-    if !just_closed {
-        show_flyout(app, Some(at));
+    if just_closed {
+        return;
+    }
+    let mode = *app.state::<Flyout>().mode.lock().unwrap();
+    if window.is_visible().unwrap_or(false) && !mode.compact() {
+        dismiss(app);
+    } else {
+        show_flyout(app, Some(at), "overview");
     }
 }
 
 /// Puts the flyout beside the tray: centred on the click, against the edge of the
 /// work area the taskbar is on, and always fully on screen. `size` is the size of
 /// what is visible, the window's client area.
-fn place(app: &AppHandle, window: &WebviewWindow, size: PhysicalSize<u32>) {
-    let anchor = *app.state::<Flyout>().anchor.lock().unwrap();
-    let monitor = anchor
-        .and_then(|a| app.monitor_from_point(a.x, a.y).ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
-    let Some(monitor) = monitor else { return };
+fn place(
+    window: &WebviewWindow,
+    monitor: &tauri::Monitor,
+    anchor: Option<PhysicalPosition<f64>>,
+    corner: Option<Corner>,
+    size: PhysicalSize<u32>,
+) {
     let area = monitor.work_area();
     let margin = (12.0 * monitor.scale_factor()).round() as i32;
     let (left, top) = (area.position.x, area.position.y);
@@ -232,6 +274,7 @@ fn place(app: &AppHandle, window: &WebviewWindow, size: PhysicalSize<u32>) {
     let (ax, ay) = anchor.map(|a| (a.x as i32, a.y as i32)).unwrap_or((right, bottom));
     let x = (ax - width / 2).clamp(left + margin, (right - width - margin).max(left + margin));
     let y = if ay >= (top + bottom) / 2 { bottom - height - margin } else { top + margin };
+    let (x, y) = corner.map(|c| c.place(size, area)).unwrap_or((x, y));
     // Windows keeps an invisible resize border on the left and right of the
     // window (and the bottom, which needs no correction here because positions
     // are given by the top-left corner). Shift left by that border so the visible
@@ -267,9 +310,11 @@ fn refresh_tray(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id("open", "Open Room Left").build(app)?;
+    let widget = MenuItemBuilder::with_id("widget", "Show desktop widget").build(app)?;
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&open, &check]).separator().item(&quit).build()?;
+    let exit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
+    let menu =
+        MenuBuilder::new(app).items(&[&open, &widget, &check]).separator().item(&exit).build()?;
     let loading = Tray { state: TrayState::Loading, left: None, severity: None, unsure: false };
     TrayIconBuilder::with_id(TRAY)
         .icon(tray_image(app, &loading, None))
@@ -277,9 +322,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_flyout(app, None),
+            "open" => show_flyout(app, None, "overview"),
+            "widget" => show_flyout(app, None, "widget"),
             "check" => app.state::<Arc<Engine>>().check_now(None),
-            "quit" => app.exit(0),
+            "quit" => quit(app.clone()),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -299,18 +345,24 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     let pinned = std::env::args().any(|a| a == "--pin");
-    let show = pinned || !std::env::args().any(|a| a == "--quiet");
+    let widget = std::env::args().any(|a| a == "--widget");
+    let show = widget || pinned || !std::env::args().any(|a| a == "--quiet");
 
     tauri::Builder::default()
         // A second launch opens the first one's flyout instead of starting twice.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_flyout(app, None)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let widget = args.iter().any(|a| a == "--widget");
+            show_flyout(app, None, if widget { "widget" } else { "overview" });
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(alerts::Alerts::default()))
         .manage(Flyout {
             anchor: Mutex::new(None),
             hidden_at: Mutex::new(None),
-            mini: AtomicBool::new(false),
+            mode: Mutex::new(Mode::Tray),
+            dragging: AtomicBool::new(false),
+            opening: Mutex::new(show.then_some(if widget { "widget" } else { "overview" })),
             pinned,
         })
         .invoke_handler(tauri::generate_handler![
@@ -349,9 +401,6 @@ fn main() {
                 }
             });
 
-            if show {
-                show_flyout(app.handle(), None);
-            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -359,18 +408,17 @@ fn main() {
                 return;
             }
             match event {
+                // The initially hidden WebView can lose focus during setup.
+                // That event must not cancel an outstanding launch request.
                 WindowEvent::Focused(false)
-                    if !window.state::<Flyout>().pinned
-                        && !window.state::<Flyout>().mini.load(Ordering::Relaxed) =>
+                    if !window.state::<Flyout>().pinned && window.is_visible().unwrap_or(false) =>
                 {
-                    let _ = window.hide();
-                    mark_hidden(window.app_handle());
+                    dismiss(window.app_handle());
                 }
                 // Closing the flyout hides it. Room Left quits from the tray menu.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    let _ = window.hide();
-                    mark_hidden(window.app_handle());
+                    hide_flyout(window.app_handle());
                 }
                 _ => {}
             }

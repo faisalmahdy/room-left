@@ -1,0 +1,101 @@
+//! The strip, small button and expanded pages share one native window. Keep
+//! the corner closest to the monitor edge fixed when changing its size.
+use serde::{Deserialize, Serialize};
+use tauri::{PhysicalPosition, PhysicalSize};
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Tray,
+    Expanded,
+    Mini,
+    Widget,
+}
+
+impl Mode {
+    pub fn compact(self) -> bool {
+        matches!(self, Self::Mini | Self::Widget)
+    }
+
+    pub fn size(self, height: f64, room: f64) -> (f64, f64) {
+        match self {
+            Self::Widget => (144.0, 40.0),
+            Self::Mini => (416.0, 48.0),
+            _ => (416.0, height.clamp(48.0, room.clamp(48.0, 680.0))),
+        }
+    }
+}
+
+// Coordinates refer to a pixel inside the client area, including on displays
+// to the left or above the primary one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Corner {
+    pub x: i32,
+    pub y: i32,
+    right: bool,
+    bottom: bool,
+}
+
+impl Corner {
+    pub fn capture(
+        origin: PhysicalPosition<i32>,
+        size: PhysicalSize<u32>,
+        area: &tauri::PhysicalRect<i32, u32>,
+    ) -> Self {
+        let right = origin.x + size.width as i32 / 2 > area.position.x + area.size.width as i32 / 2;
+        let bottom =
+            origin.y + size.height as i32 / 2 > area.position.y + area.size.height as i32 / 2;
+        Self {
+            x: origin.x + if right { size.width.saturating_sub(1) as i32 } else { 0 },
+            y: origin.y + if bottom { size.height.saturating_sub(1) as i32 } else { 0 },
+            right,
+            bottom,
+        }
+    }
+
+    pub fn place(
+        self,
+        size: PhysicalSize<u32>,
+        area: &tauri::PhysicalRect<i32, u32>,
+    ) -> (i32, i32) {
+        let axis = |value: i32, far: bool, length: u32, start: i32, space: u32| {
+            let offset = if far { length.saturating_sub(1) as i32 } else { 0 };
+            value.saturating_sub(offset).clamp(start, start + space.saturating_sub(length) as i32)
+        };
+        (
+            axis(self.x, self.right, size.width, area.position.x, area.size.width),
+            axis(self.y, self.bottom, size.height, area.position.y, area.size.height),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expanding_near_the_taskbar_keeps_the_same_corner() {
+        let area = tauri::PhysicalRect {
+            position: PhysicalPosition::new(-1920, -200),
+            size: PhysicalSize::new(1920, 1040),
+        };
+        let small = PhysicalSize::new(216, 60);
+        let corner = Corner::capture(PhysicalPosition::new(-230, 768), small, &area);
+        assert_eq!(corner.place(PhysicalSize::new(624, 1020), &area), (-638, -192));
+        assert_eq!(corner.place(small, &area), (-230, 768));
+    }
+
+    #[test]
+    fn clamping_a_large_page_does_not_move_the_button() {
+        let area = tauri::PhysicalRect {
+            position: PhysicalPosition::new(0, 0),
+            size: PhysicalSize::new(800, 600),
+        };
+        let small = PhysicalSize::new(144, 40);
+        let corner = Corner::capture(PhysicalPosition::new(300, 250), small, &area);
+        assert_eq!(corner.place(PhysicalSize::new(416, 560), &area), (300, 40));
+        assert_eq!(corner.place(small, &area), (300, 250));
+        assert_eq!(Mode::Expanded.size(750.0, 568.0), (416.0, 568.0));
+        assert_eq!(Mode::Widget.size(750.0, 568.0), (144.0, 40.0));
+    }
+}

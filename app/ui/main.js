@@ -11,6 +11,7 @@ const icons = {
   next: '<path d="m9 5 7 7-7 7"/>', back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><rect x="10" y="11" width="9" height="6" rx="1" fill="currentColor" stroke="none"/>',
+  minimize: '<path d="M5 12h14"/>',
   expand: '<path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   drag: '<path stroke-width="3" d="M9 5h0m6 0h0M9 12h0m6 0h0M9 19h0m6 0h0"/>',
@@ -45,13 +46,19 @@ const details = p => `data-open="${p.provider}" data-focus="open-${p.provider}"`
 
 let view, prefs, display;
 let page = "overview", current = null, previous = "overview";
+// An expanded widget returns to its compact layout on blur. The regular tray
+// flyout still disappears when it loses focus.
+let dock = null, suspended = null;
 let historyData = [], charted = null, period = 0, activityOpen = false;
-let lastDraw = "", visible = true, lastSize = "", historyKey = "";
+let lastDraw = "", visible = false, lastSize = "", historyKey = "";
 let pending = false, queued = false, saving = false;
+const minimizeButton = () => button("minimize", "Minimize to desktop widget");
+const grip = () => `<span class="grip" title="Drag to move">${icon("drag")}</span>`;
+const hideButton = () => button("hide", "Hide in system tray", "close");
 
 function heading(title, subtitle = "", actions = "") {
   return `<header>${button("back", "Go back")}<div class="head"><h1>${title}</h1>
-    ${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${actions}</header>`;
+    ${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${actions}${minimizeButton()}</header>`;
 }
 
 function switcher() {
@@ -108,8 +115,9 @@ function overview() {
     ${icon("logo")}<h1>Room Left</h1>
     <div class="head tally ${ready ? 'good' : ''}" aria-live="polite">${esc(view.tally)}</div>
     ${button("check", "Check all now (F5)", "check", disabled(checking))}
-    ${button("mini", "Keep a mini view on top", "mini", disabled(!view.providers.length))}
+    ${button("mini", "Show all apps in a floating strip", "mini", disabled(!view.providers.length))}
     ${button("settings", "Settings")}
+    ${minimizeButton()}
   </header>
   ${view.providers.length ? `${switcher()}
     <button class="summary" data-act="resets" data-focus="resets" title="View all resets">
@@ -140,13 +148,27 @@ function miniView() {
     return `<button class="mini-item ${p.availability === 'blocked' ? "critical" : valid ? l.severity : ""}" ${details(p)} aria-label="${esc(label)}" title="${esc(label)}">
       ${icon(p.provider)}<strong>${esc(value)}</strong></button>`;
   });
-  return `<div class="strip"><span class="grip" title="Drag to move">${icon("drag")}</span>
-    ${items.join("")}${button("expand", "Open overview") }${button("hide", "Hide mini view", "close")}</div>`;
+  return `<div class="strip">${grip()}${items.join("")}
+    ${button("expand", "Open overview")}${minimizeButton()}${hideButton()}</div>`;
+}
+
+function widgetView() {
+  const pin = display.tray;
+  const app = pin && provider(pin.provider);
+  const limit = app?.limits.find(l => matches(pin, app, l) && l.state === "live");
+  const value = pin ? limit?.value ?? "—" : view.tally || "Set up";
+  const info = pin ? [app?.name || pin.provider, limit?.label, limit?.value || "Pinned quota unavailable", limit?.reset]
+    : [view.tally || view.headline, view.subline];
+  const label = esc(["Open Room Left", ...info].filter(Boolean).join(" · "));
+  return `<div class="widget">${grip()}
+    <button class="restore ${limit?.severity || ""}" data-act="restore" data-focus="restore"
+      aria-label="${label}" title="${label}">${icon(pin?.provider || "logo")}<strong>${esc(value)}</strong></button>
+    ${hideButton()}</div>`;
 }
 
 function pinButton(p, l) {
   const pinned = matches(display.tray, p, l);
-  const label = pinned ? "Use the availability icon instead" : "Show this percentage in the Windows tray";
+  const label = pinned ? "Show app availability instead" : "Show this percentage in the tray and widget";
   return `<button class="icon" data-pin="${esc(l.id)}" data-provider="${p.provider}" data-focus="pin-${p.provider}-${esc(l.id)}"
     title="${label}" aria-label="${label} · ${esc(l.label)}" aria-pressed="${pinned}">${icon("pin")}</button>`;
 }
@@ -266,7 +288,7 @@ function customize() {
   const apps = ordered(view.providers,"provider");
   const pinned = pin && provider(pin.provider)?.limits.find(l => matches(pin,provider(pin.provider),l));
   return heading("Customize quotas") + switcher() + `<section class="panel">
-    <div class="setting"><span><b>Windows tray</b><small>${pin ?
+    <div class="setting"><span><b>Tray and widget</b><small>${pin ?
       esc((prefs.apps.find(a => a.id === pin.provider)?.name || "") + " · " + (pinned?.label || "Quota unavailable")) :
       "Shows how many apps are ready. Pin a quota below to show its percentage."}</small></span>
     ${pin ? '<button class="action" data-act="unpin" data-focus="unpin">Unpin</button>' : ""}</div>
@@ -292,9 +314,12 @@ function customize() {
 function render() {
   if (!view || !prefs) return;
   if (page === "detail" && !provider(current)) page = "overview";
-  if (page === "mini" && !view.providers.length) page = "overview";
+  if (page === "mini" && !view.providers.length) {
+    page = dock = "widget";
+    suspended = null;
+  }
   document.documentElement.dataset.theme = display.theme;
-  const html = ({ overview, mini: miniView, settings, customize, resets,
+  const html = ({ overview, widget: widgetView, mini: miniView, settings, customize, resets,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -308,15 +333,17 @@ function render() {
 }
 
 function fit() {
+  if (!visible || !view) return;
   const height = Math.ceil(root.getBoundingClientRect().height);
-  const mini = page === "mini";
-  const key = height + "-" + mini;
+  const mode = page === dock ? dock : dock ? "expanded" : "tray";
+  const key = mode === dock ? mode : mode + "-" + height;
   if (!height || key === lastSize) return;
   lastSize = key;
-  invoke("fit", { height, mini }).catch(report);
+  invoke("fit", { height, mode }).catch(report);
 }
 
 function go(next, id = null) {
+  if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
   page = next;
   current = id;
@@ -330,8 +357,34 @@ function go(next, id = null) {
   if (next === "detail") loadHistory().catch(report);
 }
 
+function minimize() {
+  if (page === "widget") return;
+  suspended = {page, scroll: document.scrollingElement.scrollTop};
+  page = dock = "widget";
+  render();
+}
+
+function restore() {
+  if (!suspended) return go("overview");
+  page = suspended.page;
+  if (page === "mini") dock = "mini";
+  const scroll = suspended.scroll;
+  suspended = null;
+  render();
+  document.scrollingElement.scrollTop = scroll;
+  return loadHistory();
+}
+
+function collapse() {
+  if (!visible || !dock || page === dock) return;
+  if (dock === "mini") go("mini");
+  else minimize();
+}
+
 function back() {
-  if (page === "overview" || page === "mini") return invoke("hide");
+  if (page === "widget" || (page === "overview" && !dock)) return invoke("hide");
+  if (page === "mini") return minimize();
+  if (page === "overview") return collapse();
   go(page === "customize" || page === "detail" ? previous : "overview");
 }
 
@@ -394,6 +447,8 @@ function act(d) {
   });
   switch (d.act) {
     case "settings": case "customize": case "resets": case "mini": return go(d.act);
+    case "minimize": return minimize();
+    case "restore": return restore();
     case "done": case "expand": return go("overview");
     case "back": return back();
     case "check-one": case "check": return invoke("check_now", {provider: d.act === "check" ? null : current});
@@ -456,22 +511,41 @@ document.addEventListener("keydown", e => {
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
 
+// Windows can discard a resize sent while the whole window is minimized.
+// Reapply the compact layout once it is back on screen.
+window.addEventListener("focus", () => {
+  if (visible && page === dock && Math.abs(innerHeight - root.offsetHeight) > 1) {
+    lastSize = "";
+    fit();
+  }
+});
+
+function openPage(target) {
+  lastSize = lastDraw = "";
+  if (visible && view && target === "widget") {
+    minimize();
+    return refresh();
+  }
+  if (!visible) dock = null;
+  visible = true;
+  if (target === "widget") dock = "widget";
+  page = target;
+  suspended = null;
+  historyKey = "";
+  document.scrollingElement.scrollTop = 0;
+  return refresh();
+}
+
 async function start() {
   await Promise.all([
     listen("roomleft://changed", refresh),
     listen("roomleft://hidden", () => { visible = false; }),
-    listen("roomleft://shown", () => {
-      visible = true;
-      page = "overview";
-      historyKey = "";
-      document.scrollingElement.scrollTop = 0;
-      refresh();
-    }),
+    listen("roomleft://collapse", collapse),
+    listen("roomleft://shown", ({payload}) => openPage(payload)),
   ]);
   prefs = await invoke("get_preferences");
   display = prefs.display;
-  visible = prefs.visible;
-  await refresh();
+  if (prefs.opening || visible) await openPage(prefs.opening || page);
   new ResizeObserver(fit).observe(root);
   setInterval(refresh, 30000);
 }
