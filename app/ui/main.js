@@ -21,12 +21,12 @@ const icons = {
   blocks: '<path stroke-width="3.5" d="M4 6v12M10 6v12m6-12v12"/><path opacity=".35" stroke-width="3" d="M22 6v12"/>',
   rings: '<circle cx="12" cy="12" r="8.6" stroke-width="3.7" opacity=".28"/><path stroke-width="3.7" d="M12 3.4a8.6 8.6 0 1 1-8.6 8.6"/>',
   compact: '<path d="M4 6h9M4 12h9M4 18h9M18 6h2m-2 6h2m-2 6h2"/>',
-  claude: Array.from({length: 12}, (_, i) => `<path stroke-width="2.6" transform="rotate(${i * 30 + 9} 12 12)" d="M12 12V${i % 3 ? 2.7 : 1.7}"/>`).join(""),
-  codex: '<path stroke-width="2.1" d="M7 19H6a5 5 0 0 1-1.3-9.8A7.5 7.5 0 0 1 19 8.8 5.3 5.3 0 0 1 17.5 19H16M8 10l3 3-3 3m5 0h3"/>',
-  grok: '<path d="M20 10a8.5 8.5 0 0 1-12 10L2 22l3-5A8.5 8.5 0 0 1 15 4"/><path d="M10 14 22 2 14 14Z" fill="currentColor"/>',
-  antigravity: '<path d="M2 19C7 18 7 5 12 5s5 13 10 14" stroke-width="4"/><path d="m6 15 6-10" stroke="var(--blue)" stroke-width="4"/><path d="m2 19 4-4" stroke="var(--good)" stroke-width="4"/>',
 };
-const icon = (id) => `<svg class="ico ${id}" viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>`;
+// Bundled first-party images. Provider names are already in the label or text.
+const logos = { claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
+const icon = id => Object.hasOwn(logos, id)
+  ? `<img class="ico ${id}" src="logos/${logos[id]}" alt="" draggable="false">`
+  : `<svg class="ico ${id}" viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>`;
 const esc = (text) => String(text ?? "").replace(/[&<>"']/g, c => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const button = (act, label, glyph = act, attrs = "") =>
@@ -154,15 +154,17 @@ function miniView() {
 
 function widgetView() {
   const pin = display.tray;
+  const apps = ordered(view.providers, "provider");
+  const marks = pin ? icon(pin.provider) : apps.map(p => icon(p.provider)).join("") || icon("logo");
   const app = pin && provider(pin.provider);
   const limit = app?.limits.find(l => matches(pin, app, l) && l.state === "live");
   const value = pin ? limit?.value ?? "—" : view.tally || "Set up";
   const info = pin ? [app?.name || pin.provider, limit?.label, limit?.value || "Pinned quota unavailable", limit?.reset]
-    : [view.tally || view.headline, view.subline];
+    : [view.tally || view.headline, apps.map(p => p.name).join(", "), view.subline];
   const label = esc(["Open Room Left", ...info].filter(Boolean).join(" · "));
   return `<div class="widget">${grip()}
     <button class="restore ${limit?.severity || ""}" data-act="restore" data-focus="restore"
-      aria-label="${label}" title="${label}">${icon(pin?.provider || "logo")}<strong>${esc(value)}</strong></button>
+      aria-label="${label}" title="${label}"><span class="widget-logos">${marks}</span><strong>${esc(value)}</strong></button>
     ${hideButton()}</div>`;
 }
 

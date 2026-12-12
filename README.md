@@ -1,6 +1,6 @@
 # Room Left for Windows
 
-**[Download Room Left 0.4.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.0/RoomLeft_0.4.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.4.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.1/RoomLeft_0.4.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -39,12 +39,15 @@ is still available.
 
 ## Desktop widget
 
-In 0.4.0, click **−** on any page to minimize Room Left to a floating button.
-It shows how many apps are ready, or the remaining percentage of the quota
-you pinned. A dash means the pinned reading is unavailable.
+Click **−** on any page to minimize Room Left to a floating button.
+It shows how many apps are ready. Pin a quota to see its remaining percentage
+instead. A dash means the pinned reading is unavailable.
+
+Version 0.4.1 adds the logos of the apps you track to the widget. The logos
+are bundled with Room Left and work offline.
 
 <p align="center">
-  <img src="docs/widget.png" width="144" alt="Floating Room Left button showing 3 of 4 apps ready">
+  <img src="docs/widget.png" width="144" alt="Claude, Codex, Grok and Antigravity logos above a count of 3 of 4 apps ready">
   <img src="docs/widget-pin.png" width="144" alt="The same button showing 43% left for a pinned Claude quota">
 </p>
 

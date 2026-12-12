@@ -40,7 +40,7 @@ function setup() {
   }))).sort((a,b) => a.at.localeCompare(b.at));
   const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.4.0" };
+    autostart:false, interval_secs:300, version:"0.4.1" };
   const state = window.fixture = {prefs, view:{providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
@@ -80,7 +80,18 @@ async function run() {
     page.setDefaultTimeout(4000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
+    page.on("request", r => {
+      if (r.resourceType() === "image" && !r.url().startsWith("file:")) errors.push("External logo " + r.url());
+    });
     await page.addInitScript(setup);
+    const allLogos = ["claude.svg", "codex.png", "grok.png", "antigravity.svg"];
+    const checkLogos = async (selector, expected) => {
+      const loaded = await page.locator(selector + " img.ico").evaluateAll(images => Promise.all(images.map(async img => {
+        await img.decode();
+        return img.getAttribute("src");
+      })));
+      assert.deepEqual(loaded, expected.map(file => "logos/" + file), selector);
+    };
     const screenshot = async name => {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.locator("#message").innerText(), "");
@@ -113,6 +124,7 @@ async function run() {
     assert.equal(await page.locator("h1").innerText(), "Room Left");
     await assertCount(".provider",4);
     await assertCount(".quota",10);
+    await checkLogos(".provider", allLogos);
     await screenshot("overview");
     for (const style of ["blocks","rings","compact","bars"]) {
       await click("[data-style="+style+"]");
@@ -125,6 +137,7 @@ async function run() {
     await mode("tray");
     await action("minimize");
     await compact("widget");
+    await checkLogos(".widget", allLogos);
     assert.equal(await page.locator(".restore").innerText(), "3 of 4 ready");
     await action("restore");
     await expanded();
@@ -149,6 +162,7 @@ async function run() {
     await action("back");
     await click("[data-open=claude]");
     await page.waitForSelector(".chart");
+    await checkLogos("header", ["claude.svg"]);
     await screenshot("detail");
     await page.selectOption("#chart","weekly");
     await action("fold");
@@ -157,6 +171,7 @@ async function run() {
     assert.equal((await pref()).tray.limit,"weekly");
     await action("minimize");
     await compact("widget-pin");
+    await checkLogos(".widget", ["claude.svg"]);
     assert.equal(await page.locator(".restore").innerText(),"43% left");
     await show("widget");
     await mode("widget");
@@ -177,6 +192,7 @@ async function run() {
     assert.equal(await page.evaluate(() => fixture.historyReads),2);
     await page.keyboard.press("Escape");
     await action("customize");
+    await checkLogos(".choices", allLogos);
     await screenshot("customize");
     await page.selectOption("[data-override=claude]","rings");
     await click("[data-provider=claude][data-quota=weekly]");
@@ -188,6 +204,8 @@ async function run() {
     await mode("mini");
     await page.setViewportSize({width:416, height:48});
     assert.equal(await page.locator(".mini-item").first().innerText(),"48m");
+    const reordered = ["codex.png","claude.svg","grok.png","antigravity.svg"];
+    await checkLogos(".strip", reordered);
     await screenshot("mini");
     await page.keyboard.press("Escape");
     await compact("widget-from-strip");
@@ -207,6 +225,7 @@ async function run() {
     await page.selectOption("#interval","900");
     await click("#autostart");
     assert.equal((await pref()).alerts,20);
+    await checkLogos(".setting", reordered);
     await screenshot("settings");
     await click("[data-app=grok]");
     await action("back");

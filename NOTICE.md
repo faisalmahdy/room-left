@@ -2,6 +2,19 @@
 
 Room Left is licensed under the GNU General Public License v3.0 (see `LICENSE`).
 
+## AI product logos
+
+Room Left bundles these first-party images in `app/ui/logos` to identify the
+apps whose usage it displays. The marks belong to their respective owners.
+Room Left is independent and does not claim their endorsement.
+
+| Product | Original image |
+|---|---|
+| [Claude](https://claude.com/) | [Anthropic site icon](https://claude.com/icon.svg) |
+| [Codex](https://openai.com/codex/) | [OpenAI app icon](https://images.ctfassets.net/kftzwdyauwt9/YgXvGzKvVcDvpJGOFyroe/777616dd860276400c9c955688dce373/codex-app.png.png?w=128&fm=png) |
+| [Grok](https://grok.com/) | [Grok touch icon](https://grok.com/images/apple-touch-icon.png) |
+| [Google Antigravity](https://antigravity.google/press/) | [Google full-color icon](https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg) |
+
 ## Headroom
 
 - Upstream: https://github.com/kylezantos/headroom
