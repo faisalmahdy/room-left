@@ -1,0 +1,285 @@
+package io.github.faisalmahdy.roomleft
+
+import android.app.Activity
+import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.util.SizeF
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.RadioButton
+import android.widget.RemoteViews
+import android.widget.Switch
+import android.widget.TextView
+import java.io.File
+import java.util.Calendar
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WidgetTest {
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val now = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 9)
+        set(Calendar.MINUTE, 41)
+    }.timeInMillis
+
+    private val readings = providers.entries.mapIndexed { i, (id, name) ->
+        val quota = Quota(listOf("Weekly · All models", "5-hour", "Billing period", "Gemini Pro")[i],
+            listOf(72, 46, 18, 91)[i], now + listOf(89, 192, 3 * 24 * 60, 240)[i] * MINUTE,
+            accountWeek = id == "claude")
+        Reading(id, name, now, listOf(quota), "PRIVATE", 4, null, availability = "ready")
+    }
+
+    private fun render(sizes: Map<SizeF, RemoteViews>, width: Int, height: Int, name: String? = null): View {
+        val root = RoomWidget.forSize(sizes, width, height).apply(app, FrameLayout(app))
+        return measureAndDraw(root, width, height, name)
+    }
+
+    private fun measureAndDraw(root: View, width: Int, height: Int, name: String?): View {
+        val w = app.dp(width)
+        val h = app.dp(height)
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, w, h)
+        if (name != null) {
+            val output = File("build/reports/phone/widget-$name.png")
+            output.parentFile?.mkdirs()
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            bitmap.recycle()
+        }
+        return root
+    }
+
+    private fun View.children(): List<View> = when {
+        visibility != View.VISIBLE -> emptyList()
+        this is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).children() }
+        else -> listOf(this)
+    }
+
+    @Test fun responsiveLayoutsFitAndKeepOrder() {
+        val views = RoomWidget.layouts(app, readings, now)
+        val square = render(views, 180, 168, "square")
+        assertEquals(2, square.findViewById<ViewGroup>(R.id.widget_rows).childCount)
+        assertEquals(4, square.children().count { it.id == R.id.widget_logo })
+        val profiles = listOf(Triple(320, 64, "strip"), Triple(320, 120, "compact"),
+            Triple(320, 162, "named"), Triple(320, 256, "details"))
+        for ((w, h, name) in profiles) {
+            val root = render(views, w, h, name)
+            val children = root.children()
+            assertEquals(4, children.count { it.id == R.id.widget_logo })
+            val labels = children.filterIsInstance<TextView>()
+            assertEquals(listOf("72%", "46%", "18%", "91%"),
+                labels.filter { it.id == R.id.widget_value }.map { it.text.toString() })
+            assertFalse(labels.any { it.text.contains("PRIVATE") })
+            assertEquals(if (h >= 144) providers.values.toList() else emptyList(),
+                labels.filter { it.id == R.id.widget_provider }.map { it.text.toString() })
+            assertEquals(if (h > 200) 4 else 0, labels.count { it.id == R.id.widget_reset })
+            assertEquals(if (h < 100) 0 else 1, labels.count { it.id == R.id.widget_subtitle })
+            if (h >= 100) assertTrue(labels.single { it.id == R.id.widget_subtitle }.text.contains("9:41"))
+            assertTrue(labels.none { it.layout.getEllipsisCount(0) > 0 })
+        }
+    }
+
+    private fun backgroundColor(view: View): Int {
+        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        view.background.setBounds(0, 0, 100, 100)
+        view.background.draw(Canvas(bitmap))
+        return bitmap.getPixel(50, 50).also { bitmap.recycle() }
+    }
+
+    @Test fun glassAndSolidUseTheChosenThemeEvenAfterPhoneChangesMode() {
+        val system = RoomWidget.layouts(app, readings, now)
+        assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
+        try {
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                val following = render(system, 320, 120)
+                assertEquals(dark, Color.red(backgroundColor(following)) < 100)
+                assertEquals(dark, Color.red(following.findViewById<TextView>(R.id.widget_value).currentTextColor) > 150)
+                val opposite = if (dark) WidgetMode.LIGHT else WidgetMode.DARK
+                val name = opposite.name.lowercase()
+                for (glass in listOf(true, false)) {
+                    val style = WidgetAppearance(opposite, glass)
+                    Store.setWidgetAppearance(app, style)
+                    assertEquals(style, Store.widgetAppearance(app))
+                    val sizes = RoomWidget.layouts(app, readings, now)
+                    val view = render(sizes, 320, 120, if (glass) name else "$name-solid")
+                    val bg = backgroundColor(view)
+                    assertEquals(!dark, Color.red(bg) < 100)
+                    if (glass) assertTrue(Color.alpha(bg) in 160..235) else assertEquals(255, Color.alpha(bg))
+                    val details = render(sizes, 320, 256, if (glass) "$name-details" else null)
+                    for (label in details.children().filterIsInstance<TextView>()) {
+                        assertEquals(label.text.toString(), !dark, Color.red(label.currentTextColor) > 160)
+                    }
+                }
+                assertTrue(Store.claudeWeekly(app))
+            }
+        } finally {
+            RuntimeEnvironment.setQualifiers("+notnight")
+        }
+    }
+
+    @Test fun widgetEditorPreviewsWithoutWritingUntilApply() {
+        val data = app.getSharedPreferences("roomleft", 0).edit()
+        val nowMs = System.currentTimeMillis()
+        data.putString("host", "sample.example.ts.net")
+        for (reading in readings) {
+            val value = reading.limits.single().left
+            data.putString(reading.id, """{"checkedAt":$nowMs,"limits":[
+                {"label":"Weekly","scope":"account","kind":"weekly","left":$value}]}""")
+        }
+        data.apply()
+        val controller = Robolectric.buildActivity(WidgetStyleActivity::class.java).setup()
+        fun form() = controller.get().findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        fun select(label: String) = form().children().filterIsInstance<TextView>()
+            .single { it.text == label }.performClick()
+        fun snapshot(name: String) = measureAndDraw(form(), 328, 500, name)
+        assertTrue(form().children().filterIsInstance<RadioButton>().single { it.isChecked }.text == "System")
+        select("Dark")
+        snapshot("editor-dark")
+        assertTrue(Color.red(form().findViewById<TextView>(R.id.widget_value).currentTextColor) > 200)
+        select("Light")
+        snapshot("editor-light")
+        assertTrue(Color.red(form().findViewById<TextView>(R.id.widget_value).currentTextColor) < 50)
+        form().children().filterIsInstance<Switch>().single().performClick()
+        assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
+        controller.recreate()
+        assertFalse(form().children().filterIsInstance<Switch>().single().isChecked)
+        select("Apply to all widgets")
+        assertEquals(WidgetAppearance(WidgetMode.LIGHT, false), Store.widgetAppearance(app))
+        assertEquals("sample.example.ts.net", Store.host(app))
+        assertEquals(4, Store.load(app).size)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun launcherCanRestyleExistingWidgetsAndCancelWithoutSaving() {
+        val launcher = shadowOf(AppWidgetManager.getInstance(app))
+        val ids = launcher.createWidgets(RoomWidget::class.java, R.layout.widget, 2)
+        val settings = Intent(app, WidgetStyleActivity::class.java)
+            .setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, ids.first())
+        fun launch() = Robolectric.buildActivity(WidgetStyleActivity::class.java, settings).setup()
+        fun tap(editor: Activity, label: String) {
+            assertFalse(editor.isFinishing)
+            editor.window.decorView.children().filterIsInstance<TextView>()
+                .single { it.text == label }.performClick()
+        }
+        val cancel = launch()
+        tap(cancel.get(), "Dark")
+        tap(cancel.get(), "Cancel")
+        assertEquals(Activity.RESULT_CANCELED, shadowOf(cancel.get() as Activity).resultCode)
+        assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
+        cancel.pause().stop().destroy()
+        val editor = launch()
+        tap(editor.get(), "Dark")
+        tap(editor.get(), "Apply to all widgets")
+        val result = shadowOf(editor.get() as Activity)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        assertEquals(ids.first(), result.resultIntent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
+        for (id in ids) {
+            val view = launcher.getViewFor(id)
+            assertTrue(Color.red(backgroundColor(view)) < 100)
+            assertTrue(Color.green(view.findViewById<TextView>(R.id.widget_empty).currentTextColor) > 180)
+        }
+        editor.pause().stop().destroy()
+    }
+
+    @Test fun cachedExpiredAndZeroLookDifferent() {
+        val old = readings[0].copy(checkedAt = now - 22 * MINUTE)
+        val expired = readings[1].copy(limits = listOf(Quota("Session", 75, now)))
+        val zero = readings[2].copy(limits = listOf(Quota("Weekly", 0, now + MINUTE)))
+        val views = RoomWidget.layouts(app, listOf(old, expired, zero, readings[3]), now)
+        val root = render(views, 320, 120, "saved")
+        val values = root.children().filterIsInstance<TextView>().filter { it.id == R.id.widget_value }
+        assertEquals(listOf("72%", "—", "0%", "91%"), values.map { it.text.toString() })
+        assertEquals(app.getColor(R.color.widget_muted), values[0].currentTextColor)
+        assertEquals(app.getColor(R.color.widget_critical), values[2].currentTextColor)
+        assertTrue(root.findViewById<TextView>(R.id.widget_subtitle).text.startsWith("Saved "))
+        val columns = root.findViewById<ViewGroup>(R.id.widget_columns)
+        assertTrue(columns.getChildAt(1).contentDescription.contains("Awaiting reset update"))
+        assertFalse(columns.getChildAt(1).contentDescription.contains("75%"))
+        assertTrue(columns.getChildAt(2).contentDescription.contains("0% left"))
+    }
+
+    @Test fun allModelWeekControlsWidgetValueAndResetAcrossSizes() {
+        val fable = Quota("Weekly · Fable", 2, now + MINUTE)
+        val session = Quota("5-hour session", 6, now + 15 * MINUTE)
+        val week = readings.first().limits.single()
+        val claude = readings.first().copy(limits = listOf(fable, session, week))
+        val data = listOf(claude) + readings.drop(1)
+        val sizes = RoomWidget.layouts(app, data, now)
+        for ((w, h) in listOf(320 to 64, 180 to 160, 320 to 120, 320 to 162, 320 to 256)) {
+            val root = render(sizes, w, h)
+            assertEquals("72%", root.findViewById<TextView>(R.id.widget_value).text)
+            val desc = root.findViewById<View>(R.id.widget_entry).contentDescription.toString()
+            assertTrue(desc.contains("Weekly · All models"))
+            assertTrue(desc.contains("11:10"))
+            assertFalse(desc.contains("Fable"))
+        }
+        Store.setClaudeWeekly(app, false)
+        val unpinned = render(RoomWidget.layouts(app, data, now), 320, 256)
+        assertEquals("2%", unpinned.findViewById<TextView>(R.id.widget_value).text)
+        Store.setClaudeWeekly(app, true)
+        val missing = claude.copy(limits = listOf(fable, session, week.copy(resetAt = now)))
+        val blank = render(RoomWidget.layouts(app, listOf(missing), now), 320, 120)
+        assertEquals("—", blank.findViewById<TextView>(R.id.widget_value).text)
+        assertEquals("Weekly unavailable", blank.findViewById<TextView>(R.id.widget_saved).text)
+    }
+
+    @Test fun smallProviderSetsAndEmptyState() {
+        val empty = render(RoomWidget.layouts(app, emptyList(), now), 320, 120)
+        assertTrue(empty.children().filterIsInstance<TextView>().any { it.text == "Connect your server" })
+        assertFalse(empty.children().any { it.id == R.id.widget_value })
+        for (count in 1..3) {
+            val layouts = RoomWidget.layouts(app, readings.take(count), now)
+            val root = render(layouts, 320, 250)
+            assertEquals(count, root.children().count { it.id == R.id.widget_reset })
+            assertEquals(count, render(layouts, 180, 160).children().count { it.id == R.id.widget_value })
+        }
+    }
+
+    @Test fun smallestSizesAllowLargerFontsAndFullPercentages() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            val full = readings.map { it.copy(limits = listOf(Quota("Weekly", 100, null, true))) }
+            val sizes = RoomWidget.layouts(app, full, now)
+            for (height in listOf(56, 100, 144, 238)) {
+                val visible = render(sizes, 180, height, "minimum-$height").children()
+                for (label in visible.filterIsInstance<TextView>()) {
+                    assertEquals(label.text.toString(), 0, label.layout.getEllipsisCount(0))
+                    assertEquals(label.text.length, label.layout.getLineEnd(0))
+                }
+                val values = visible.filterIsInstance<TextView>().filter { it.id == R.id.widget_value }
+                assertEquals(4, values.size)
+                assertEquals(4, visible.filterIsInstance<ImageView>().count {
+                    it.id == R.id.widget_logo && minOf(it.measuredWidth, it.measuredHeight) >= app.dp(24)
+                })
+                for (value in values) {
+                    assertEquals("100%", value.text)
+                    assertEquals(0, value.layout.getEllipsisCount(0))
+                    assertTrue(value.paint.measureText("100%") <= value.width + 1f)
+                    assertTrue(value.layout.height <= value.height + 1)
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="widget_background" type="drawable">@drawable/widget_glass_dark</item>
+    <item name="widget_solid" type="drawable">@drawable/widget_solid_dark</item>
+    <color name="widget_text">#FAFAFA</color>
+    <color name="widget_muted">#D2D2D9</color>
+    <color name="widget_mint">#6BE1C1</color>
+    <color name="widget_low">#FFCC79</color>
+    <color name="widget_critical">#FFA2A8</color>
+</resources>

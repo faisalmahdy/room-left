@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native widget render from WidgetTest, using only synthetic quotas. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:contentDescription="@string/widget_description"
+    android:scaleType="fitCenter"
+    android:src="@drawable/widget_preview" />

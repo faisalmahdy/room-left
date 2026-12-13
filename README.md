@@ -1,6 +1,8 @@
-# <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows
+# <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows and Android
 
 **[Download Room Left 0.5.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/RoomLeft_0.5.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+
+**[Download Android 0.1.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Android-0.1.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -12,7 +14,18 @@ have left before a limit and when that allowance resets.
   <img src="docs/compact.png" width="375" alt="Light theme with sample Claude API credits, Codex usage credits and Grok prepaid balance">
 </p>
 
-## Get started
+## Android preview
+
+The [Android app and home screen widget](android/README.md) can track Claude,
+Codex, Grok Build and Antigravity while your Windows laptop is off. They
+sync over Tailscale with a Linux host running the signed-in command-line
+tools. Android and Windows share the Rust quota readers.
+
+Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
+readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
+on an always-on Linux host. Existing users can keep their working sync service.
+
+## Get started on Windows
 
 1. Use Windows 10 or 11 x64 with the WebView2 runtime. Install and sign in to
    the official command-line tool for each app you want to track.

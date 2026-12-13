@@ -1,0 +1,207 @@
+#!/bin/sh
+# Run as the Linux user whose AI tools are signed in, without sudo.
+set -eu
+umask 077
+exec python3 -I - "$0" "$@" <<'PY'
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+PORT = 38761
+TARGET = f"http://127.0.0.1:{PORT}"
+UNIT = "room-left.service"
+PROVIDERS = {"codex": "codex", "claude": "claude", "grok": "grok", "antigravity": "agy"}
+CONFLICT = "A Serve or Funnel route conflicts with Room Left. Check ports 8443 and 38761."
+SYSTEMD = "Cannot manage the user service. Run in a signed-in Linux session with systemd --user."
+TAILSCALE = ("Cannot manage Tailscale Serve. Check Tailscale sign-in, HTTPS enablement and "
+             "your permission to configure Serve. Ask your administrator if needed.")
+
+SERVICE = """# Managed by Room Left
+[Unit]
+Description=Room Left quota reader
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/room-left
+EnvironmentFile=%h/.local/share/room-left/service.env
+ExecStart=/usr/bin/env python3 -I %h/.local/share/room-left/server.py --owner ${ROOMLEFT_OWNER} --providers ${ROOMLEFT_PROVIDERS}
+Restart=on-failure
+RestartSec=15
+UMask=0077
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def run(*cmd, problem=SYSTEMD):
+    # Keep CLI output private. Status data includes the owner and tailnet peers.
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, check=True, timeout=40).stdout.strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise SystemExit(problem) from None
+
+
+def systemctl(*args):
+    return run("systemctl", "--user", *args)
+
+
+def status(*cmd):
+    return json.loads(run("tailscale", *cmd, "status", "--json", problem=TAILSCALE))
+
+
+def identity(data):
+    node = data.get("Self") or {}
+    if data.get("BackendState") != "Running" or node.get("Online") is not True:
+        raise SystemExit("Connect this host to Tailscale first.")
+    uid = str(node.get("UserID", ""))
+    profile = (data.get("User") or {}).get(uid) or {}
+    owner = profile.get("LoginName", "")
+    if (node.get("Tags") or not uid.isdigit() or int(uid) == 0 or
+            not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.+@-]*", owner)):
+        raise SystemExit("Use an untagged, user-owned host with a known Tailscale login.")
+    host = node.get("DNSName", "").rstrip(".").lower()
+    if not re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.ts\.net", host):
+        raise SystemExit("Enable MagicDNS and HTTPS for this host before installing.")
+    return owner, host + ":8443"
+
+
+def existing_route(config, address):
+    # Null is the normal response for a tailnet with no Serve config yet.
+    if config is None:
+        return False
+    if not isinstance(config, dict) or config.keys() - {
+        "TCP", "Web", "AllowFunnel", "Foreground", "Services", "ETag"
+    }:
+        raise SystemExit("Unrecognized Serve configuration. Check tailscale serve status --json.")
+    tcp = config.get("TCP", {})
+    web = config.get("Web", {})
+    expected = {"Handlers": {"/": {"Proxy": TARGET}}}
+    owns = tcp.get("8443") == {"HTTPS": True} and web.get(address) == expected
+    if "8443" in tcp and not owns:
+        raise SystemExit(CONFLICT)
+    for name, route in web.items():
+        if name == address and owns:
+            continue
+        if name.endswith(":8443") or f":{PORT}" in json.dumps(route):
+            raise SystemExit(CONFLICT)
+    if f":{PORT}" in json.dumps(tcp):
+        raise SystemExit(CONFLICT)
+    if any(k.endswith(":8443") and v for k, v in config.get("AllowFunnel", {}).items()):
+        raise SystemExit(CONFLICT)
+    for key in ("Foreground", "Services"):
+        for nested in config.get(key, {}).values():
+            if existing_route(nested, address):
+                raise SystemExit(CONFLICT)
+    return owns
+
+
+def write(path, content):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(content)
+    os.replace(tmp.name, path)
+
+
+def environment(owner, providers, path):
+    if any(c in path for c in "\r\n") or any(not p.startswith("/") for p in path.split(":")):
+        raise SystemExit("Use an absolute PATH without empty entries or line breaks.")
+    escaped = re.sub(r'(["\\$`])', r'\\\1', path)
+    return f'PATH="{escaped}"\nROOMLEFT_OWNER={owner}\nROOMLEFT_PROVIDERS={providers}\n'.encode()
+
+
+def wait_ready():
+    for _ in range(40):
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), timeout=.25):
+                systemctl("is-active", "--quiet", UNIT)
+                return
+        except OSError:
+            time.sleep(.25)
+    raise SystemExit("Room Left did not start. Check systemctl --user status room-left.service.")
+
+
+def install(source, home, providers):
+    owner, address = identity(status())
+    route = existing_route(status("serve"), address)
+    root = home / ".local/share/room-left"
+    unit = home / ".config/systemd/user" / UNIT
+    managed = unit.is_file() and unit.read_text().startswith("# Managed by Room Left\n")
+    if root.is_symlink() or unit.is_symlink() or (
+            (unit.exists() or root.exists() or route) and not managed):
+        raise SystemExit("An existing service, folder or route is not managed by this installer.")
+    units = systemctl("list-unit-files", "--no-legend", "--no-pager", UNIT)
+    if units and not managed:
+        raise SystemExit("Another user service already has the name room-left.service.")
+    path = os.environ["PATH"]
+    local_bin = str(home / ".local/bin")
+    if local_bin not in path.split(":"):
+        path += ":" + local_bin
+    env = environment(owner, providers, path)
+    for name in providers.split(","):
+        cli = PROVIDERS[name]
+        if not shutil.which(cli, path=path):
+            print(f"{cli} is missing. Checks will retry after installation.", file=sys.stderr)
+    files = {name: (source / name).read_bytes() for name in ("check.py", "server.py")}
+    try:
+        if not route:
+            with socket.socket() as sock:
+                sock.bind(("0.0.0.0", 8443))
+    except OSError:
+        raise SystemExit("Local port 8443 is busy. No Serve settings were changed.") from None
+    if managed:
+        systemctl("stop", UNIT)
+    try:
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("127.0.0.1", PORT))
+    except OSError:
+        raise SystemExit("Local port 38761 is busy. No Serve settings were changed.") from None
+    root.mkdir(parents=True, exist_ok=True)
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    write(unit, SERVICE.encode())
+    write(root / "service.env", env)
+    for name, content in files.items():
+        write(root / name, content)
+    systemctl("daemon-reload")
+    systemctl("enable", "--now", UNIT)
+    wait_ready()
+    if identity(status()) != (owner, address):
+        raise SystemExit("The Tailscale identity changed. Check sign-in and run the installer again.")
+    if not existing_route(status("serve"), address):
+        run("tailscale", "serve", "--bg", "--https=8443", TARGET, problem=TAILSCALE)
+        if not existing_route(status("serve"), address):
+            raise SystemExit("Could not verify private HTTPS. Check tailscale serve status.")
+    print("Room Left starts at sign-in. For unattended reboots, ask your administrator "
+          "to enable user lingering if needed.", file=sys.stderr)
+    print(address)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="sh install.sh", allow_abbrev=False)
+    parser.add_argument("--providers", required=True, help="Choose from codex,claude,grok,antigravity")
+    args = parser.parse_args(sys.argv[2:])
+    names = args.providers.split(",")
+    if not set(names) <= PROVIDERS.keys() or len(set(names)) != len(names):
+        parser.error("Provide a comma-separated list of distinct supported providers.")
+    if not sys.platform.startswith("linux") or sys.version_info < (3, 10) or os.geteuid() == 0:
+        raise SystemExit("Run as a regular Linux user with Python 3.10+ and systemd, without sudo.")
+    try:
+        install(Path(sys.argv[1]).resolve().parent, Path.home(), args.providers)
+    except (ValueError, TypeError, AttributeError, KeyError):
+        raise SystemExit("Could not verify the Tailscale configuration. Check its status.") from None
+    except OSError:
+        raise SystemExit("Cannot install files. Check the source folder and home permissions.") from None
+
+
+if __name__ == "__main__":
+    main()
+PY

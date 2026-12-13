@@ -1,0 +1,81 @@
+# Room Left for Android
+
+This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
+
+**[Download the Android 0.1.3 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Android-0.1.3-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/SHA256SUMS.txt)
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
+  <img src="app/src/main/res/drawable-night-nodpi/widget_preview.png" width="320" alt="Room Left in dark glass with sample readings">
+</p>
+
+## Install on your phone
+
+Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. If you already have 0.1.3 preview, you can keep it. This GitHub build uses the same signing certificate as the earlier previews.
+
+Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. A working Room Left server needs no changes.
+
+## Install on Omarchy or another Linux host
+
+The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
+
+Use a trusted, single-user Linux machine running Python 3.10+, systemd user services and Tailscale. The server and phone must be untagged devices owned by the same Tailscale user. Enable MagicDNS and HTTPS in your tailnet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) adds the caller identity. [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record the machine’s DNS name in public certificate logs. The quota feed stays private.
+
+1. Sign in to the CLIs you want to monitor as the **regular Linux user** running the service. Confirm each works from that user’s shell. The phone never needs your AI passwords, API keys or browser cookies.
+2. Open a terminal in the folder containing the downloaded installer. Run the following as your regular user, without `sudo`. Remove any providers you do not want to check.
+
+```sh
+sh ./RoomLeft-Server-0.1.0.sh --providers codex,claude,grok,antigravity
+```
+
+   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To produce the standalone download, run `python3 -I android/server/bundle.py RoomLeft-Server-0.1.0.sh`.
+
+3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
+4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
+
+## What updates
+
+| Account | Server command | Information |
+|---|---|---|
+| Codex | `codex app-server` | Limits, usage credits, available reset credits and reported expiry times |
+| Claude | `claude -p "/usage"` | Session and weekly limits where reported |
+| Grok Build | `grok agent stdio` | Billing period quota and reported prepaid balance. Requires `x.ai/billing` support |
+| Antigravity | `agy -p "/usage" --output-format json` | Model group quotas. Enabling this check can start MCP servers configured in the CLI |
+
+Only enable tools you trust and have tested. On Linux, the Claude Console balance and manually synced Claude reset tickets from Windows are unavailable. Missing or signed-out CLIs show setup guidance and retry in 30 minutes. After a new sign-in or installation, restart the user service for an immediate check. If the CLI directory has changed, rerun the installer to refresh its PATH.
+
+- The host checks providers independently every five minutes. A reported model turn, cost or token use pauses the affected provider across restarts. After verifying the CLI’s usage command is free, remove the corresponding `~/.local/state/room-left/<provider>.paused` file and restart the service.
+- Android requests a background sync every 15 minutes. [Android schedules periodic jobs](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)) and may delay them during sleep or battery saving. With automatic sync enabled, the dashboard also syncs on open and every five minutes while visible. **Sync now** fetches the server’s last check. **Settings** can pause phone updates or clear this phone’s readings. Server checks continue until stopped on the host.
+- The dashboard shows when each provider was checked. Readings older than 15 minutes and failed checks do not count as ready. Expired quotas disappear on refresh.
+
+## Home screen widget
+
+Tap **Widget style** at the bottom of the dashboard or open the widget’s settings from a supported launcher. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save on this phone. The translucent finish lets wallpaper show through without reading or blurring it.
+
+Long-press the widget and drag its edges to change the layout. A short strip or narrow square shows each logo and the percentage remaining. A wider card adds the update time. Make it taller to see names and then the limiting quotas and reset times. Tap the widget to open Room Left.
+
+Claude shows the **weekly allowance for all models** in the widget and the dashboard’s **Widget view**. If the weekly reading is unavailable or expired, Claude shows a dash until the next valid reading. **All quotas** keeps the session and individual models such as Fable visible. To use the lowest active Claude limit again, turn off **Settings → Claude weekly limit** and tap **Save and sync**.
+
+Other providers show their lowest unexpired allowance. Amber means 30% or less and coral means 10% or less. A dash means no active reading. A grey clock marks saved data that could not be refreshed or is over 15 minutes old. The shared time reflects the oldest reading shown. Balances and reset credits stay inside the app.
+
+## Privacy and removal
+
+The host binds to `127.0.0.1:38761` only. Keep this a trusted single-user machine because local processes can also reach loopback. Use only the installed Serve route. Never expose the port with Funnel or another proxy. Room Left checks the exact Tailscale login header and accepts only a read of `/v1/usage`. The server filters provider responses, caches them in memory and omits account identifiers and raw command output. The phone saves normalized readings and connection settings in app-private storage with backups disabled. The preview is locally signed with the Android development key. Do not distribute a private build containing your server name.
+
+Stop checks with `systemctl --user disable --now room-left.service`. Check `tailscale serve status` first. If port 8443 still belongs to this installation, remove just that route with `tailscale serve --https=8443 off`. Remove `~/.config/systemd/user/room-left.service` and `~/.local/share/room-left` and run `systemctl --user daemon-reload` to finish uninstalling. The pause markers remain by design.
+
+## Build and test
+
+Install JDK 21, Android SDK 36, Build Tools 36.0.0, NDK 29.0.14206865 and Rust stable. Set `ANDROID_HOME` and `JAVA_HOME`. Use the Windows GNU Rust toolchain where configured, or your normal Rust toolchain on Linux or macOS.
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo test --locked --manifest-path android/native/Cargo.toml
+python3 -B -I -m unittest discover -s android/tests
+cd android
+./gradlew testDebugUnitTest assemblePreview
+```
+
+On Windows use `gradlew.bat`. The preview supports Android 8+ on ARM64 and x86-64. The APK appears at `app/build/outputs/apk/preview/app-preview.apk`. To prefill a private server for personal use, pass `-ProomLeftHost=machine.network.ts.net:8443`. Run the tests with synthetic data. No tests need provider accounts.
+
+The native bridge reuses Room Left’s GPLv3 Rust core. Android artwork comes from the existing Tide, coastline and provider assets. See [notices](../NOTICE.md) and [licence](../LICENSE).

@@ -1,0 +1,25 @@
+[package]
+name = "roomleft-android"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "roomleft_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+jni = "0.21.1"
+roomleft-core = { path = "../../crates/core" }
+serde_json = "1"
+
+# Keep the Android toolchain and JNI dependencies separate from desktop builds.
+[workspace]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true

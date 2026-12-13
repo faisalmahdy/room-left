@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Remaining quota for each app. Make the widget taller to see reset times.</string>
+    <string name="widget_connect">Connect your server</string>
+    <string name="widget_start">Open Room Left to sync</string>
+    <string name="widget_expired">Awaiting reset update</string>
+    <string name="widget_missing">No quota reported</string>
+    <string name="widget_no_week">Weekly unavailable</string>
+    <string name="widget_dash">—</string>
+    <string name="widget_percent">%1$d%%</string>
+    <string name="widget_saved">Saved %1$s</string>
+    <string name="widget_updated">Updated %1$s</string>
+    <string name="widget_reset">Resets %1$s</string>
+    <string name="widget_summary">%1$s, %2$s left</string>
+    <string name="widget_style">Widget style</string>
+    <string name="widget_apply">Apply to all widgets</string>
+    <style name="WidgetStyleTheme" parent="android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#6BE1C1</item>
+    </style>
+    <string name="widget_system">System</string>
+    <string name="widget_light">Light</string>
+    <string name="widget_dark">Dark</string>
+    <string name="widget_glass">Glass background</string>
+    <string name="widget_style_hint">System follows your phone’s theme.</string>
+    <item name="widget_background" type="drawable">@drawable/widget_glass_light</item>
+    <item name="widget_solid" type="drawable">@drawable/widget_solid_light</item>
+    <color name="widget_text">#18181B</color>
+    <color name="widget_muted">#37373F</color>
+    <color name="widget_mint">#005449</color>
+    <color name="widget_low">#713100</color>
+    <color name="widget_critical">#951433</color>
+</resources>

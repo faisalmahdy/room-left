@@ -1,0 +1,89 @@
+plugins {
+    id 'com.android.application' version '9.0.1'
+}
+
+android {
+    namespace 'io.github.faisalmahdy.roomleft'
+    compileSdk 36
+    ndkVersion '29.0.14206865'
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            versionNameSuffix '-preview'
+        }
+    }
+    defaultConfig {
+        applicationId 'io.github.faisalmahdy.roomleft'
+        minSdk 26
+        targetSdk 36
+        versionCode 4
+        versionName '0.1.3'
+        def host = providers.gradleProperty('roomLeftHost').getOrElse('')
+        if (!(host ==~ /[a-zA-Z0-9.:-]*/)) throw new GradleException('Use a bare Tailscale DNS name and optional port')
+        buildConfigField 'String', 'DEFAULT_HOST', '"' + host + '"'
+    }
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir('roomleft/jni').get().asFile)
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
+    }
+}
+
+// Use the same Rust readers as the Windows app.
+def nativeRoot = rootProject.file('native')
+def ndkRoot = androidComponents.sdkComponents.ndkDirectory
+def nativeBuild = layout.buildDirectory.dir('roomleft')
+def windows = System.getProperty('os.name').startsWith('Windows')
+def platform = windows ? 'windows-x86_64' :
+    (System.getProperty('os.name').startsWith('Mac') ? 'darwin-x86_64' : 'linux-x86_64')
+// Rust panic locations include absolute source paths even in a stripped library.
+// Cargo's encoded form keeps profile and checkout paths containing spaces intact.
+def separator = Character.toString((char) 31)
+def flags = providers.environmentVariable('CARGO_ENCODED_RUSTFLAGS').orElse(
+        providers.environmentVariable('RUSTFLAGS').map { it.tokenize(' ').join(separator) }).getOrElse('')
+def cargoHome = providers.environmentVariable('CARGO_HOME').getOrElse(new File(System.getProperty('user.home'), '.cargo').absolutePath)
+def buildFlags = [flags,
+    "--remap-path-prefix=${System.getProperty('user.home')}=/builder",
+    "--remap-path-prefix=${cargoHome}=/cargo",
+    "--remap-path-prefix=${rootProject.projectDir.parentFile.absolutePath}=/room-left"
+].findAll { it }.join(separator)
+def rustBuild = tasks.register('buildRust') {
+    inputs.property('rustFlags', buildFlags)
+    inputs.files(fileTree(nativeRoot) { exclude 'target/**' }, rootProject.fileTree('../crates/core/src'),
+            rootProject.file('../crates/core/Cargo.toml'), rootProject.file('../Cargo.toml'))
+    outputs.dir(nativeBuild.map { it.dir('jni') })
+    doLast {
+        def out = nativeBuild.get().asFile
+        def bindir = new File(ndkRoot.get().asFile, "toolchains/llvm/prebuilt/${platform}/bin")
+        ['arm64-v8a':'aarch64-linux-android','x86_64':'x86_64-linux-android'].each { abi, target ->
+            def linker = new File(bindir, target + '26-clang' + (windows ? '.cmd' : ''))
+            def env = 'CARGO_TARGET_' + target.toUpperCase(Locale.ROOT).replace('-', '_') + '_LINKER'
+            providers.exec {
+                workingDir nativeRoot
+                environment env, linker.absolutePath
+                environment 'CARGO_ENCODED_RUSTFLAGS', buildFlags
+                commandLine 'cargo','build','--release','--locked','--target',target,
+                        '--target-dir',new File(out, 'cargo').absolutePath
+            }.result.get().assertNormalExitValue()
+            def lib = 'libroomleft_android.so'
+            def dest = new File(out, "jni/${abi}/${lib}")
+            dest.parentFile.mkdirs()
+            java.nio.file.Files.copy(new File(out, "cargo/${target}/release/${lib}").toPath(),
+                    dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn rustBuild }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}
