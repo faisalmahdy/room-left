@@ -1,40 +1,53 @@
 /* Small desktop surface. Color carries severity, never the only signal. */
-:root {
+/* WebView2 sits above a single Windows acrylic backdrop. Paint the finish on
+   the app itself so the browser never fills the window with an opaque canvas. */
+body {
   color-scheme: light dark;
-  --bg: light-dark(#f1f5f4, #10191f);
-  --surface: light-dark(#fff, #19252d);
-  --text: light-dark(#152b31, #eff6f6);
-  --muted: light-dark(#53676c, #a8bbc2);
-  --subtle: light-dark(#5c6d76, #96a6b0);
-  --line: light-dark(#dfe8e6, #293941);
-  --hover: light-dark(#e1ece9, #263840);
-  --track: light-dark(#e5edeb, #34464d);
-  --accent: light-dark(#076858, #71dfc1);
-  --fill: light-dark(#139779, #5dceac);
-  --good: light-dark(#087659, #64d6ae);
-  --amber: light-dark(#965700, #f5bc65);
-  --red: light-dark(#b53341, #ff898c);
+  --bg: light-dark(#fcfcfc, #0a0a0a);
+  --surface: light-dark(white, #141414);
+  --text: light-dark(#1b1b1e, #f5f5f5);
+  --muted: light-dark(#4d4d55, #c3c3ca);
+  --subtle: light-dark(#616169, #a9a9b1);
+  --line: light-dark(#18181b1a, #ffffff1b);
+  --hover: light-dark(#15161c0e, #ffffff10);
+  --track: light-dark(#21212d1a, #e4e4ef24);
+  --accent: light-dark(#006653, #75e2c5);
+  --fill: light-dark(#008771, #47d2ae);
+  --good: light-dark(#047456, #66dbb4);
+  --amber: light-dark(#8a4700, #ffcb78);
+  --red: light-dark(#ac2140, #ff9d9e);
+  --finish: var(--bg);
+  --edge: var(--line);
   --inset: 14px;
-  --radius: 13px;
+  --radius: 14px;
   --left-col: 51px;
   --reset-col: 74px;
   --meter: var(--fill);
   --figure: var(--text);
-  background: var(--bg);
   color: var(--text);
   font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   text-rendering: optimizeLegibility;
   user-select: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--track) transparent;
 }
-:root[data-theme="light"] { color-scheme: light }
-:root[data-theme="dark"] { color-scheme: dark }
+:root { scrollbar-width: thin; scrollbar-color: #88888866 transparent }
+:root[data-theme="light"] body { color-scheme: light }
+:root[data-theme="dark"] body { color-scheme: dark }
+@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+  [data-finish=glass] body {
+    --finish: linear-gradient(137deg, light-dark(#ffffffec,#202024e2) 0%,
+      light-dark(#fcfcfcd5,#0a0a0ad6) 55%, light-dark(#f1f3f7e0,#101014e2));
+    --surface: light-dark(#ffffffa1, #ffffff0a);
+    --edge: light-dark(#ffffffd9, #ffffff38);
+  }
+}
 * { box-sizing: border-box; min-width: 0 }
 body, h1, h2, p, ul { margin: 0 }
 body { overflow-wrap: anywhere }
-#app { padding: 10px var(--inset) 0 }
+#app {
+  padding: 10px var(--inset) 0; background: var(--finish);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
 #app:empty { padding: 0 }
 #message:not(:empty) {
   position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 12px; z-index: 10;
@@ -74,7 +87,7 @@ img.ico { object-fit: contain }
 .link { font-size: 12px; font-weight: 600; color: var(--accent); gap: 4px; border-radius: 7px }
 .link .ico { width: 14px; height: 14px; color: inherit }
 .action { display: inline-flex; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-weight: 600; flex-shrink: 0 }
-.switcher { gap: 3px; padding: 3px; border-radius: 11px; background: light-dark(#e8ebef,#101318) }
+.switcher { gap: 3px; padding: 3px; border-radius: 11px; background: light-dark(#18181b0c,#00000049) }
 .switcher button {
   flex: 1; border-radius: 8px; height: 30px; display: flex; align-items: center; justify-content: center;
   gap: 6px; color: var(--muted); font-size: 12px; font-weight: 550;
@@ -82,36 +95,45 @@ img.ico { object-fit: contain }
 .switcher button:last-child { flex: 1.12 }
 .switcher .ico { width: 14px; height: 14px }
 .switcher [aria-pressed=true] {
-  background-color: light-dark(white,#303742); color: var(--text);
+  background-color: light-dark(white,#343437); color: var(--text);
   box-shadow: 0 1px 3px #0002, inset 0 0 0 1px #ffffff0a;
 }
 .switcher [aria-pressed=true] .ico { color: var(--accent) }
+.appearance .switcher { margin-block: 9px 4px }
+.appearance .switcher button { flex: 1; height: 32px; font-size: 13px }
+.appearance .switcher + .setting { border: 0 }
 /* The coastline and masthead share one surface. Keep the controls and
    the readiness message in the quiet part of the sky. */
 #app[data-page=overview] { padding: 0 12px; --reset-col: 82px }
 .horizon {
-  margin: 0 -12px; padding: 5px 17px 0; min-height: 124px;
-  background: light-dark(#dff2ec,#122834) url(coast.svg) center bottom / 100% 100% no-repeat;
-  color: light-dark(#10383c,#efffFA);
+  margin: 0 -12px; padding: 5px 17px 0; min-height: 108px;
+  isolation: isolate; position: relative;
+}
+.horizon::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  background: url(coast.svg) right bottom / auto 100% no-repeat;
+  mask-image: linear-gradient(to right, transparent 20%, #000 85%),
+              linear-gradient(to bottom, transparent, #000 51%, #000 85%, transparent);
+  mask-composite: intersect;
+  opacity: .82;
 }
 .horizon header { min-height: 34px; margin: 0 -5px 4px 0; gap: 4px }
 .horizon h1 { font-size: 16px; letter-spacing: -.4px; margin-right: auto; font-weight: 690 }
 .horizon .logo { width: 22px; height: 22px; margin-right: 4px }
-.horizon .icon { color: light-dark(#234f54,#d6edef) }
-.horizon button:hover:not(:disabled) { background-color: light-dark(#fff6,#ffffff1a) }
+.horizon .icon { color: var(--text) }
 .tally {
   font: 680 26px/1.22 "Segoe UI Variable Display","Segoe UI",sans-serif;
   letter-spacing: -.85px; white-space: nowrap;
 }
 .summary {
   gap: 6px; margin: 1px 0 0 -5px; padding: 4px 5px; border-radius: 7px;
-  font-size: 12.5px; font-weight: 550; max-width: 246px; color: light-dark(#205956,#a9e8d8);
+  font-size: 12.5px; font-weight: 550; max-width: 246px; color: var(--accent);
 }
 .summary span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .summary .ico { width: 15px; height: 15px }
 .summary .arrow { width: 14px; margin-left: 1px }
 .columns {
-  height: 32px; padding: 0 calc(var(--inset) + 1px);
+  height: 34px; padding: 0 calc(var(--inset) + 1px);
   font-size: 11.5px; color: var(--muted); font-weight: 570;
 }
 .columns button {
@@ -125,13 +147,13 @@ img.ico { object-fit: contain }
 .columns button[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb,var(--accent) 10%, transparent) }
 .panel, .provider {
   border-radius: var(--radius); background-color: var(--surface); border: 1px solid var(--line);
-  box-shadow: 0 1px 2px light-dark(#17413907,#0001); overflow: hidden;
+  box-shadow: inset 0 1px light-dark(#ffffff80,#ffffff08), 0 1px 2px #00000006; overflow: hidden;
 }
 .list { display: grid; gap: 6px }
 .provider { display: block; width: 100%; padding: 8px var(--inset) 9px }
 .provider:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
-  background-color: color-mix(in srgb, var(--surface) 70%, var(--hover));
+  background-color: color-mix(in srgb, var(--text) 5%, var(--surface));
 }
 .line { gap: 8px }
 .line > .ico:first-child, h1 > .ico { width: 19px; height: 19px }
@@ -144,11 +166,11 @@ img.ico { object-fit: contain }
 .provider .next { margin-right: -4px; margin-left: 1px }
 .balance-summary {
   display: inline-flex; align-items: center; gap: 5px; border-radius: 7px;
-  background: light-dark(#e6f5ef,#1b3a38); color: light-dark(#16665b,#92deca);
+  background: light-dark(#018d7010,#51cda314); color: var(--accent);
   font-size: 11.5px; line-height: 17px; font-weight: 500; padding: 2px 7px;
   white-space: nowrap; flex: none;
 }
-.balance-summary strong { color: light-dark(#084e48,#b5f7e2); font-size: 12.5px; font-weight: 670 }
+.balance-summary strong { color: light-dark(#004e40,#a5f3de); font-size: 12.5px; font-weight: 670 }
 .balance-summary .ico { width: 13px; height: 13px }
 .balance-summary.saved { color: var(--muted); background: var(--bg) }
 .balance-summary.saved strong { color: var(--text) }
@@ -178,13 +200,13 @@ img.ico { object-fit: contain }
 .meter, .track, .track span { display: block; height: 7px; border-radius: 4px }
 .meter { grid-area: gauge; position: relative; width: 100% }
 .track { background: var(--track); overflow: hidden }
-.track span { background: var(--meter) }
+.track span { background: linear-gradient(to right, color-mix(in srgb, var(--meter) 90%, black), var(--meter)) }
 .blocks .track {
   mask: linear-gradient(90deg,#000 calc(100% - 2px),transparent 0) 0 0/calc((100% + 2px)/10) 100% repeat-x;
 }
 .blocks, .blocks .track, .blocks .track span { border-radius: 1.5px; height: 10px }
 .meter i, .sample-tick {
-  width: 2px; height: 13px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 1px var(--surface);
+  width: 2px; height: 13px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 1px var(--bg);
 }
 .meter i { position: absolute; top: 50%; transform: translate(-50%,-50%) }
 .layout-rings .quota { grid-template-columns: 27px 1fr var(--left-col) var(--reset-col); grid-template-areas: "gauge name amount reset"; min-height: 23px }
@@ -201,9 +223,8 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 [data-page=overview] footer { min-height: 48px; gap: 4px }
 [data-page=overview] footer .link { gap: 5px; padding-inline: 4px }
 [data-page=overview] footer .link:last-child { color: var(--muted) }
-[data-page=overview] .switcher { padding: 2px; border-radius: 10px; gap: 1px; background: light-dark(#e2eae8,#0b1217) }
+[data-page=overview] .switcher { padding: 2px; border-radius: 10px; gap: 1px }
 [data-page=overview] .switcher button { width: 29px; height: 26px; flex: none }
-[data-page=overview] .switcher [aria-pressed=true] { background-color: var(--surface) }
 .missing { margin: 8px 4px 0 }
 #app:is([data-page=mini],[data-page=widget]) { padding: 0 }
 /* Measure the next page at its expanded width before WebView2 resizes. */
@@ -212,7 +233,6 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 }
 .widget {
   display: flex; align-items: center; height: 40px; padding-right: 3px;
-  background: var(--surface);
 }
 .widget .grip { width: 20px }
 .widget .icon { width: 24px }
@@ -245,13 +265,41 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .widget-api strong { color: var(--accent); font-size: 13px; line-height: 16px; font-weight: 650; letter-spacing: -.2px }
 .widget-api .clock { width: 12px; height: 12px; color: var(--amber) }
 .widget-api.saved strong { color: var(--muted) }
-.strip { height: 48px; padding: 0 6px 0 0; background: var(--surface) }
+.strip { height: 48px; padding: 0 5px 0 0 }
 .grip { display: grid; place-items: center; align-self: stretch; flex: none; width: 23px; color: var(--muted); cursor: move }
 .grip:hover { color: var(--text) }
-.mini-item { flex: 1; display: flex; gap: 5px; align-items: center; justify-content: center; height: 32px; border-right: 1px solid var(--line) }
-.mini-item + .icon { margin-left: 4px }
-.mini-item strong { font-size: 13px }
-.mini-item.critical strong { font-size: 12px }
+.mini-item { flex: 1; display: flex; gap: 5px; align-items: center; justify-content: center }
+.mini-item.unavailable { --figure: var(--muted) }
+.strip .mini-item { height: 32px; border-right: 1px solid var(--line) }
+.strip .mini-item + .icon { margin-left: 4px }
+.strip .icon { width: 26px }
+.strip .mini-item strong { font-size: 13px }
+.strip .mini-item.critical strong { font-size: 12px; line-height: 1.1 }
+.dial-card { height: 148px; padding: 6px 8px 8px }
+.dial-card header { min-height: 30px; margin: 0 0 3px -4px; gap: 2px }
+.dial-card .logo { width: 20px; height: 20px; margin-right: 5px }
+.dial-card h1 { font-size: 15px; letter-spacing: -.3px }
+.dial-card .muted { margin: 0 8px 0 auto; font-size: 11.5px }
+.dial-card .icon { width: 27px }
+.dials { display: flex; height: 101px }
+.dials .mini-item { flex-direction: column; gap: 1px; border-radius: 12px }
+.dials strong {
+  display: flex; align-items: center; gap: 4px; font-size: 19px; line-height: 23px;
+  font-weight: 650; letter-spacing: -.5px;
+}
+.dials strong:has(.clock) { font-size: 16px }
+.dials .clock { width: 14px; height: 14px }
+.dials small { font-size: 11.5px; line-height: 15px }
+.dial { display: grid; place-items: center; margin-bottom: 1px }
+.dial > * { grid-area: 1/1 }
+.dial .ico { width: 25px; height: 25px }
+.dial .claude { width: 28px; height: 28px }
+.dial .ring { width: 54px; height: 54px; stroke-width: 2.25 }
+.dial .ring circle { r: 14px }
+.dial .ring circle + circle:not([stroke-dasharray="0 100"]) { stroke-linecap: round }
+.unavailable .dial .ico { opacity: .62 }
+.dial-card .critical .ring { stroke: color-mix(in srgb, var(--red) 24%, transparent) }
+.dial-card .healthy .ring { --meter: light-dark(#008f77, #4ddab5) }
 
 .panel { padding: 0 14px; margin-bottom: 9px }
 .panel > h2 { margin: 12px 0 3px }
@@ -363,6 +411,9 @@ input[role=switch]:focus-visible { outline-offset: 2px }
 }
 @media (forced-colors: active) {
   .horizon { background: Canvas; color: CanvasText }
+  .horizon::before { display: none }
+  .ring circle { stroke: GrayText }
+  .ring circle + circle { stroke: CanvasText }
   .ready .status { width: auto; height: auto; font-size: 11px; background: none }
   .track, input[role=switch] { border: 1px solid CanvasText }
   .track span, input[role=switch]:checked { background: Highlight; forced-color-adjust: none }

@@ -45,9 +45,9 @@ function setup() {
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
   const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
-    claude_widget:"off", focus_quotas:false, reset_clock:false},
+    claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.5.0", console_balance:null, claude_resets:null,
+    autostart:false, interval_secs:300, version:"0.5.1", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
   const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
@@ -136,7 +136,7 @@ async function run() {
       if (["overview","blocks","compact","rings"].includes(name) || name.startsWith("coast-")) {
         assert.ok(await page.evaluate(() => fixture.size.height <= 680), name + " taller than flyout");
       }
-      if (process.env.DOCS) await page.locator("#app").screenshot({path:path.join(process.env.DOCS,name+".png")});
+      if (process.env.DOCS) await page.locator("#app").screenshot({omitBackground:true, path:path.join(process.env.DOCS,name+".png")});
     };
     const click = selector => page.locator(selector).first().click();
     const action = id => click("[data-act="+id+"]");
@@ -152,6 +152,12 @@ async function run() {
     const expanded = async () => {
       await mode("expanded");
       await page.setViewportSize({width:416, height:680});
+    };
+    const mini = async height => {
+      await mode("mini");
+      assert.equal(await page.evaluate(() => fixture.size.height), height, "native mini height");
+      await page.setViewportSize({width:416, height});
+      assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), height, "mini overflow");
     };
     const show = target => page.evaluate(payload => fixture.events["roomleft://shown"]({payload}), target);
     const changeCredits = credits => page.evaluate(credits => {
@@ -236,8 +242,34 @@ async function run() {
       window.dispatchEvent(new Event("focus"));
       if (fixture.fits !== before + 1) throw Error("Widget did not recover its size");
     });
+    await action("restore");
+    await expanded();
+    await action("mini");
+    await mini(148);
+    await checkLogos(".dial-card .mini-item", allLogos);
+    await assertCount(".dial-card .mini-item .dial .ring", 4);
+    const claudeDial = page.locator(".dial-card [data-open=claude] strong");
+    assert.equal(await claudeDial.innerText(), "43%", "Claude account week, even with a lower Fable limit");
+    assert.equal(await page.locator(".dial-card [data-open=codex] strong").innerText(), "48m");
+    await assertCount(".dial-card [data-open=codex] strong .clock", 1);
+    await screenshot("dial-dark");
+    await page.emulateMedia({colorScheme:"light"});
+    await screenshot("dial-light");
+    await action("toggle-strip");
+    await mini(48);
+    assert.equal(await page.locator(".strip [data-open=claude] strong").innerText(), "43%");
+    await screenshot("strip-light");
+    await action("toggle-strip");
+    await mini(148);
+    await page.emulateMedia({colorScheme:"dark"});
+    await action("minimize");
+    await compact("widget-from-card");
+    await action("restore");
+    await mini(148);
+    assert.equal(await claudeDial.innerText(), "43%");
     await action("hide");
     await show("overview");
+    await page.setViewportSize({width:416,height:680});
     await mode("tray");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await action("resets");
@@ -436,8 +468,12 @@ async function run() {
     await assertCount(".layout-rings .quota",2);
     assert.equal(await page.locator(".provider").first().getAttribute("data-open"),"codex");
     await action("mini");
-    await mode("mini");
-    await page.setViewportSize({width:416, height:48});
+    await mini(148);
+    assert.equal(await claudeDial.innerText(), "—", "a hidden account week never falls back to Fable");
+    await action("toggle-strip");
+    assert.equal((await pref()).widget_strip, true);
+    await mini(48);
+    assert.equal(await page.locator(".strip [data-open=claude] strong").innerText(), "—");
     assert.equal(await page.locator(".mini-item").first().innerText(),"48m");
     assert.match(await page.locator(".mini-item").first().getAttribute("title"), /2 reset credits/);
     assert.match(await page.locator(".mini-item").first().getAttribute("title"), /12,345.6789/);
@@ -447,8 +483,12 @@ async function run() {
     await page.keyboard.press("Escape");
     await compact("widget-from-strip");
     await action("restore");
-    await mode("mini");
-    await page.setViewportSize({width:416, height:48});
+    await mini(48);
+    await action("toggle-strip");
+    assert.equal((await pref()).widget_strip, false);
+    await mini(148);
+    await action("toggle-strip");
+    await mini(48);
     await click(".mini-item");
     await expanded();
     await blur();
@@ -457,7 +497,43 @@ async function run() {
     await action("back");
     await action("expand");
     await action("settings");
-    await page.selectOption("#theme","light");
+    const appearance = async (theme, finish) => {
+      const display = await pref();
+      assert.equal(display.theme, theme);
+      assert.equal(display.solid, finish === "solid");
+      assert.equal(await page.isChecked("#glass"), finish === "glass");
+      await assertCount(`[data-theme-choice=${theme}][aria-pressed=true]`, 1);
+      await assertCount(`html[data-theme=${theme}][data-finish=${finish}]`, 1);
+    };
+    await appearance("system","glass");
+    const finish = () => page.locator("#app").evaluate(e => {
+      const css = getComputedStyle(e);
+      return [css.backgroundImage, css.backgroundColor];
+    });
+    const media = await page.context().newCDPSession(page);
+    await media.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-transparency",value:"no-preference"}]});
+    assert.match((await finish())[0], /linear-gradient/);
+    await media.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-transparency",value:"reduce"}]});
+    assert.equal((await finish())[0], "none", "respect reduced transparency");
+    await media.send("Emulation.setEmulatedMedia", {features:[]});
+    await media.detach();
+    await page.emulateMedia({colorScheme:"dark"});
+    await page.selectOption("#widget-layout","card");
+    assert.equal((await pref()).widget_strip,false);
+    await screenshot("settings-glass");
+    await click("[data-theme-choice=dark]");
+    await click("#glass");
+    await appearance("dark","solid");
+    assert.deepEqual(await finish(), ["none", "rgb(10, 10, 10)"]);
+    await screenshot("solid");
+    await click("[data-theme-choice=light]");
+    assert.deepEqual(await finish(), ["none", "rgb(252, 252, 252)"]);
+    await click("[data-theme-choice=system]");
+    await appearance("system","solid");
+    await click("#glass");
+    await click("[data-theme-choice=light]");
+    await appearance("light","glass");
+    assert.equal(await page.evaluate(() => fixture.check), undefined);
     await page.selectOption("#alerts","20");
     await page.selectOption("#interval","900");
     await click("#autostart");

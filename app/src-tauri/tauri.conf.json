@@ -21,6 +21,8 @@
         "minimizable": false,
         "skipTaskbar": true,
         "alwaysOnTop": true,
+        "transparent": true,
+        "windowEffects": { "effects": ["acrylic"] },
         "shadow": true
       }
     ],

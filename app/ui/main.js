@@ -4,7 +4,12 @@
 const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const root = document.querySelector("#app");
 const styles = { bars: "Bars", blocks: "Blocks", rings: "Rings", compact: "Compact" };
+const themes = { system: "System", light: "Light", dark: "Dark" };
 const icons = {
+  system: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
+  dark: '<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>',
+  slim: '<rect x="2" y="7" width="20" height="10" rx="3"/><path d="M7 12h.1M12 12h.1M17 12h.1"/>',
   sliders: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
   focus: '<path d="M3 5h18M6 12h12m-9 7h6"/>',
   swap: '<path d="M4 8h15l-4-4m5 12H5l4 4"/>',
@@ -498,7 +503,7 @@ function overview() {
     <header>
       ${icon("logo")}<h1>Room Left</h1>
       ${button("check", "Check all now (F5)", "check", disabled(checking))}
-      ${button("mini", "Show all apps in a floating strip", "mini", disabled(!apps.length))}
+      ${button("mini", "Show floating widget", "mini", disabled(!apps.length))}
       ${button("settings", "Settings")}
       ${minimizeButton()}
     </header>
@@ -526,21 +531,53 @@ function overview() {
     <button class="action" data-act="check">Check again</button></section>`}`;
 }
 
+function miniQuota(p) {
+  if (p.availability === "unknown") return;
+  const live = p.limits.filter(l => l.state === "live" && l.left != null);
+  if (p.availability === "blocked") {
+    return live.find(l => l.reached && l.resets_at === p.blocked_until);
+  }
+  const visible = live.filter(l => !isHidden(p, l));
+  const pin = visible.find(l => matches(display.tray, p, l));
+  if (pin) return pin;
+  // Match the phone card. A missing account week must never turn into a Fable reading.
+  if (p.provider === "claude") {
+    return visible.find(l => l.scope.type === "account" && l.kind === "weekly");
+  }
+  return visible.filter(l => !l.reached).sort((a,b) => a.left - b.left)[0];
+}
+
+function miniItem(p) {
+  const l = miniQuota(p);
+  const blocked = p.availability === "blocked";
+  const value = blocked ? (l?.countdown || "Limit") : l ? l.value.replace(" left", "") : "—";
+  const info = blocked ? [p.name,...p.lead] : l ? [p.name, l.label, l.value, l.reset, p.status]
+    : [p.name, p.status, "No visible live quota"];
+  const label = esc([...info, balanceHint(p, false), creditHint(p, false)].filter(Boolean).join(" · "));
+  const logo = icon(p.provider);
+  const dial = display.widget_strip ? logo : `<span class="dial">${meter({left:l?.left ?? 0}, "rings")}${logo}</span>`;
+  const clock = blocked && l?.countdown && !display.widget_strip ? icon("clock") : "";
+  return `<button class="mini-item ${blocked ? "critical" : l?.severity || "unavailable"}" ${details(p)}
+    aria-label="${label}" title="${label}">${dial}<strong>${clock}${esc(value)}</strong>
+    ${display.widget_strip ? "" : `<small>${esc(p.name)}</small>`}</button>`;
+}
+
 function miniView() {
-  const items = ordered(view.providers,"provider").map(p => {
-    const visible = p.limits.filter(l => !isHidden(p,l) && l.state === "live");
-    const blocked = p.availability === "blocked";
-    const l = blocked ? p.limits.find(l => l.reached && l.resets_at === p.blocked_until)
-      : visible.find(l => matches(display.tray,p,l)) || visible.filter(l => !l.reached).sort((a,b) => a.left - b.left)[0];
-    const valid = l && p.availability !== "unknown";
-    const value = blocked ? (l?.countdown || "Limit") : !valid ? "—" : l.value.replace(" left", "");
-    const info = blocked ? [p.name,...p.lead] : valid ? [p.name, l.label, l.value, l.reset, p.status] : [p.name, p.status, "No visible live quota"];
-    const label = [...info, balanceHint(p, false), creditHint(p, false)].filter(Boolean).join(" · ");
-    return `<button class="mini-item ${p.availability === 'blocked' ? "critical" : valid ? l.severity : ""}" ${details(p)} aria-label="${esc(label)}" title="${esc(label)}">
-      ${icon(p.provider)}<strong>${esc(value)}</strong></button>`;
-  });
-  return `<div class="strip">${grip()}${items.join("")}
-    ${button("expand", "Open overview")}${minimizeButton()}${hideButton()}</div>`;
+  const apps = ordered(view.providers, "provider");
+  const items = apps.map(miniItem).join("");
+  const strip = display.widget_strip;
+  const actions = button("toggle-strip", strip ? "Show quota card" : "Show slim strip", strip ? "rings" : "slim")
+    + button("expand", "Open overview") + minimizeButton() + hideButton();
+  if (strip) return `<div class="strip">${grip()}${items}${actions}</div>`;
+  const times = apps.map(p => Date.parse(p.observed_at)).filter(Number.isFinite);
+  const stamp = !times.length ? "" : shortTime.format(Math.min(...times));
+  const status = apps.some(p => p.checking) ? "Checking…"
+    : apps.some(p => p.availability === "unknown" || p.failure) ? "Check status"
+    : stamp ? "Updated " + stamp : "";
+  return `<div class="dial-card">
+    <header>${grip()}${icon("logo")}<h1>Room Left</h1><span class="muted">${esc(status)}</span>${actions}</header>
+    <div class="dials">${items}</div>
+  </div>`;
 }
 
 function widgetApi() {
@@ -690,12 +727,21 @@ function resets() {
 }
 
 function settings() {
-  return heading("Settings") + `<section class="panel">
+  return heading("Settings") + `<section class="panel appearance">
+    <h2>Appearance</h2>
+    <div class="switcher" role="group" aria-label="Theme">
+      ${Object.entries(themes).map(([key, label]) =>
+        `<button data-theme-choice="${key}" data-focus="theme-${key}" aria-pressed="${display.theme === key}">${icon(key)}${label}</button>`
+      ).join("")}
+    </div>
+    <label class="setting">Glass background
+      <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid)}></label>
+    <label class="setting">Floating widget<select id="widget-layout" data-focus="widget-layout">
+      <option value="card" ${selected(!display.widget_strip)}>Quota card</option>
+      <option value="strip" ${selected(display.widget_strip)}>Slim strip</option>
+    </select></label>
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
       <small>Meter style, app order and tray percentage</small></span>${icon("next")}</button>
-    <label class="setting">Theme<select id="theme" data-focus="theme">
-      ${["system","light","dark"].map(t => `<option value="${t}" ${selected(display.theme===t)}>${t[0].toUpperCase()+t.slice(1)}</option>`).join("")}
-    </select></label>
   </section>
   <section class="panel"><h2>Apps to track</h2>
     ${ordered(prefs.apps,"id").map(a => `<label class="setting">${icon(a.id)}<span><b>${esc(a.name)}</b>
@@ -753,6 +799,7 @@ function render() {
     suspended = null;
   }
   document.documentElement.dataset.theme = display.theme;
+  document.documentElement.dataset.finish = display.solid ? "solid" : "glass";
   const html = ({ overview, widget: widgetView, mini: miniView, settings, customize, resets,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
@@ -771,7 +818,7 @@ function fit() {
   const height = Math.ceil(root.getBoundingClientRect().height);
   const mode = page === dock ? dock : dock ? "expanded" : "tray";
   const api = mode === "widget" && !!root.querySelector(".widget-api");
-  const key = mode === dock ? mode + (api ? "-api" : "") : mode + "-" + height;
+  const key = mode + "-" + height + (api ? "-api" : "");
   if (!height || key === lastSize) return;
   lastSize = key;
   invoke("fit", { height, mode, api }).catch(report);
@@ -881,6 +928,7 @@ function act(d) {
   }
   if (d.open || d.jump) return go("detail", d.open || d.jump);
   if (d.style) return changeDisplay(o => o.style = d.style);
+  if (d.themeChoice) return changeDisplay(o => o.theme = d.themeChoice);
   if (d.move) return changeDisplay(o => {
     const ids = ordered(view.providers, "provider").map(p => p.provider);
     const i = Number(d.index), j = i + Number(d.move);
@@ -896,6 +944,7 @@ function act(d) {
     if (!same) o.widget_balance = null;
   });
   switch (d.act) {
+    case "toggle-strip": return changeDisplay(o => o.widget_strip = !o.widget_strip);
     case "focus-quotas": return changeDisplay(o => o.focus_quotas = !o.focus_quotas);
     case "time-mode": return changeDisplay(o => o.reset_clock = !o.reset_clock);
     case "manage-api":
@@ -926,7 +975,8 @@ async function change(el) {
   if (id === "period") period = Number(value);
   if (id === "chart") charted = value;
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
-  if (id === "theme") return changeDisplay(o => o.theme = value);
+  if (id === "glass") return changeDisplay(o => o.solid = !checked);
+  if (id === "widget-layout") return changeDisplay(o => o.widget_strip = value === "strip");
   if (id === "alerts") return changeDisplay(o => o.alerts = Number(value) || null);
   if (id === "interval") {
     await invoke("set_interval", {secs: Number(value)});

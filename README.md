@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows
 
-**[Download Room Left 0.5.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.0/RoomLeft_0.5.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.5.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/RoomLeft_0.5.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -40,6 +40,19 @@ is still available.
 
 ## Desktop widget
 
+In the Windows 0.5.1 build, open **Settings → Appearance** to follow Windows
+or choose **Light** or **Dark**. Turn off **Glass background** for a solid
+surface. The same finish applies to the dashboard, floating widget and button.
+
+Click the small window beside Refresh for a floating **Quota card**.
+Switch between the card and the **Slim strip** with the first button in the
+widget’s controls. Room Left remembers your choice.
+
+<p align="center">
+  <img src="docs/dial-light.png" width="416" alt="Light quota card with sample readings and a reset countdown">
+  <img src="docs/dial-dark.png" width="416" alt="The same quota card in dark mode">
+</p>
+
 Click **−** on any page to minimize Room Left to a floating button.
 It shows how many apps are ready. Pin a quota to see its remaining percentage
 instead. A dash means the pinned reading is unavailable.
@@ -54,7 +67,7 @@ with Room Left and work offline.
 
 - Click the reading to reopen the page you were using. Switch to another app
   to collapse it again. The regular tray flyout still closes when you click away.
-- Drag the dotted handle to move the button or mini strip. Room Left remembers
+- Drag the dotted handle to move the button, card or strip. Room Left remembers
   its position and keeps expanded pages inside the monitor's work area.
 - Click **×** to hide the widget. To bring it back, right-click the Room Left
   tray icon and choose **Show desktop widget**.
@@ -206,11 +219,13 @@ at an even pace.
 - **Pin** one limit in Customize or in the app's details to put its remaining
   percentage in the tray. Hover for the name and reset. Missing or stale pins
   show a warning. Unpin to return to the icon showing the share of apps ready.
-- **Mini view** is a movable, always-on-top strip. Each app shows its visible
-  pinned limit or the lowest remaining nonempty quota. A blocked app shows
-  its reset countdown when known. Hover for details or click an app to open it.
+- **Quota card** and **Slim strip** show each app’s visible pinned limit first.
+  Without a pin, Claude shows the weekly limit for all models, or a dash if it
+  is hidden or unavailable. Other apps show their lowest nonempty quota.
+  A blocked app shows its reset countdown when known. Hover for details or
+  click an app to open it.
 
-<p align="center"><img src="docs/mini.png" width="416" alt="Mini view with a Codex reset countdown and three remaining percentages"></p>
+<p align="center"><img src="docs/mini.png" width="416" alt="Slim strip with a Codex reset countdown and sample remaining percentages"></p>
 
 - **Credits & resets** groups automatic refills by whether they restore
   access. If two account limits are empty, the later reset is the one that

@@ -45,6 +45,10 @@ pub struct Display {
     pub style: Style,
     pub overrides: HashMap<ProviderId, Style>,
     pub theme: Theme,
+    /// Use opaque surfaces instead of showing the desktop through the flyout.
+    pub solid: bool,
+    /// Keep the compact one-line layout in place of the floating quota card.
+    pub widget_strip: bool,
     pub order: Vec<ProviderId>,
     pub hidden: Vec<Quota>,
     /// Narrow only the overview without changing the monitored quotas.
@@ -128,10 +132,14 @@ mod tests {
         assert_eq!(d.widget_balance, None);
         assert_eq!(d.claude_widget, ClaudeWidget::Off);
         assert!(!d.focus_quotas && !d.reset_clock);
+        assert!(!d.solid && !d.widget_strip);
+        d.solid = true;
+        d.widget_strip = true;
         d.focus_quotas = true;
         d.reset_clock = true;
         let loaded: Display = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
         assert!(loaded.focus_quotas && loaded.reset_clock);
+        assert!(loaded.solid && loaded.widget_strip);
         d.widget_balance = Some(ProviderId::Grok);
         d.claude_widget = ClaudeWidget::Balance;
         assert_eq!(serde_json::to_value(&d).unwrap()["widget_balance"], "grok");
