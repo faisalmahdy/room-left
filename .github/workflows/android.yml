@@ -32,6 +32,21 @@ jobs:
         run: cargo test --locked --manifest-path android/native/Cargo.toml
       - name: Install Android build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"'
+      - name: Prepare the Android 15 runtime for Robolectric
+        run: |
+          # Both suites use API 35. Keep test workers independent of live Maven requests.
+          version=15-robolectric-14663667-2-i7
+          jar="android-all-instrumented-$version.jar"
+          artifact="org/robolectric/android-all-instrumented/$version/$jar"
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          cd "$RUNNER_TEMP/robolectric"
+          for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl -fsSL --retry 2 --retry-delay 3 --max-time 120 "$repo/$artifact" -o "$jar"; then
+              break
+            fi
+          done
+          echo "725bfeef52877008fda3ee2ab764577f50d4195ac8954ee54b937f1266bf48bb  $jar" | sha256sum -c -
+          echo "JAVA_TOOL_OPTIONS=-Drobolectric.dependency.dir=$PWD" >> "$GITHUB_ENV"
       - name: Build and test Android app and widget
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview
