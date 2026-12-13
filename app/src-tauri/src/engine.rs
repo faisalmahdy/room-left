@@ -23,6 +23,7 @@ use roomleft_core::{
 use tokio::sync::Notify;
 
 use crate::display::Display;
+use crate::console::{resets::ResetSnapshot, Balance};
 use crate::exec::{self, ExecError, Session};
 use history::History;
 pub use history::Series;
@@ -45,13 +46,19 @@ pub struct Settings {
     pub off: Vec<ProviderId>,
     #[serde(default, deserialize_with = "read_display")]
     pub display: Display,
-    #[serde(default, deserialize_with = "read_widget_position")]
+    #[serde(default, deserialize_with = "read_optional")]
     pub widget_position: Option<crate::widget::Corner>,
+    #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
+    pub console_balance: Option<Balance>,
+    #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
+    pub claude_resets: Option<ResetSnapshot>,
+    #[serde(default)]
+    pub console_auto: bool,
 }
 
-fn read_widget_position<'de, D: serde::Deserializer<'de>>(
+fn read_optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     source: D,
-) -> Result<Option<crate::widget::Corner>, D::Error> {
+) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(source)?).ok())
 }
 
@@ -70,6 +77,9 @@ impl Default for Settings {
             off: vec![],
             display: Display::default(),
             widget_position: None,
+            console_balance: None,
+            claude_resets: None,
+            console_auto: false,
         }
     }
 }
@@ -128,12 +138,13 @@ impl Inner {
 
         let mut wait = interval.saturating_sub(elapsed);
         if let Some(reading) = &state.reading {
-            // Ignore already-expired windows returned by the CLI, otherwise an
-            // old report could keep the watcher in an immediate retry loop.
+            // Check after a quota rolls over or a spare credit expires. Ignore
+            // past dates in the report so an old response cannot cause a loop.
             if let Some(reset) = reading
                 .windows
                 .iter()
                 .filter_map(|w| w.resets_at)
+                .chain(reading.spare_resets.as_ref().and_then(|s| s.next_expiry()))
                 .filter(|at| *at > reading.observed_at)
                 .min()
             {
@@ -200,6 +211,23 @@ impl Engine {
 
     pub fn set_widget_position(&self, position: crate::widget::Corner) -> Result<(), String> {
         self.change_settings(|settings| settings.widget_position = Some(position))
+    }
+
+    pub fn set_console_balance(&self, balance: Option<Balance>) -> Result<(), String> {
+        self.change_settings(|settings| settings.console_balance = balance)
+    }
+
+    pub fn set_claude_resets(&self, resets: Option<ResetSnapshot>) -> Result<(), String> {
+        self.change_settings(|settings| settings.claude_resets = resets)
+    }
+
+    pub fn set_console_auto(&self, enabled: bool, clear: bool) -> Result<(), String> {
+        self.change_settings(|settings| {
+            settings.console_auto = enabled;
+            if clear {
+                settings.console_balance = None;
+            }
+        })
     }
 
     pub fn set_interval(&self, secs: u64) -> Result<(), String> {
@@ -587,6 +615,24 @@ mod tests {
     }
 
     #[test]
+    fn credit_expiry_wakes_the_provider_without_bypassing_minimum_spacing() {
+        let mut inner = Inner::default();
+        let now = Utc::now();
+        let mut sample = reading(now, now + TimeDelta::minutes(5), 40.0);
+        let expiry = now + TimeDelta::seconds(35);
+        sample.spare_resets = Some(roomleft_core::SpareResets { count: 1, expiries: vec![expiry] });
+        inner.snapshot.provider_mut(ID).reading = Some(sample);
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(Duration::from_secs(40)));
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), expiry), Some(MANUAL_SPACING));
+        assert_eq!(
+            inner.delay(ID, Some(Duration::from_secs(40)), expiry + RESET_GRACE),
+            Some(Duration::ZERO)
+        );
+        inner.snapshot.provider_mut(ID).reading.as_mut().unwrap().observed_at = expiry;
+        assert_eq!(inner.delay(ID, Some(Duration::ZERO), expiry), Some(Duration::from_secs(270)));
+    }
+
+    #[test]
     fn rescheduling_uses_elapsed_time_and_backs_off_missing_clis() {
         let mut inner = Inner::default();
         let now = Utc::now();
@@ -628,13 +674,54 @@ mod tests {
             r#"{"interval_secs":120,"off":["codex"]}"#,
             r#"{"interval_secs":120,"off":["codex"],"display":{"style":"unknown"}}"#,
             r#"{"interval_secs":120,"off":["codex"],"widget_position":{"x":"bad"}}"#,
+            r#"{"interval_secs":120,"off":["codex"],"console_balance":{"synced_at":"bad"}}"#,
+            r#"{"interval_secs":120,"off":["codex"],"claude_resets":{"count":"bad"}}"#,
         ] {
             let settings: Settings = serde_json::from_str(raw).unwrap();
             assert_eq!(settings.off, vec![ID]);
             assert_eq!(settings.interval_secs, 120);
             assert_eq!(settings.widget_position, None);
+            assert_eq!(settings.console_balance, None);
+            assert_eq!(settings.claude_resets, None);
+            assert!(!settings.console_auto);
             assert!(settings.display.validate().is_ok());
         }
+    }
+
+    #[test]
+    fn console_snapshots_survive_restarts_and_never_merge_organizations() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let first = Balance {
+            credit_micros: Some(0),
+            promotional_micros: Some(12_345_600),
+            synced_at: Utc::now(),
+        };
+        engine.set_console_balance(Some(first.clone())).unwrap();
+        let resets: ResetSnapshot = serde_json::from_str(
+            r#"{"count":0,"grants":[],"synced_at":"2032-01-01T03:00:00Z"}"#,
+        ).unwrap();
+        engine.set_claude_resets(Some(resets.clone())).unwrap();
+        engine.set_display(Display::default()).unwrap();
+        let saved = Engine::load(dir.0.clone());
+        assert_eq!(saved.settings().console_balance, Some(first));
+        let second = Balance {
+            credit_micros: Some(5_000_000),
+            promotional_micros: None,
+            synced_at: Utc::now(),
+        };
+        saved.set_console_balance(Some(second.clone())).unwrap();
+        assert_eq!(saved.settings().console_balance, Some(second));
+        saved.set_console_auto(true, false).unwrap();
+        assert!(Engine::load(dir.0.clone()).settings().console_auto);
+        saved.set_console_auto(false, false).unwrap();
+        assert!(saved.settings().console_balance.is_some());
+        saved.set_console_auto(false, true).unwrap();
+        assert!(!saved.settings().console_auto);
+        assert!(Engine::load(dir.0.clone()).settings().console_balance.is_none());
+        assert_eq!(Engine::load(dir.0.clone()).settings().claude_resets, Some(resets));
+        saved.set_claude_resets(None).unwrap();
+        assert!(Engine::load(dir.0.clone()).settings().claude_resets.is_none());
     }
 
     #[tokio::test(flavor = "current_thread")]

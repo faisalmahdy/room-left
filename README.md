@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows
 
-**[Download Room Left 0.4.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.4.2/RoomLeft_0.4.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.4.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.5.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.0/RoomLeft_0.5.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -9,7 +9,7 @@ have left before a limit and when that allowance resets.
 
 <p align="center">
   <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
-  <img src="docs/detail.png" width="375" alt="Claude detail with three limits, daily budgets and quota history using sample readings">
+  <img src="docs/compact.png" width="375" alt="Light theme with sample Claude API credits, Codex usage credits and Grok prepaid balance">
 </p>
 
 ## Get started
@@ -48,7 +48,7 @@ The widget shows the logos of the apps you track. The logos are bundled
 with Room Left and work offline.
 
 <p align="center">
-  <img src="docs/widget.png" width="144" alt="Claude, Codex, Grok and Antigravity logos above a count of 3 of 4 apps ready">
+  <img src="docs/widget.png" width="144" alt="Claude, Codex, Grok and Antigravity logos above 3 of 4 apps ready and a ticket showing 2 reset credits">
   <img src="docs/widget-pin.png" width="144" alt="The same button showing 43% left for a pinned Claude quota">
 </p>
 
@@ -59,16 +59,144 @@ with Room Left and work offline.
 - Click **×** to hide the widget. To bring it back, right-click the Room Left
   tray icon and choose **Show desktop widget**.
 
+## Credits & resets
+
+The overview puts **Claude API credits**,
+**Codex usage credits** and **Grok prepaid funds** in the same spot on each
+app’s card. Hover for the exact reading or open **Credits & resets** for
+details. The overview rounds down to two decimal places. A clock beside
+Claude’s balance marks a saved reading.
+
+- Claude shows the [synced Console balance](#sync-claude-api-credits) in USD.
+  The total already includes promotional credits. The floating widget has
+  its own display setting, which defaults to **Off** for Claude API credits.
+- Codex reports credits for the signed-in account. The [OpenAI API organization
+  has separate billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+- Grok reports [purchased funds in US cents](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-shell/src/extensions/billing.rs).
+  Room Left displays them in US dollars.
+- Antigravity reports quotas. Room Left keeps quota percentages, money and
+  reset credits separate.
+
+Hover over the widget for Codex and Grok balances. To keep one visible, open the app's details
+and pin the balance. Your tray percentage stays the same. Unpin to restore
+the previous widget reading, or pick a new quota to show on both surfaces.
+Missing or stale balances disappear, and an unavailable pin shows a dash.
+
+<p align="center"><img src="docs/widget-balance.png" width="144" alt="Codex widget with a sample usage balance of 12,345.67 credits and two reset tickets"></p>
+
+### Sync Claude API credits
+
+Open **Claude → API credits** or **Credits & resets → Claude API credits**.
+Before your first sync, the controls are already visible. The
+[Claude Console panel](docs/detail.png) shows
+the **Credit balance** in USD as reported by Billing, with the promotional
+portion underneath. Room Left never adds promotional credits to the balance.
+**Not shown** means that amount was unavailable. A confirmed zero appears
+as **$0.00**.
+
+After the first sync, choose **Credit balance** or **Promotional credits**
+under **Floating widget**. The amount sits beside the current widget reading
+and leaves tray and quota pins in place. Click it to open the breakdown.
+Hover for exact amounts and the last sync time. A small clock marks a saved
+reading when auto-sync is off, needs attention or last succeeded at least
+30 minutes ago. A dash means the chosen figure was missing. Choose **Off**
+to hide it and restore the narrower widget.
+
+<p align="center"><img src="docs/widget-claude.png" width="232" alt="Floating widget showing readiness, two reset credits and a sample Claude API balance"></p>
+
+**Automatic sync with Comet** requires the Windows desktop version of Comet
+and Node.js in their standard install locations.
+
+1. Click **Connect Comet**. Room Left opens a separate Comet window.
+2. Sign in to Claude Console there. Select the organization linked to your plan
+   and check that its balances appear on Billing.
+3. Close that window. Room Left checks immediately and then every 15 minutes
+   while running, even when the widget is minimized and your usual browser is
+   closed. **Sync** runs an extra check. **Reconnect** lets you switch
+   organizations or sign back in if the session expires.
+
+Comet keeps this sign-in in its own profile under
+`%LOCALAPPDATA%\io.github.faisalmahdy.sisa\ClaudeComet`. Background checks
+use a short-lived headless Comet process and a private pipe to read the rendered
+Billing totals. Room Left never copies your usual browser profile or extracts
+session cookies. No browser extension or API key is required. **Stop auto-sync**
+keeps your last reading. **Clear & stop** also removes the saved balance.
+To sign out of the separate profile, open **Reconnect**, sign out of Claude
+Console in that window, close it, and stop auto-sync.
+
+**One-time sync** also works with automatic checks off. Open
+[Billing](https://platform.claude.com/spending/billing) in Comet, Edge or Chrome.
+Keep the totals visible in one browser window and click **Sync**. Room Left
+reads the visible text using Windows UI Automation.
+
+Both readers expect English balance labels. Failed checks preserve the last
+successful amounts and timestamp. Each successful sync replaces that snapshot
+with the visible totals for the selected organization. Check
+[Billing](https://platform.claude.com/spending/billing) for [promotional credit
+expiry dates](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)
+and [API usage](https://platform.claude.com/spending/api-usage) for requests and tokens.
+
+### Reset credits
+
+A mint ticket on the widget shows your unused reset credits. Hover for the
+next expiry. If you pin a quota or balance, the ticket follows that app.
+Open **Credits & resets** or **Codex** to see each expiry in local time, soonest first.
+Credits expiring together share a row.
+
+**Claude** lists saved [limit resets](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset)
+in subscription settings. To check them, open **Claude → Limit resets → Open Usage**
+in Room Left. Keep the whole **Limit resets** section visible in one signed-in
+browser window, then select **Sync resets** in Room Left. The Windows reader
+checks visible English labels on [Claude Usage](https://claude.ai/settings/usage).
+It never activates a reset. Room Left saves the count, reset types, reported
+expiries and check time on this PC. **Clear** removes that reading.
+
+The Claude reading is manual and separate from Console auto-sync. Sync again
+after using a reset or switching accounts. The widget and overview count it
+for up to 24 hours and remove credits at known expiry times. Older readings
+stay in the details with their check time. Failed reads preserve the last
+successful check. Date-only offers keep the date Claude shows.
+
+With Comet auto-sync connected, **Open Usage** opens Room Left’s separate
+Comet window. **Show Comet** brings that same window back to the front,
+even after Room Left restarts. Sign in to Claude there if prompted. A Claude
+Console sign-in can still leave Claude Usage signed out. Scroll to **Limit
+resets**, select **Sync resets** in Room Left and close the window after the
+check. Room Left reads only that Comet process for this check. Background
+Billing checks resume when the window closes. With auto-sync off, **Open
+Usage** uses your default browser for a one-time visible check.
+
+**Codex** reports saved resets automatically. Room Left shows
+a confirmed zero in the details and hides the balance when the reading is
+stale or missing. If Codex sends a count without dates, you'll see **Expiry
+not reported**. Room Left never spends a credit. Automatic quota refills
+keep their own countdowns.
+
+<p align="center">
+  <img src="docs/claude-resets.png" width="375" alt="Sample Claude weekly and Fable limit resets with separate expiries and a manual sync button">
+  <img src="docs/credits.png" width="375" alt="Sample Codex details showing two reset credit expiry dates, the next automatic refill and a separate usage credit balance">
+</p>
+
 ## Pick a quota design
 
-Click **Bars**, **Blocks**, **Rings** or **Compact** to change the overview
-immediately. Each shows the same percentage **left** and time to reset. Bars
-and Blocks also mark the amount you would have left at an even pace.
+Click the message under the ready count to open the app that needs attention
+or see which limit resets next. Use the column headings to simplify the view.
+Room Left remembers both choices.
+
+- Click **All quotas** to switch to [**Lowest only**](docs/focus.png). Each
+  app shows the visible live quota with the least room left. Open an app
+  to see all its limits. This filter leaves alerts and pins alone.
+- Click **Resets in** to switch from countdowns to **Resets at** in local time.
+
+Use the four icons at the bottom or open **Customize** to choose **Bars**,
+**Blocks**, **Rings** or **Compact**. Each shows the same percentage **left**
+and time to reset. Bars and Blocks also mark the amount you would have left
+at an even pace.
 
 <p align="center">
   <img src="docs/blocks.png" width="30%" alt="Blocks divide each allowance into tenths">
   <img src="docs/rings.png" width="30%" alt="Rings show a gauge beside each quota">
-  <img src="docs/compact.png" width="30%" alt="Compact fits the numbers into fewer lines">
+  <img src="docs/focus.png" width="30%" alt="Lowest only shows one quota per app and local reset times">
 </p>
 
 - **[Customize](docs/customize.png)** lets you reorder apps, set a different
@@ -84,8 +212,9 @@ and Blocks also mark the amount you would have left at an even pace.
 
 <p align="center"><img src="docs/mini.png" width="416" alt="Mini view with a Codex reset countdown and three remaining percentages"></p>
 
-- **Resets** groups resets that restore access first. If two account limits
-  are empty, the later reset is the one that matters. Hitting a single
+- **Credits & resets** groups automatic refills by whether they restore
+  access. If two account limits are empty, the later reset is the one that
+  matters. Hitting a single
   model or pool limit can leave other models available.
 - **App details** show all reported limits, plan extras such as Codex credits,
   spare resets and Claude activity when available. The chart covers the
@@ -101,7 +230,7 @@ and Blocks also mark the amount you would have left at an even pace.
 
 | App | Source |
 |---|---|
-| Claude | Claude Code's `claude -p "/usage"` report |
+| Claude | Claude Code's `claude -p "/usage"` report for quotas. Optional [Usage page sync](#reset-credits) for saved resets and [Comet or one-time sync](#sync-claude-api-credits) for Console balances. |
 | Codex / ChatGPT | `codex app-server` using `account/rateLimits/read` |
 | Grok | `grok agent stdio` using `x.ai/billing`. If unavailable, Room Left reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
 | Antigravity | `agy -p "/usage" --output-format json`. This CLI may start configured MCP servers during a check. |
@@ -119,7 +248,7 @@ history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
 Each provider checks independently, every five minutes by default and shortly
-after a known reset. Failures or readings older than 15 minutes dim the old
+after a known reset or credit expiry. Failures or readings older than 15 minutes dim the old
 figures. Passed resets hide the old percentage until there is a new reading.
 Unavailable apps do not count as ready. Apps with no installed CLI and no
 prior reading are listed separately.
@@ -150,8 +279,11 @@ run the following from the repository root.
 
 ```powershell
 npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
-$env:CHROME_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+$env:CHROME_PATH = "$env:LOCALAPPDATA\Perplexity\Comet\Application\comet.exe"
 node scripts/test-ui.cjs
+node scripts/test-comet.cjs
+# Optional Windows accessibility test with synthetic Billing pages in temporary browser windows
+node scripts/test-console.cjs
 ```
 
 The Tide icon and installer graphics are checked in. To regenerate them after

@@ -107,10 +107,53 @@ pub struct ActivityPeriod {
 
 /// Spare limit resets a provider has granted, to be spent when the person chooses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "SavedResets")]
 pub struct SpareResets {
+    /// Includes resets with no reported expiry. Zero is a confirmed empty balance.
     pub count: u32,
-    /// When the first of them expires unused.
-    pub next_expiry: Option<DateTime<Utc>>,
+    /// One date per known expiry, earliest first. Multiple resets can expire together.
+    pub expiries: Vec<DateTime<Utc>>,
+}
+
+impl SpareResets {
+    pub(crate) fn new(count: u32, mut expiries: Vec<DateTime<Utc>>) -> Self {
+        expiries.sort_unstable();
+        expiries.truncate(count as usize);
+        Self { count, expiries }
+    }
+
+    pub fn next_expiry(&self) -> Option<DateTime<Utc>> {
+        self.expiries.first().copied()
+    }
+}
+
+#[derive(Deserialize)]
+struct SavedResets {
+    count: u32,
+    #[serde(default)]
+    expiries: Vec<DateTime<Utc>>,
+    // Older snapshots only stored the first expiry.
+    next_expiry: Option<DateTime<Utc>>,
+}
+
+impl From<SavedResets> for SpareResets {
+    fn from(mut saved: SavedResets) -> Self {
+        if saved.expiries.is_empty() {
+            saved.expiries.extend(saved.next_expiry);
+        }
+        Self::new(saved.count, saved.expiries)
+    }
+}
+
+/// One provider's reported balance. Never combine credit units with currency.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreditBalance {
+    Unlimited,
+    PrepaidUsdCents(u64),
+    // Keep numeric credit readings compatible with existing snapshots.
+    #[serde(untagged)]
+    Usage(f64),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,10 +167,10 @@ pub struct Reading {
     /// this machine only · shares overlap".
     #[serde(default)]
     pub activity_note: Option<String>,
-    /// Pay-as-you-go credits that keep working after a limit is reached.
-    /// A balance with no ceiling, so never a percentage.
+    /// Independent of rate limits and of one-time reset grants.
     #[serde(default)]
-    pub credits: Option<f64>,
+    pub credits: Option<CreditBalance>,
+    /// None when the provider did not report a usable reset balance.
     #[serde(default)]
     pub spare_resets: Option<SpareResets>,
     /// The provider's own word on whether plan usage is allowed right now.
@@ -242,5 +285,26 @@ impl Snapshot {
                 self.providers.last_mut().unwrap()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn old_reset_snapshots_preserve_the_first_known_expiry_only() {
+        let at: DateTime<Utc> = "2026-12-12T20:00:00Z".parse().unwrap();
+        let legacy = json!({"count": 2, "next_expiry": at});
+        let spare: SpareResets = serde_json::from_value(legacy).unwrap();
+        assert_eq!(spare.count, 2);
+        assert_eq!(spare.expiries, [at]);
+        assert_eq!(spare.next_expiry(), Some(at));
+
+        let unknown = json!({"count": 1, "next_expiry": null});
+        let spare: SpareResets = serde_json::from_value(unknown).unwrap();
+        assert_eq!(spare.count, 1);
+        assert_eq!(spare.next_expiry(), None);
     }
 }

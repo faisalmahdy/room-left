@@ -96,12 +96,72 @@ pub struct FailureView {
     pub hint: String,
 }
 
-/// A labelled figure on the detail screen: credits, spare resets, product share.
+/// A labelled figure on the detail screen.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Fact {
     pub label: String,
     pub value: String,
     pub lines: Vec<String>,
+}
+
+/// Keep currency and provider-specific credits labelled, even in small layouts.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BalanceView {
+    pub label: &'static str,
+    pub unit: &'static str,
+    pub value: String,
+    pub exact: String,
+}
+
+fn balance_view(balance: CreditBalance) -> Option<BalanceView> {
+    let (label, unit, value, exact) = match balance {
+        CreditBalance::Usage(amount) => {
+            if !amount.is_finite() || !(0.0..=9_007_199_254_740_991.0).contains(&amount) {
+                return None;
+            }
+            let whole = format::grouped(amount as i64);
+            let raw = amount.to_string();
+            let fraction = raw.split_once('.').map_or("", |(_, digits)| digits);
+            let decimal = |digits: &str| {
+                if digits.is_empty() {
+                    whole.clone()
+                } else {
+                    format!("{whole}.{digits}")
+                }
+            };
+            // Truncate the decimal string so e.g. 1.15 never becomes 1.14 or
+            // 1.999 becomes 2. A small positive balance must not read as zero.
+            let short = if amount > 0.0 && amount < 0.01 {
+                "<0.01".into()
+            } else {
+                decimal(fraction.get(..2).unwrap_or(fraction).trim_end_matches('0'))
+            };
+            ("Usage credits left", "credits", short, decimal(fraction))
+        }
+        CreditBalance::Unlimited => {
+            ("Usage credits", "credits", "Unlimited".into(), "Unlimited".into())
+        }
+        CreditBalance::PrepaidUsdCents(cents) => {
+            let amount = format!("${}.{:02}", format::grouped((cents / 100) as i64), cents % 100);
+            ("Prepaid balance (USD)", "prepaid", amount.clone(), amount)
+        }
+    };
+    Some(BalanceView { label, unit, value, exact })
+}
+
+/// Credits that can be used manually, separate from scheduled quota refills.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResetCreditsView {
+    pub count: u32,
+    pub undated: u32,
+    pub expiries: Vec<CreditExpiry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CreditExpiry {
+    pub at: DateTime<Utc>,
+    pub count: u32,
+    pub countdown: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -120,6 +180,9 @@ pub struct ProviderView {
     pub lead: Vec<String>,
     /// Every limit, for the detail screen.
     pub limits: Vec<LimitView>,
+    /// None means unreported or unconfirmed. A reported zero is meaningful.
+    pub reset_credits: Option<ResetCreditsView>,
+    pub balance: Option<BalanceView>,
     pub facts: Vec<Fact>,
     /// When a block lifts. `None` while blocked means the reset time is unknown.
     pub blocked_until: Option<DateTime<Utc>>,
@@ -235,6 +298,25 @@ impl Moment {
     }
 }
 
+fn reset_credits(spare: &SpareResets, at: Moment) -> Option<ResetCreditsView> {
+    // A clock tick can invalidate a credit before the next successful poll.
+    let elapsed = spare.expiries.partition_point(|expiry| *expiry <= at.now);
+    let undated = spare.count.saturating_sub(spare.expiries.len() as u32);
+    if elapsed > 0 && undated > 0 {
+        // Older snapshots only know the first expiry. Others may have expired with it.
+        return None;
+    }
+    let mut expiries = Vec::new();
+    for group in spare.expiries[elapsed..].chunk_by(|a, b| a == b) {
+        expiries.push(CreditExpiry {
+            at: group[0],
+            count: group.len() as u32,
+            countdown: countdown((group[0] - at.now).num_seconds()),
+        });
+    }
+    Some(ResetCreditsView { count: spare.count.saturating_sub(elapsed as u32), undated, expiries })
+}
+
 fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
     let reading = state.reading.as_ref();
     let aged = reading.is_some_and(|r| (at.now - r.observed_at).num_seconds() > STALE_AFTER_SECS);
@@ -332,9 +414,10 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
         }
     };
 
-    let spare = reading
-        .and_then(|r| r.spare_resets.as_ref())
-        .filter(|s| !stale && s.next_expiry.is_none_or(|t| t > at.now));
+    let fresh = reading.filter(|_| !stale && !state.paused);
+    let balance = fresh.and_then(|r| r.credits).and_then(balance_view);
+    let reset_credits =
+        fresh.and_then(|r| r.spare_resets.as_ref()).and_then(|s| reset_credits(s, at));
 
     let mut lead = Vec::new();
     if availability == Availability::Blocked {
@@ -348,31 +431,18 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
             Some(until) => format!("Resets {}", at.when(until)),
             None => "Reset time unavailable".into(),
         });
-        if let (Some(spare), Some(until)) = (spare, blocked_until) {
-            if spare.next_expiry.is_some_and(|expiry| until < expiry) {
-                lead.push(format!(
-                    "It resets on its own before {} expires.",
-                    if spare.count == 1 { "your spare reset" } else { "either spare reset" }
-                ));
+        if let (Some(credits), Some(until)) = (&reset_credits, blocked_until) {
+            if let Some(first) = credits.expiries.first() {
+                if first.at < until {
+                    lead.push("A reset credit expires before your quota refills.".into());
+                } else if first.at > until && credits.undated == 0 {
+                    lead.push("Your quota refills before any reset credits expire.".into());
+                }
             }
         }
     }
 
     let mut facts = Vec::new();
-    if let Some(spare) = spare {
-        let mut lines = vec!["Each restores the weekly and 5-hour limits.".to_string()];
-        if let Some(expiry) = spare.next_expiry {
-            lines.push(format!("The first expires {}", at.when(expiry)));
-        }
-        facts.push(Fact { label: "Full resets".into(), value: spare.count.to_string(), lines });
-    }
-    if let Some(credits) = reading.and_then(|r| r.credits).filter(|_| !stale) {
-        facts.push(Fact {
-            label: "Credits left".into(),
-            value: format::grouped(credits.floor() as i64),
-            lines: vec![],
-        });
-    }
     if let Some(reading) = reading.filter(|r| !r.split.is_empty() && !stale) {
         let shares: Vec<String> =
             reading.split.iter().map(|s| format!("{} {}%", s.text, s.share.round())).collect();
@@ -399,6 +469,8 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
         }),
         lead,
         limits,
+        reset_credits,
+        balance,
         facts,
         blocked_until,
         activity: reading.map(|r| r.activity.clone()).unwrap_or_default(),
@@ -786,9 +858,9 @@ mod tests {
         let reading = codex.reading.as_mut().unwrap();
         reading.plan = Some("Plus".into());
         reading.usage_allowed = Some(false);
-        reading.credits = Some(60_846.2);
+        reading.credits = Some(CreditBalance::Usage(60_846.2));
         reading.spare_resets =
-            Some(SpareResets { count: 2, next_expiry: Some(now() + Duration::hours(10)) });
+            Some(SpareResets::new(2, vec![now() + Duration::hours(10), now() + Duration::days(3)]));
         codex
     }
 
@@ -832,11 +904,117 @@ mod tests {
         assert_eq!(codex.status, "Limit reached");
         assert_eq!(codex.lead[0], "5-hour limit reached");
         assert_eq!(codex.lead[1], "Resets in 58m · 19:58");
-        assert_eq!(codex.lead[2], "It resets on its own before either spare reset expires.");
+        assert_eq!(codex.lead[2], "Your quota refills before any reset credits expire.");
         assert_eq!(codex.limits[0].countdown.as_deref(), Some("58m"));
         assert_eq!(codex.limits[1].value, "69% left");
-        assert_eq!(codex.facts[0].label, "Full resets");
-        assert_eq!(codex.facts[1].value, "60,846");
+        let credits = codex.reset_credits.as_ref().unwrap();
+        assert_eq!(credits.count, 2);
+        assert_eq!(credits.expiries[0].countdown, "10h 00m");
+        assert_eq!(credits.expiries[1].countdown, "3d");
+        assert_eq!(codex.balance.as_ref().unwrap().value, "60,846.2");
+    }
+
+    #[test]
+    fn balances_keep_their_units_and_precision() {
+        let usage = |n| balance_view(CreditBalance::Usage(n)).unwrap();
+        let small = usage(0.00054);
+        assert_eq!(small.value, "<0.01");
+        assert_eq!(small.exact, "0.00054");
+        assert_eq!(usage(0.0).value, "0");
+        assert_eq!(usage(1.15).value, "1.15");
+        assert_eq!(usage(1.99999).value, "1.99");
+        assert_eq!(usage(1000.001).exact, "1,000.001");
+        assert_eq!(usage(1234.5678).value, "1,234.56");
+        assert!(balance_view(CreditBalance::Usage(f64::INFINITY)).is_none());
+        assert_eq!(balance_view(CreditBalance::Unlimited).unwrap().value, "Unlimited");
+        let usd = balance_view(CreditBalance::PrepaidUsdCents(123405)).unwrap();
+        assert_eq!(usd.value, "$1,234.05");
+        assert_eq!(usd.exact, usd.value);
+        assert_eq!(usd.unit, "prepaid");
+        assert_eq!(balance_view(CreditBalance::PrepaidUsdCents(0)).unwrap().value, "$0.00");
+    }
+
+    #[test]
+    fn cached_balances_round_trip_and_hide_after_a_failure_or_timeout() {
+        let mut provider = codex_blocked();
+        for raw in [
+            serde_json::json!(12.5),
+            serde_json::json!({"prepaid_usd_cents": 50}),
+            serde_json::json!("unlimited"),
+        ] {
+            let value: CreditBalance = serde_json::from_value(raw.clone()).unwrap();
+            assert_eq!(serde_json::to_value(value).unwrap(), raw);
+        }
+        let view = show(vec![provider.clone(), claude()]);
+        assert!(view.providers[0].balance.is_some());
+        assert!(view.providers[1].balance.is_none());
+        assert_eq!(view.providers[0].availability, Availability::Blocked);
+        provider.paused = true;
+        assert!(show(vec![provider.clone()]).providers[0].balance.is_none());
+        provider.paused = false;
+        provider.failure =
+            Some(Failure { kind: FailureKind::TimedOut, detail: String::new(), at: now() });
+        assert!(show(vec![provider.clone()]).providers[0].balance.is_none());
+        provider.failure = None;
+        provider.reading.as_mut().unwrap().observed_at = now() - Duration::minutes(16);
+        assert!(show(vec![provider]).providers[0].balance.is_none());
+    }
+
+    #[test]
+    fn credits_expire_in_groups_without_changing_access_or_the_reset_schedule() {
+        let mut provider = codex_blocked();
+        let first = now() + Duration::minutes(1);
+        let last = first + Duration::minutes(2);
+        provider.reading.as_mut().unwrap().spare_resets =
+            Some(SpareResets::new(3, vec![last, first, first]));
+        let snapshot = Snapshot { revision: 1, providers: vec![provider] };
+        let at = |time| present(&snapshot, time, bangkok());
+        let view = at(now());
+        let codex = &view.providers[0];
+        let credits = codex.reset_credits.as_ref().unwrap();
+        assert_eq!(credits.count, 3);
+        assert_eq!(credits.expiries.len(), 2);
+        assert_eq!(credits.expiries[0].count, 2);
+        assert_eq!(credits.expiries[0].at, first);
+        assert_eq!(codex.lead[2], "A reset credit expires before your quota refills.");
+        assert_eq!(view.resets.len(), 2);
+        assert_eq!(view.resets[0].at, now() + Duration::minutes(58));
+        assert_eq!(view.tray.state, TrayState::Empty);
+        let after = at(first);
+        let remaining = after.providers[0].reset_credits.as_ref().unwrap();
+        assert_eq!(remaining.count, 1);
+        assert_eq!(remaining.expiries[0].countdown, "2m");
+        let empty = at(last);
+        let codex = &empty.providers[0];
+        assert_eq!(codex.reset_credits.as_ref().unwrap().count, 0);
+        assert_eq!(codex.lead.len(), 2);
+        assert_eq!(codex.availability, Availability::Blocked);
+    }
+
+    #[test]
+    fn undated_credits_do_not_promise_a_deadline_or_outlive_an_uncertain_reading() {
+        let mut provider = codex_blocked();
+        let first = now() + Duration::minutes(1);
+        provider.reading.as_mut().unwrap().spare_resets = Some(SpareResets::new(2, vec![first]));
+        let snapshot = Snapshot { revision: 1, providers: vec![provider] };
+        let view = present(&snapshot, now(), bangkok());
+        assert_eq!(view.providers[0].reset_credits.as_ref().unwrap().undated, 1);
+        assert_eq!(present(&snapshot, first, bangkok()).providers[0].reset_credits, None);
+        let mut provider = codex_blocked();
+        provider.reading.as_mut().unwrap().spare_resets = Some(SpareResets::new(2, vec![]));
+        let view = show(vec![provider.clone(), claude()]);
+        assert_eq!(view.providers[0].reset_credits.as_ref().unwrap().undated, 2);
+        assert_eq!(view.providers[0].lead.len(), 2);
+        assert!(view.providers[1].reset_credits.is_none());
+        provider.paused = true;
+        assert!(show(vec![provider.clone()]).providers[0].reset_credits.is_none());
+        provider.paused = false;
+        provider.failure =
+            Some(Failure { kind: FailureKind::TimedOut, detail: String::new(), at: now() });
+        assert!(show(vec![provider.clone()]).providers[0].reset_credits.is_none());
+        provider.failure = None;
+        provider.reading.as_mut().unwrap().observed_at = now() - Duration::minutes(16);
+        assert!(show(vec![provider]).providers[0].reset_credits.is_none());
     }
 
     #[test]

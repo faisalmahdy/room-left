@@ -17,9 +17,9 @@ impl Mode {
         matches!(self, Self::Mini | Self::Widget)
     }
 
-    pub fn size(self, height: f64, room: f64) -> (f64, f64) {
+    pub fn size(self, height: f64, room: f64, api: bool) -> (f64, f64) {
         match self {
-            Self::Widget => (144.0, 40.0),
+            Self::Widget => (if api { 232.0 } else { 144.0 }, 40.0),
             Self::Mini => (416.0, 48.0),
             _ => (416.0, height.clamp(48.0, room.clamp(48.0, 680.0))),
         }
@@ -95,7 +95,22 @@ mod tests {
         let corner = Corner::capture(PhysicalPosition::new(300, 250), small, &area);
         assert_eq!(corner.place(PhysicalSize::new(416, 560), &area), (300, 40));
         assert_eq!(corner.place(small, &area), (300, 250));
-        assert_eq!(Mode::Expanded.size(750.0, 568.0), (416.0, 568.0));
-        assert_eq!(Mode::Widget.size(750.0, 568.0), (144.0, 40.0));
+        assert_eq!(Mode::Expanded.size(750.0, 568.0, false), (416.0, 568.0));
+        assert_eq!(Mode::Widget.size(750.0, 568.0, false), (144.0, 40.0));
+    }
+
+    #[test]
+    fn api_balance_expands_only_the_button_and_keeps_its_anchor() {
+        assert_eq!(Mode::Widget.size(40.0, 680.0, true), (232.0, 40.0));
+        assert_eq!(Mode::Mini.size(40.0, 680.0, true), (416.0, 48.0));
+        assert_eq!(Mode::Expanded.size(490.0, 680.0, true), (416.0, 490.0));
+        let area = tauri::PhysicalRect {
+            position: PhysicalPosition::new(0, 0),
+            size: PhysicalSize::new(1920, 1080),
+        };
+        let anchor =
+            Corner::capture(PhysicalPosition::new(1756, 1020), PhysicalSize::new(144, 40), &area);
+        assert_eq!(anchor.place(PhysicalSize::new(232, 40), &area), (1668, 1020));
+        assert_eq!(anchor.place(PhysicalSize::new(144, 40), &area), (1756, 1020));
     }
 }

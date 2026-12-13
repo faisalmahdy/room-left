@@ -26,8 +26,14 @@ function setup() {
       {...limit("weekly:fable","Weekly · Fable","weekly",18,3900,"model","Fable",39), pace:"Using faster than an even pace · 18% left, 39% expected",budget:"About 6% a day until reset"},
     ], {activity:[{label:"Last 24h", sessions:3, requests:45, items:[{share:60,text:"Start fresh when switching tasks"}], tops:[]}]}),
     app("codex","Codex",[limit("session","5-hour session","session",0,48),limit("weekly","Weekly","weekly",74,5040,"account",null,50)],
-      {plan:"Plus", availability:"blocked", blocked_until:iso(48), status:"Limit reached", lead:["5-hour limit reached", "Resets in 48m"], facts:[{label:"Credits left",value:"1,250",lines:[]}]}),
-    app("grok","Grok",[limit("weekly","Weekly","weekly",9,1750,"account",null,17)]),
+      {plan:"Plus", availability:"blocked", blocked_until:iso(48), status:"Limit reached",
+       lead:["5-hour limit reached", "Resets in 48m", "Your quota refills before any reset credits expire."],
+       reset_credits:{count:2, undated:0, expiries:[
+         {at:iso(195), count:1, countdown:"3h 15m"}, {at:iso(9000), count:1, countdown:"6d 6h"}
+       ]},
+       balance:{label:"Usage credits left",unit:"credits",value:"12,345.67",exact:"12,345.6789"}}),
+    app("grok","Grok",[limit("weekly","Weekly","weekly",9,1750,"account",null,17)],
+      {balance:{label:"Prepaid balance (USD)",unit:"prepaid",value:"$12.50",exact:"$12.50"}}),
     app("antigravity","Antigravity",[
       limit("gemini-5h","Gemini · 5-hour","session",87,230,"pool","Gemini",77),
       limit("gemini-weekly","Gemini · Weekly","weekly",61,6000,"pool","Gemini",60),
@@ -38,10 +44,12 @@ function setup() {
   const resets = providers.flatMap(p => p.limits.filter(l => l.resets_at).map(l => ({
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
-  const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null},
+  const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
+    claude_widget:"off", focus_quotas:false, reset_clock:false},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.4.2" };
-  const state = window.fixture = {prefs, view:{providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
+    autostart:false, interval_secs:300, version:"0.5.0", console_balance:null, claude_resets:null,
+    console_sync:{available:true,enabled:false,phase:"off",message:null} };
+  const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
     core:{invoke:async (cmd,args) => {
@@ -64,6 +72,35 @@ function setup() {
         case "set_autostart": return prefs.autostart = args.enabled;
         case "fit": state.size = args; state.fits = (state.fits || 0) + 1; return;
         case "check_now": state.check = args; return;
+        case "open_claude_console":
+          (state.opened ||= []).push(args.page);
+          if (args.page === "plan_usage" && prefs.console_sync.enabled) {
+            prefs.console_sync = {...prefs.console_sync, phase:"setup", usage_open:true};
+            state.events["roomleft://console"]({payload:{sync:prefs.console_sync, balance:prefs.console_balance}});
+          }
+          return;
+        case "sync_claude_resets":
+          if (state.resetError) throw state.resetError;
+          prefs.claude_resets = structuredClone(state.nextResets);
+          return structuredClone(prefs.claude_resets);
+        case "clear_claude_resets":
+          prefs.claude_resets = null;
+          return null;
+        case "sync_claude_credits":
+          state.syncs = (state.syncs || 0) + 1;
+          if (state.holdSync) await new Promise(resolve => state.resume = resolve);
+          if (state.syncError) throw state.syncError;
+          prefs.console_balance = structuredClone(state.nextBalance);
+          return structuredClone(prefs.console_balance);
+        case "set_console_auto":
+          (state.autoRequests ||= []).push(args.enabled);
+          if (state.cometError) throw state.cometError;
+          prefs.console_sync = {available:true,enabled:args.enabled,phase:args.enabled ? "setup" : "off",message:null};
+          return structuredClone({sync:prefs.console_sync,balance:prefs.console_balance});
+        case "clear_claude_credits":
+          prefs.console_balance = null;
+          prefs.console_sync = {available:true,enabled:false,phase:"off",message:null};
+          return;
         case "hide": return state.events["roomleft://hidden"]();
         case "quit": case "drag": return;
         default: throw Error("Unexpected IPC " + cmd);
@@ -75,7 +112,7 @@ function setup() {
 async function run() {
   const browser = await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
-    const page = await browser.newPage({ viewport:{width:416,height:680}, colorScheme:"dark", timezoneId:"UTC",
+    const page = await browser.newPage({ viewport:{width:416,height:680}, colorScheme:"dark", timezoneId:"UTC", locale:"en-US",
       deviceScaleFactor:process.env.DOCS ? 2 : 1, reducedMotion:"reduce" });
     page.setDefaultTimeout(4000);
     const errors = [];
@@ -96,7 +133,7 @@ async function run() {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.locator("#message").innerText(), "");
       assert.equal(await page.evaluate(() => document.body.scrollWidth<=innerWidth), true, name + " overflow");
-      if (["overview","blocks","compact","rings"].includes(name)) {
+      if (["overview","blocks","compact","rings"].includes(name) || name.startsWith("coast-")) {
         assert.ok(await page.evaluate(() => fixture.size.height <= 680), name + " taller than flyout");
       }
       if (process.env.DOCS) await page.locator("#app").screenshot({path:path.join(process.env.DOCS,name+".png")});
@@ -104,10 +141,12 @@ async function run() {
     const click = selector => page.locator(selector).first().click();
     const action = id => click("[data-act="+id+"]");
     const mode = async expected => assert.equal(await page.evaluate(() => fixture.size.mode), expected);
-    const compact = async name => {
+    const compact = async (name, api = false) => {
       await mode("widget");
-      await page.setViewportSize({width:144, height:40});
+      assert.equal(await page.evaluate(() => fixture.size.api), api, name + " native width");
+      await page.setViewportSize({width:api ? 232 : 144, height:40});
       assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
+      assert.equal(await page.locator(".widget-api").count(), Number(api));
       await screenshot(name);
     };
     const expanded = async () => {
@@ -115,17 +154,53 @@ async function run() {
       await page.setViewportSize({width:416, height:680});
     };
     const show = target => page.evaluate(payload => fixture.events["roomleft://shown"]({payload}), target);
+    const changeCredits = credits => page.evaluate(credits => {
+      fixture.view.providers[1].reset_credits = credits;
+      return fixture.events["roomleft://changed"]();
+    }, credits);
+    const changeBalance = balance => page.evaluate(balance => {
+      fixture.view.providers[1].balance = balance;
+      return fixture.events["roomleft://changed"]();
+    }, balance);
+    const consoleUpdate = (phase, message = null, balance) => page.evaluate(({phase,message,balance}) => {
+      const sync = {available:phase !== "missing",enabled:phase !== "missing",phase:phase === "missing" ? "off" : phase,message};
+      if (balance !== undefined) fixture.prefs.console_balance = balance;
+      fixture.prefs.console_sync = sync;
+      fixture.events["roomleft://console"]({payload:{sync,balance:fixture.prefs.console_balance}});
+    }, {phase,message,balance});
     const blur = () => page.evaluate(() => fixture.events["roomleft://collapse"]());
     const assertCount = async (sel, expected) => assert.equal(await page.locator(sel).count(), expected,sel);
+    const checkConsole = async () => {
+      const panel = page.getByRole("region", {name:"Claude Console"});
+      const before = await page.evaluate(() => fixture.opened?.length || 0);
+      await panel.getByRole("button", {name:"API usage"}).click();
+      await panel.getByRole("button", {name:"Billing"}).press("Enter");
+      assert.deepEqual(await page.evaluate(n => fixture.opened.slice(n), before), ["usage","billing"]);
+      assert.equal(await page.evaluate(() => fixture.check), undefined);
+    };
     const pref = () => page.evaluate(() => fixture.prefs.display);
     await page.goto(pathToFileURL(path.resolve(__dirname,"../app/ui/index.html")).href);
+    // Comet reloads the first local page once when its temporary profile finishes starting.
+    if (/comet\.exe$/i.test(process.env.CHROME_PATH || "")) {
+      await page.waitForEvent("framenavigated", {predicate: frame => frame === page.mainFrame(),timeout:2300})
+        .catch(error => { if (error.name !== "TimeoutError") throw error; });
+    }
     await page.waitForSelector(".provider");
+    const original = await page.evaluate(() => fixture.view.providers[1].reset_credits);
+    const originalBalance = await page.evaluate(() => fixture.view.providers[1].balance);
     assert.equal(await page.title(), "Room Left");
     assert.equal(await page.locator("h1").innerText(), "Room Left");
     await checkLogos("header", ["tide.svg"]);
     await assertCount(".provider",4);
     await assertCount(".quota",10);
     await checkLogos(".provider", allLogos);
+    await assertCount(".credit-summary", 1);
+    await assertCount(".balance-summary",2);
+    assert.deepEqual(await page.locator(".balance-summary").allInnerTexts(),["12,345.67 credits","$12.50 prepaid"]);
+    assert.match(await page.locator("[data-open=codex] .balance-summary").getAttribute("title"), /12,345.6789/);
+    const summary = page.locator(".provider[data-open=codex] .credit-summary");
+    assert.match(await summary.innerText(), /2 reset credits\s+Next expires in 3h 15m/);
+    assert.match(await summary.getAttribute("title"), /Nov 9, 2026, 11:15/);
     await screenshot("overview");
     for (const style of ["blocks","rings","compact","bars"]) {
       await click("[data-style="+style+"]");
@@ -139,7 +214,18 @@ async function run() {
     await action("minimize");
     await compact("widget");
     await checkLogos(".widget", allLogos);
-    assert.equal(await page.locator(".restore").innerText(), "3 of 4 ready");
+    assert.equal(await page.locator(".restore strong").innerText(), "3 of 4 ready");
+    assert.equal(await page.locator(".widget-credits").innerText(), "2");
+    assert.match(await page.locator(".restore").getAttribute("title"), /Codex · 2 reset credits · Next expires in 3h 15m/);
+    assert.match(await page.locator(".restore").getAttribute("title"), /Codex · Usage credits left · 12,345.6789/);
+    assert.match(await page.locator(".restore").getAttribute("title"), /Grok · Prepaid balance \(USD\) · \$12.50/);
+    await changeCredits({count:10,undated:10,expiries:[]});
+    assert.equal(await page.locator(".widget-credits").innerText(), "9+");
+    assert.match(await page.locator(".restore").getAttribute("title"), /10 reset credits · Expiry not reported/);
+    assert.ok(await page.locator(".restore").evaluate(node => node.scrollWidth <= node.clientWidth));
+    await changeCredits(null);
+    await assertCount(".widget-credits", 0);
+    await changeCredits(original);
     await action("restore");
     await expanded();
     await blur();
@@ -155,16 +241,158 @@ async function run() {
     await mode("tray");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await action("resets");
+    assert.deepEqual(await page.locator(".balance-row strong").allInnerTexts(),["12,345.6789","$12.50"]);
+    await assertCount(".credits .expiry-row", 2);
+    assert.deepEqual(await page.locator(".credits time").allInnerTexts(), ["Nov 9, 2026, 11:15", "Nov 15, 2026, 14:00"]);
     await screenshot("resets");
-    await click("[data-open=codex]");
-    await page.getByText("Credits left").waitFor();
+    assert.equal(await page.evaluate(() => fixture.opened), undefined);
+    await checkConsole();
+    assert.equal(await page.evaluate(() => fixture.syncs), undefined);
+    await assertCount(".console-balance strong",0);
+    await page.evaluate(() => {
+      fixture.nextBalance = {credit_micros:54250000,promotional_micros:37550000,synced_at:"2026-11-09T07:45:00Z"};
+      fixture.holdSync = true;
+    });
+    await action("sync-credits");
+    await page.waitForSelector("[data-act=sync-credits]:disabled");
+    await changeCredits(null);
+    await assertCount("[data-act=sync-credits]:disabled",1);
+    await page.evaluate(() => { fixture.resume(); fixture.holdSync = false; });
+    await page.waitForSelector(".sync-stamp");
+    const apiAmounts = () => page.locator(".console-balance strong").allInnerTexts();
+    assert.deepEqual(await apiAmounts(), ["$54.25", "$37.55"]);
+    assert.match(await page.locator(".console-balance").innerText(),/Includes\s+\$37\.55\s+in promotional credits/i);
+    assert.equal(await page.locator(".sync-stamp time").innerText(),"Nov 9, 2026, 07:45");
+    await page.evaluate(() => fixture.syncError = "Open Billing and try again.");
+    await action("sync-credits");
+    await page.locator(".sync-error").waitFor();
+    assert.equal(await page.locator(".sync-error").innerText(),"Open Billing and try again.");
+    assert.deepEqual(await apiAmounts(), ["$54.25", "$37.55"]);
+    assert.equal(await page.locator(".sync-stamp time").innerText(),"Nov 9, 2026, 07:45");
+    await page.evaluate(() => fixture.syncError = null);
+    await action("sync-credits");
+    await assertCount(".sync-error",0);
+    await changeCredits(original);
+    assert.equal(await page.evaluate(() => fixture.autoRequests),undefined);
+    await page.getByRole("button",{name:"Connect Comet"}).press("Enter");
+    await page.locator(".sync-note").getByText(/close the separate Comet window/).waitFor();
+    await assertCount("[data-act=sync-credits]",0);
+    await assertCount("[data-act=connect-comet]",0);
+    await screenshot("comet-setup");
+    await consoleUpdate("syncing");
+    await assertCount("[data-act=sync-credits]:disabled",1);
+    await assertCount("[data-act=connect-comet]:disabled",1);
+    await consoleUpdate("ready");
+    await page.locator(".comet-controls").getByText("Comet · Every 15 min").waitFor();
+    await consoleUpdate("error","Comet <unavailable>");
+    assert.equal(await page.locator(".sync-error").innerText(),"Comet <unavailable>");
+    assert.deepEqual(await apiAmounts(),["$54.25", "$37.55"]);
+    await consoleUpdate("signin");
+    await page.getByRole("button",{name:"Reconnect"}).click();
+    assert.deepEqual(await page.evaluate(() => fixture.autoRequests),[true,true]);
+    await consoleUpdate("ready");
+    await action("stop-comet");
+    assert.deepEqual(await apiAmounts(),["$54.25", "$37.55"]);
+    assert.deepEqual(await page.evaluate(() => fixture.autoRequests),[true,true,false]);
+    await page.evaluate(() => fixture.cometError = "Couldn’t start Comet.");
+    await action("connect-comet");
+    assert.equal(await page.locator(".sync-error").innerText(),"Couldn’t start Comet.");
+    await page.evaluate(() => fixture.cometError = null);
+    await consoleUpdate("missing");
+    await assertCount(".comet-controls",0);
+    await assertCount("[data-act=sync-credits]:enabled",1);
+    await consoleUpdate("paused","Claude tracking is off.");
+    await assertCount("[data-act=sync-credits]:disabled",1);
+    await page.evaluate(() => fixture.events["roomleft://hidden"]());
+    await consoleUpdate("ready",null,{
+      credit_micros:950000, promotional_micros:0, synced_at:"2026-11-09T08:15:00Z"
+    });
+    await show("resets");
+    await assertCount(".console-links",0);
+    assert.equal(await page.locator(".api-row strong").innerText(),"$0.95");
+    await action("manage-api");
+    assert.deepEqual(await apiAmounts(), ["$0.95","$0.00"]);
+    assert.equal(await page.locator(".sync-stamp time").innerText(),"Nov 9, 2026, 08:15");
+    await consoleUpdate("ready",null,await page.evaluate(() => fixture.nextBalance));
+    await click(".credits[data-open=codex]");
+    await assertCount("[data-console]",0);
+    await page.getByText("Usage credits left").waitFor();
+    assert.equal(await page.locator(".balance-panel strong").innerText(),"12,345.6789");
+    await assertCount(".credits .expiry-row", 2);
+    await page.getByText("2 available", {exact:true}).waitFor();
+    await screenshot("credits");
+    await click("[data-pin=weekly]");
+    await click("[data-balance=codex]");
+    assert.equal((await pref()).widget_balance,"codex");
+    assert.equal((await pref()).tray.limit,"weekly");
+    await action("minimize");
+    await compact("widget-balance");
+    assert.equal(await page.locator(".restore strong").innerText(),"12,345.67");
+    assert.equal(await page.locator(".widget-credits").innerText(),"2");
+    assert.match(await page.locator(".restore").getAttribute("title"), /12,345.6789/);
+    await changeBalance(null);
+    assert.equal(await page.locator(".restore strong").innerText(),"—");
+    assert.match(await page.locator(".restore").getAttribute("title"), /Pinned balance unavailable/);
+    await changeBalance({...originalBalance, value:"0", exact:"0"});
+    assert.equal(await page.locator(".restore strong").innerText(),"0");
+    await changeBalance(originalBalance);
+    await action("restore");
+    await expanded();
+    await click("[data-balance=codex]");
+    assert.equal((await pref()).widget_balance,null);
+    await action("minimize");
+    await compact("widget-credits");
+    assert.equal(await page.locator(".restore strong").innerText(), "74% left");
+    assert.equal(await page.locator(".widget-credits").innerText(), "2");
+    await action("restore");
+    await expanded();
+    await click("[data-pin=weekly]");
+    await changeCredits({count:3,undated:1,expiries:[{...original.expiries[0], count:2}]});
+    assert.match(await page.locator(".credits").innerText(), /2 credits expire/);
+    assert.match(await page.locator(".credits").innerText(), /1 reset credit · Expiry not reported/);
+    await changeCredits({count:0,undated:0,expiries:[]});
+    await page.getByText("0 available", {exact:true}).waitFor();
+    await assertCount(".credits .expiry-row", 0);
+    await changeCredits(null);
+    await assertCount(".credits", 0);
     await action("back");
-    await page.getByText("Upcoming resets").waitFor();
+    await page.getByRole("heading",{name:"Credits & resets",exact:true}).waitFor();
+    await assertCount(".credits", 0);
+    await assertCount(".balance-row",3);
     await action("back");
+    await assertCount(".credit-summary", 0);
+    await changeCredits({count:1,undated:1,expiries:[]});
+    assert.match(await summary.innerText(), /1 reset credit\s+Expiry not reported/);
+    await changeCredits({count:1,undated:0,expiries:[original.expiries[1]]});
+    assert.match(await summary.innerText(), /1 reset credit\s+Expires in 6d 6h/);
+    await changeCredits(original);
     await click("[data-open=claude]");
+    await assertCount(".credits", 0);
     await page.waitForSelector(".chart");
     await checkLogos("header", ["claude.svg"]);
+    assert.equal(await page.locator(".api-row strong").innerText(),"$54.25");
+    await action("manage-api");
+    assert.deepEqual(await apiAmounts(), ["$54.25", "$37.55"]);
+    await assertCount("[data-act=stop-comet]",1);
+    assert.equal(await page.evaluate(() => fixture.syncs),3);
     await screenshot("detail");
+    await checkConsole();
+    await page.emulateMedia({colorScheme:"light"});
+    await page.evaluate(() => fixture.nextBalance = {
+      credit_micros:1234567890, promotional_micros:null, synced_at:"2026-11-09T08:00:00Z"
+    });
+    await page.locator("[data-act=sync-credits]").press("Enter");
+    assert.deepEqual(await apiAmounts(), ["$1,234.56789"]);
+    assert.doesNotMatch(await page.locator(".console-balance").innerText(),/Includes .*promotional credits/i);
+    assert.equal(await page.locator(".sync-stamp time").innerText(),"Nov 9, 2026, 08:00");
+    await screenshot("console-light");
+    await action("clear-credits");
+    assert.equal(await page.evaluate(() => fixture.prefs.console_balance),null);
+    assert.equal(await page.evaluate(() => fixture.prefs.console_sync.enabled),false);
+    await page.getByRole("button",{name:"Connect Comet"}).waitFor();
+    await assertCount(".console-balance strong",0);
+    await assertCount(".sync-stamp",0);
+    await page.emulateMedia({colorScheme:"dark"});
     await page.selectOption("#chart","weekly");
     await action("fold");
     await page.getByText("45 requests",{exact:false}).waitFor();
@@ -173,7 +401,9 @@ async function run() {
     await action("minimize");
     await compact("widget-pin");
     await checkLogos(".widget", ["claude.svg"]);
+    await assertCount(".widget-credits",0);
     assert.equal(await page.locator(".restore").innerText(),"43% left");
+    assert.doesNotMatch(await page.locator(".restore").getAttribute("title"),/reset credit/);
     await show("widget");
     await mode("widget");
     await page.evaluate(() => {
@@ -195,6 +425,10 @@ async function run() {
     await action("customize");
     await checkLogos(".choices", allLogos);
     await screenshot("customize");
+    await click("[data-balance=grok]");
+    assert.equal((await pref()).widget_balance,"grok");
+    await click("[data-focus=unpin-balance]");
+    assert.equal((await pref()).widget_balance,null);
     await page.selectOption("[data-override=claude]","rings");
     await click("[data-provider=claude][data-quota=weekly]");
     await click("[data-move='1']");
@@ -205,6 +439,8 @@ async function run() {
     await mode("mini");
     await page.setViewportSize({width:416, height:48});
     assert.equal(await page.locator(".mini-item").first().innerText(),"48m");
+    assert.match(await page.locator(".mini-item").first().getAttribute("title"), /2 reset credits/);
+    assert.match(await page.locator(".mini-item").first().getAttribute("title"), /12,345.6789/);
     const reordered = ["codex.png","claude.svg","grok.png","antigravity.svg"];
     await checkLogos(".strip", reordered);
     await screenshot("mini");
@@ -232,6 +468,15 @@ async function run() {
     await action("back");
     await assertCount(".provider",3);
     await screenshot("light");
+    await action("settings");
+    await click("[data-app=claude]");
+    await action("back");
+    await action("resets");
+    await assertCount("[data-console]",0);
+    await action("back");
+    await action("settings");
+    await click("[data-app=claude]");
+    await action("back");
     await page.evaluate(() => {
       const [c,x] = fixture.view.providers;
       c.failure = {title:"Sign in to Claude Code",hint:"Sign in and retry."};
@@ -262,6 +507,238 @@ async function run() {
     const reads = await page.evaluate(() => {fixture.events["roomleft://hidden"](); return fixture.reads});
     await page.evaluate(() => fixture.events["roomleft://changed"]());
     assert.equal(await page.evaluate(() => fixture.reads),reads);
+
+    // Start from an unpinned widget. The reported credit balance already
+    // includes the promotional portion, so test both readings independently.
+    await page.reload();
+    await page.waitForSelector(".provider");
+    await page.clock.setFixedTime(new Date("2026-11-09T08:00:00Z"));
+    const fresh = {credit_micros:58_050_000, promotional_micros:22_250_000, synced_at:"2026-11-09T07:45:00Z"};
+    const apiButton = page.locator(".widget-api");
+    const apiValue = apiButton.locator("strong");
+    const chooseApi = async value => {
+      await page.selectOption("#claude-widget",value);
+      assert.equal((await pref()).claude_widget,value);
+    };
+    await consoleUpdate("ready",null,fresh);
+    await action("resets");
+    await action("manage-api");
+    assert.equal(await page.inputValue("#claude-widget"),"off");
+
+    // Saved plan resets have their own sync, independent of Console billing.
+    const saved = page.locator(".claude-resets");
+    await assertCount("[data-act=sync-resets]:disabled",1);
+    await click("[data-console=plan_usage]");
+    await assertCount("[data-console=plan_usage]:enabled",1);
+    await page.getByRole("button",{name:"Show Comet"}).waitFor();
+    await assertCount("[data-act=sync-resets]:enabled",1);
+    assert.match(await saved.innerText(), /separate Comet window/);
+    assert.match(await page.locator(".sync-note").innerText(), /Billing sync resumes/);
+    assert.deepEqual(await page.evaluate(() => fixture.opened), ["plan_usage"]);
+    await page.evaluate(() => fixture.nextResets = {count:2,synced_at:new Date().toISOString(),
+      grants:[{kind:"Weekly",count:1,expires_at:"2026-11-09T10:15:00Z"},
+        {kind:"Fable",count:1,expires:"Mar 8, 2027"}]});
+    await action("sync-resets");
+    assert.match(await saved.innerText(), /2 saved/);
+    await action("back");
+    assert.match(await page.locator("[data-open=claude] .credit-summary").innerText(), /2 reset credits/);
+
+    // Closing the setup window resumes Billing. The quota overview shows API
+    // dollars even with the optional floating balance switched off.
+    await consoleUpdate("ready");
+    const claudeAmount = ".provider[data-open=claude] .balance-summary";
+    const balanceText = async () => (await page.locator(claudeAmount).innerText()).replace(/\s+/g," ").trim();
+    const apiTooltip = await page.locator(claudeAmount).getAttribute("title");
+    assert.equal(await balanceText(), "$58.05 API credits");
+    assert.match(apiTooltip,/Credit balance.*\$58\.05/i);
+    assert.match(apiTooltip,/\$22\.25.*included/i);
+    assert.match(apiTooltip,/Last sync.*07:45/i);
+    assert.doesNotMatch(apiTooltip,/\$80\.30/);
+    await assertCount(claudeAmount + ".saved",0);
+    await assertCount(".credit-summary",2);
+    const checkFit = async () => {
+      await assertCount(".provider .balance-summary",3);
+      const clipped = await page.locator(".provider .balance-summary").evaluateAll(badges => badges.filter(b => {
+        const rect = b.getBoundingClientRect(), row = b.closest(".provider").getBoundingClientRect();
+        return !rect.width || !rect.height || b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1 ||
+          rect.left < row.left || rect.right > row.right || rect.top < row.top || rect.bottom > row.bottom;
+      }).map(b => b.innerText));
+      assert.deepEqual(clipped,[], "clipped balances");
+      assert.ok(await page.evaluate(() => fixture.size.height <= 680), "full overview exceeds the Windows flyout");
+    };
+    await checkFit();
+    await screenshot("coast-dark");
+    await page.emulateMedia({colorScheme:"light"});
+    await screenshot("coast-light");
+    for (const style of ["compact","rings","blocks","bars"]) {
+      await click("[data-style="+style+"]");
+      await assertCount(".layout-"+style,4);
+      await checkFit();
+      if (style === "compact") await screenshot("coast-compact");
+    }
+    await page.emulateMedia({colorScheme:"dark"});
+    await action("focus-quotas");
+    assert.equal((await pref()).focus_quotas,true);
+    await assertCount(".quota",4);
+    await assertCount(".provider:has(.quota)",4);
+    assert.match(await page.locator(".provider[data-open=claude] .quota").innerText(), /Fable.*7d/);
+    const codexQuota = page.locator(".provider[data-open=codex] .quota");
+    assert.match(await codexQuota.innerText(), /5-hour/);
+    assert.equal(await codexQuota.locator(".reset").innerText(),"48m");
+    await action("time-mode");
+    assert.equal((await pref()).reset_clock,true);
+    assert.match(await codexQuota.locator(".reset").innerText(),/08:48/);
+    await screenshot("coast-focus");
+    await action("time-mode");
+    await action("focus-quotas");
+    assert.equal((await pref()).reset_clock,false);
+    assert.equal((await pref()).focus_quotas,false);
+    await assertCount(".quota",10);
+    for (const [phase, reading] of [
+      ["ready",{...fresh,synced_at:"2026-11-09T07:29:00Z"}],
+      ["error",fresh], ["missing",fresh],
+    ]) {
+      await consoleUpdate(phase,null,reading);
+      assert.equal(await balanceText(), "$58.05 API credits");
+      await assertCount(claudeAmount + ".saved .clock",1);
+    }
+    await consoleUpdate("ready",null,{...fresh,credit_micros:null});
+    await assertCount(claudeAmount,0);
+    await consoleUpdate("ready",null,{...fresh,credit_micros:0,promotional_micros:0});
+    assert.equal(await balanceText(),"$0.00 API credits");
+    await consoleUpdate("ready",null,{...fresh,credit_micros:125,promotional_micros:0});
+    assert.equal(await balanceText(),"<$0.01 API credits");
+    assert.match(await page.locator(claudeAmount).getAttribute("title"),/\$0\.000125/);
+    await consoleUpdate("ready",null,fresh);
+    const noApi = /API credits|Claude API|\$58\.05|\$22\.25/i;
+    await action("mini");
+    assert.doesNotMatch(await page.locator(".mini-item[data-open=claude]").getAttribute("title"),noApi);
+    await action("expand");
+    await click(".provider[data-open=claude]");
+    await click("[data-console=plan_usage]");
+    await assertCount("[data-console=plan_usage]",1);
+    assert.match(await saved.innerText(), /Fable.*Mar 8, 2027/s);
+    assert.match(await saved.innerText(), /Weekly.*Nov 9, 2026, 10:15/s);
+    await screenshot("claude-resets");
+    await page.evaluate(() => fixture.resetError = "Show Limit resets and try again.");
+    await action("sync-resets");
+    assert.match(await page.locator(".reset-error").innerText(), /Show Limit resets/);
+    assert.match(await saved.innerText(), /2 saved/);
+    await action("minimize");
+    await compact("widget-claude-resets");
+    assert.equal(await page.locator(".widget-credits").innerText(), "4");
+    assert.doesNotMatch(await page.locator(".restore").getAttribute("title"),noApi);
+    assert.match(await page.locator(".restore").getAttribute("title"), /Claude · 2 reset credits/);
+    await page.clock.setFixedTime(new Date("2026-11-09T10:15:00Z"));
+    await page.evaluate(() => fixture.events["roomleft://changed"]());
+    assert.equal(await page.locator(".widget-credits").innerText(), "3");
+    assert.match(await page.locator(".restore").getAttribute("title"), /Claude · 1 reset credit · 1 Fable reset/);
+
+    // The dated snapshot stays in details when it ages out of the widget.
+    await page.clock.setFixedTime(new Date("2026-11-10T09:00:00Z"));
+    await page.evaluate(() => fixture.events["roomleft://changed"]());
+    assert.equal(await page.locator(".widget-credits").innerText(), "2");
+    assert.doesNotMatch(await page.locator(".restore").getAttribute("title"), /Claude · 2 reset credits/);
+    await action("restore");
+    await expanded();
+    assert.match(await saved.innerText(), /2 saved/);
+    await page.clock.setFixedTime(new Date("2026-11-09T08:00:00Z"));
+    await page.evaluate(() => {
+      fixture.resetError = null;
+      fixture.nextResets = {count:0,synced_at:new Date().toISOString(),grants:[]};
+    });
+    await action("sync-resets");
+    await assertCount(".reset-error",0);
+    assert.match(await saved.innerText(), /0 saved/);
+    await action("minimize");
+    assert.equal(await page.locator(".widget-credits").innerText(), "2");
+    await action("restore");
+    await action("clear-resets");
+    await consoleUpdate("ready");
+    await assertCount("[data-act=sync-resets]:disabled",1);
+    await assertCount("[data-console=plan_usage]:enabled",1);
+    assert.equal(await page.evaluate(() => fixture.prefs.claude_resets),null);
+    assert.doesNotMatch(await saved.innerText(), /0 saved/);
+    assert.deepEqual(await page.evaluate(() => fixture.prefs.console_balance),fresh);
+    await action("back");
+    await action("resets");
+    await action("manage-api");
+    assert.equal(await page.inputValue("#claude-widget"),"off");
+    await chooseApi("balance");
+    await action("minimize");
+    await compact("widget-claude",true);
+    await checkLogos(".restore",allLogos);
+    assert.equal(await page.locator(".restore strong").innerText(),"3 of 4 ready");
+    assert.equal(await page.locator(".widget-credits").innerText(),"2");
+    assert.equal(await apiValue.innerText(),"$58.05");
+    await assertCount(".widget-api.saved",0);
+    const tooltip = await apiButton.getAttribute("title");
+    assert.match(tooltip,/Credit balance.*\$58\.05/i);
+    assert.match(tooltip,/Promotional credits.*\$22\.25/i);
+    assert.match(tooltip,/\$22\.25 \(included\)/);
+    assert.doesNotMatch(tooltip,/\$80\.30/);
+    assert.match(tooltip,/Last sync.*07:45/i);
+    await page.emulateMedia({colorScheme:"light"});
+    await compact("widget-claude-light",true);
+    await page.emulateMedia({colorScheme:"dark"});
+
+    // Background events must update both the reading and the window size
+    // while the compact widget stays open.
+    await consoleUpdate("ready",null,{...fresh,synced_at:"2026-11-09T07:29:00Z"});
+    await assertCount(".widget-api.saved",1);
+    assert.match(await apiButton.getAttribute("title"),/07:29/);
+    await compact("widget-claude-saved",true);
+    await consoleUpdate("error","Couldn’t sync.",fresh);
+    await assertCount(".widget-api.saved",1);
+    await consoleUpdate("missing");
+    await assertCount(".widget-api.saved",1);
+    await consoleUpdate("ready",null,{...fresh,credit_micros:999_999_999_000_000});
+    assert.equal(await apiValue.innerText(),"$999.99M");
+    assert.match(await apiButton.getAttribute("title"),/\$999,999,999\.00/);
+    await consoleUpdate("ready",null,{...fresh,credit_micros:null});
+    assert.equal(await apiValue.innerText(),"—");
+    await consoleUpdate("ready",null,{...fresh,credit_micros:0,promotional_micros:0});
+    assert.equal(await apiValue.innerText(),"$0.00");
+    await consoleUpdate("ready",null,{...fresh,credit_micros:125,promotional_micros:0});
+    assert.equal(await apiValue.innerText(),"<$0.01");
+    assert.match(await apiButton.getAttribute("title"),/\$0\.000125/);
+    await consoleUpdate("ready",null,null);
+    await compact("widget-claude-cleared");
+    await consoleUpdate("ready",null,fresh);
+    await compact("widget-claude-restored",true);
+    await assertCount(".widget-api.saved",0);
+    await action("open-api");
+    await expanded();
+    await checkLogos("header",["claude.svg"]);
+    assert.equal(await page.inputValue("#claude-widget"),"balance");
+    await page.waitForFunction(() => {
+      const card = document.querySelector(".console-links")?.getBoundingClientRect();
+      return card && card.top >= 0 && card.bottom <= innerHeight;
+    });
+    await chooseApi("promotional");
+    await click("[data-pin=weekly]");
+    await action("minimize");
+    await compact("widget-claude-pinned",true);
+    assert.equal(await page.locator(".restore strong").innerText(),"43% left");
+    assert.equal(await apiValue.innerText(),"$22.25");
+    await consoleUpdate("ready",null,{...fresh,promotional_micros:null});
+    assert.equal(await apiValue.innerText(),"—");
+    await consoleUpdate("ready",null,{...fresh,promotional_micros:0});
+    assert.equal(await apiValue.innerText(),"$0.00");
+    await action("restore");
+    await expanded();
+    await chooseApi("off");
+    await action("minimize");
+    await compact("widget-claude-off");
+    await action("restore");
+    await expanded();
+    await chooseApi("balance");
+    await show("overview");
+    await action("settings");
+    await click("[data-app=claude]");
+    await action("minimize");
+    await compact("widget-claude-disabled");
+    assert.equal(await page.evaluate(() => fixture.syncs),undefined);
     assert.deepEqual(errors,[]);
     console.log("Flyout smoke tests passed.");
   } finally { await browser.close(); }

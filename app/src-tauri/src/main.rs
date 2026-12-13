@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod alerts;
+mod console;
 mod display;
 mod engine;
 mod exec;
@@ -24,6 +25,7 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use engine::Engine;
+use console::comet;
 use widget::{Corner, Mode};
 
 const FLYOUT: &str = "flyout";
@@ -44,6 +46,9 @@ struct Flyout {
 struct Preferences {
     opening: Option<&'static str>,
     display: display::Display,
+    console_balance: Option<console::Balance>,
+    claude_resets: Option<console::resets::ResetSnapshot>,
+    console_sync: comet::SyncStatus,
     interval_secs: u64,
     autostart: bool,
     version: String,
@@ -78,6 +83,9 @@ fn set_tracked(
     tracked: bool,
 ) -> Result<(), String> {
     engine.set_tracked(provider, tracked)?;
+    if provider == ProviderId::Claude {
+        comet::tracking_changed(&app);
+    }
     refresh_tray(&app);
     Ok(())
 }
@@ -131,6 +139,9 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         opening: *app.state::<Flyout>().opening.lock().unwrap(),
         interval_secs: settings.interval_secs,
         display: settings.display,
+        console_balance: settings.console_balance,
+        claude_resets: settings.claude_resets,
+        console_sync: comet::status(&app),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: app.package_info().version.to_string(),
         apps: ProviderId::ALL
@@ -160,7 +171,7 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 
 /// The page reports its content height; the window takes it, up to what fits on screen.
 #[tauri::command]
-fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode) {
+fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode, api: bool) {
     let state = app.state::<Flyout>();
     remember_drag(&app, &window);
     *state.mode.lock().unwrap() = mode;
@@ -178,7 +189,7 @@ fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode) {
     if let Some(monitor) = monitor {
         let scale = monitor.scale_factor();
         let room = monitor.work_area().size.height as f64 / scale - 32.0;
-        let (width, height) = mode.size(height, room);
+        let (width, height) = mode.size(height, room, api);
         let size =
             PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
         place(&window, &monitor, anchor, corner, size);
@@ -366,6 +377,12 @@ fn main() {
             pinned,
         })
         .invoke_handler(tauri::generate_handler![
+            console::open_claude_console,
+            console::resets::sync_claude_resets,
+            console::resets::clear_claude_resets,
+            comet::sync_claude_credits,
+            comet::clear_claude_credits,
+            comet::set_console_auto,
             get_view,
             check_now,
             get_preferences,
@@ -382,6 +399,7 @@ fn main() {
         .setup(move |app| {
             let engine = Engine::load(app.path().app_data_dir()?);
             app.manage(engine.clone());
+            comet::start(app.handle());
             build_tray(app.handle())?;
             refresh_tray(app.handle());
 

@@ -37,7 +37,8 @@ struct Answer {
     rate_limits: Option<Limits>,
     #[serde(default)]
     rate_limits_by_limit_id: std::collections::BTreeMap<String, Limits>,
-    rate_limit_reset_credits: Option<ResetCredits>,
+    // A malformed optional reset report must not discard the primary quotas.
+    rate_limit_reset_credits: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -47,7 +48,7 @@ struct Limits {
     limit_name: Option<String>,
     primary: Option<Window>,
     secondary: Option<Window>,
-    credits: Option<Credits>,
+    credits: Option<Value>,
     plan_type: Option<String>,
 }
 
@@ -63,25 +64,89 @@ struct Window {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Credits {
-    #[serde(default)]
-    has_credits: bool,
+    has_credits: Option<bool>,
     #[serde(default)]
     unlimited: bool,
     balance: Option<Value>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ResetCredits {
-    #[serde(default)]
-    credits: Vec<ResetCredit>,
+// A malformed balance must not hide valid percentage limits. A missing amount
+// can't be inferred from the plan name, a flag, or a model-specific quota.
+fn usage_balance(report: &Value) -> Option<CreditBalance> {
+    let credits = Credits::deserialize(report).ok()?;
+    if credits.unlimited {
+        return Some(CreditBalance::Unlimited);
+    }
+    let amount = match credits.balance? {
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        value => value.as_f64()?,
+    };
+    if !amount.is_finite() || amount < 0.0 || (amount > 0.0 && credits.has_credits == Some(false)) {
+        return None;
+    }
+    Some(CreditBalance::Usage(amount))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ResetCredit {
-    status: Option<String>,
+struct ResetCredit<'a> {
+    id: Option<&'a str>,
+    reset_type: Option<&'a str>,
+    status: &'a str,
     expires_at: Option<i64>,
+}
+
+/// A count-only report has no dates. When details are present, never let a stale
+/// total bring back an expired or spent credit. IDs are only used for deduplication.
+fn reset_balance(report: &Value, now: DateTime<Utc>) -> Option<SpareResets> {
+    let total =
+        report.get("availableCount").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+    let rows = match report.get("credits") {
+        Some(Value::Array(rows)) if !rows.is_empty() => rows,
+        Some(Value::Array(_)) => return Some(SpareResets::new(total.unwrap_or(0), vec![])),
+        None | Some(Value::Null) => return Some(SpareResets::new(total?, vec![])),
+        _ => return None,
+    };
+
+    let mut seen = std::collections::HashSet::new();
+    let mut count = 0;
+    let mut expiries = Vec::new();
+    let mut known = total == Some(0);
+    for row in rows {
+        let Ok(credit) = ResetCredit::deserialize(row) else { continue };
+        if credit.reset_type.is_some_and(|kind| kind != "codexRateLimits") {
+            continue;
+        }
+        match credit.status {
+            "available" => {}
+            "consumed" | "used" | "expired" | "revoked" => {
+                known = true;
+                continue;
+            }
+            _ => continue,
+        }
+        let expiry = match credit.expires_at {
+            Some(secs) => {
+                let Some(at) = DateTime::from_timestamp(secs, 0) else { continue };
+                Some(at)
+            }
+            None => None,
+        };
+        known = true;
+        if expiry.is_some_and(|at| at <= now) || credit.id.is_some_and(|id| !seen.insert(id)) {
+            continue;
+        }
+        count += 1;
+        expiries.extend(expiry);
+    }
+    if !known {
+        return None;
+    }
+    if let Some(remaining) = total.filter(|&n| n < count) {
+        // A lower total cannot identify which of the listed resets remain.
+        return Some(SpareResets::new(remaining, vec![]));
+    }
+    Some(SpareResets::new(count, expiries))
 }
 
 /// Turns the app server's response to `account/rateLimits/read` into a reading.
@@ -123,28 +188,12 @@ pub fn read(response: &Value, now: DateTime<Utc>) -> Result<Reading, ReadError> 
         return Err(ReadError::Unreadable("Codex reported no limits for this account.".into()));
     }
 
-    let credits = main.credits.as_ref().filter(|c| c.has_credits && !c.unlimited).and_then(|c| {
-        match c.balance.as_ref()? {
-            Value::String(text) => text.parse::<f64>().ok(),
-            other => other.as_f64(),
-        }
-    });
-    let spare_resets = answer.rate_limit_reset_credits.and_then(|resets| {
-        let live: Vec<&ResetCredit> = resets
-            .credits
-            .iter()
-            .filter(|c| c.status.as_deref() == Some("available"))
-            .filter(|c| c.expires_at.is_none_or(|at| at > now.timestamp()))
-            .collect();
-        (!live.is_empty()).then(|| SpareResets {
-            count: live.len() as u32,
-            next_expiry: live
-                .iter()
-                .filter_map(|c| c.expires_at)
-                .min()
-                .and_then(|secs| Utc.timestamp_opt(secs, 0).single()),
-        })
-    });
+    let credits = main
+        .credits
+        .as_ref()
+        .or_else(|| answer.rate_limits_by_limit_id.get(&main_id)?.credits.as_ref())
+        .and_then(usage_balance);
+    let spare_resets = answer.rate_limit_reset_credits.as_ref().and_then(|r| reset_balance(r, now));
 
     Ok(Reading {
         plan: main.plan_type.as_deref().map(plan_name),
@@ -218,10 +267,46 @@ mod tests {
         assert_eq!((weekly.id.as_str(), weekly.kind), ("weekly", WindowKind::Weekly));
         assert_eq!(weekly.used, 31.0);
 
-        assert_eq!(reading.credits, Some(60846.167524));
+        assert_eq!(reading.credits, Some(CreditBalance::Usage(60846.167524)));
         let spare = reading.spare_resets.unwrap();
         assert_eq!(spare.count, 2);
-        assert_eq!(spare.next_expiry, Some("2026-12-12T22:11:59Z".parse().unwrap()));
+        assert_eq!(spare.next_expiry(), Some("2026-12-12T22:11:59Z".parse().unwrap()));
+        assert_eq!(spare.expiries.len(), 2);
+    }
+
+    #[test]
+    fn a_balance_is_independent_of_resets_and_quota() {
+        for (raw, expected) in [
+            (json!({"hasCredits":false, "balance":"0.00"}), Some(CreditBalance::Usage(0.0))),
+            (json!({"balance":0.007}), Some(CreditBalance::Usage(0.007))),
+            (json!({"unlimited":true, "balance":1200}), Some(CreditBalance::Unlimited)),
+            (json!({"hasCredits":false, "balance":3}), None),
+            (json!({"hasCredits":false}), None),
+            (json!({"hasCredits":"yes", "balance":10}), None),
+            (json!({"balance":"NaN"}), None),
+            (json!({"balance":"1e900"}), None),
+            (json!({"balance":-1}), None),
+            (json!({"balance":null}), None),
+        ] {
+            let mut response = fixture();
+            response["result"]["rateLimits"]["credits"] = raw;
+            let reading = read(&response, now()).unwrap();
+            assert_eq!(reading.credits, expected);
+            assert_eq!(reading.spare_resets.unwrap().count, 2);
+            assert_eq!(reading.windows.len(), 2);
+        }
+    }
+
+    #[test]
+    fn only_the_same_account_limit_can_supply_a_missing_balance() {
+        let mut response = fixture();
+        response["result"]["rateLimits"]["credits"] = Value::Null;
+        let limits = &mut response["result"]["rateLimitsByLimitId"];
+        limits["other"] = json!({"credits":{"balance":"50"}});
+        limits["codex"]["credits"] = json!({"balance":"12.345"});
+        assert_eq!(read(&response, now()).unwrap().credits, Some(CreditBalance::Usage(12.345)));
+        response["result"]["rateLimitsByLimitId"]["codex"]["credits"] = Value::Null;
+        assert_eq!(read(&response, now()).unwrap().credits, None);
     }
 
     #[test]
@@ -229,6 +314,64 @@ mod tests {
         let later: DateTime<Utc> = "2026-12-13T00:00:00Z".parse().unwrap();
         let spare = read(&fixture(), later).unwrap().spare_resets.unwrap();
         assert_eq!(spare.count, 1);
+    }
+
+    #[test]
+    fn reset_dates_are_sorted_and_only_live_unique_credits_count() {
+        let t = now().timestamp();
+        let report = json!({"credits": [
+            {"id": "a", "status": "available", "expiresAt": t + 300},
+            {"id": "a", "status": "available", "expiresAt": t + 300},
+            {"id": "b", "status": "available", "expiresAt": t + 60},
+            {"id": "c", "status": "available", "expiresAt": t + 60},
+            {"status": "available", "expiresAt": null},
+            {"status": "available", "expiresAt": t},
+            {"status": "consumed", "expiresAt": t + 10},
+            {"status": "expired", "expiresAt": t + 10},
+            {"status": "available", "resetType": "other"},
+            {"status": "available", "expiresAt": "invalid"},
+            {"status": "available", "expiresAt": i64::MAX},
+            null
+        ]});
+        let spare = reset_balance(&report, now()).unwrap();
+        let soon = now() + chrono::Duration::minutes(1);
+        assert_eq!(spare.count, 4);
+        assert_eq!(spare.expiries, [soon, soon, now() + chrono::Duration::minutes(5)]);
+        let saved = serde_json::to_value(&spare).unwrap();
+        assert_eq!(saved, json!({"count": 4, "expiries": spare.expiries}));
+        assert_eq!(serde_json::from_value::<SpareResets>(saved).unwrap(), spare);
+    }
+
+    #[test]
+    fn confirmed_zero_resets_and_count_only_reports_are_distinct_from_unknown() {
+        for report in [
+            json!({"availableCount": 0}),
+            json!({"credits": []}),
+            json!({"credits": [{"status": "consumed"}]}),
+            json!({"availableCount": 0, "credits": [{"status": "available"}]}),
+            json!({"availableCount": 1, "credits": [{"status": "available", "expiresAt": now().timestamp()}]}),
+        ] {
+            assert_eq!(reset_balance(&report, now()), Some(SpareResets::new(0, vec![])));
+        }
+        let total = json!({"availableCount": 3});
+        assert_eq!(reset_balance(&total, now()), Some(SpareResets::new(3, vec![])));
+    }
+
+    #[test]
+    fn malformed_reset_data_does_not_disable_quotas_or_imply_zero() {
+        for report in [
+            Value::Null,
+            json!({}),
+            json!({"availableCount": -1}),
+            json!({"credits": "invalid"}),
+            json!({"credits": [{"status": "available", "expiresAt": false}]}),
+        ] {
+            let mut response = fixture();
+            response["result"]["rateLimitResetCredits"] = report;
+            let reading = read(&response, now()).unwrap();
+            assert_eq!(reading.windows.len(), 2);
+            assert_eq!(reading.spare_resets, None);
+        }
     }
 
     #[test]
@@ -243,6 +386,7 @@ mod tests {
         assert_eq!(reading.windows[0].kind, WindowKind::Weekly);
         assert_eq!(reading.plan.as_deref(), Some("Prolite"));
         assert_eq!(reading.credits, None);
+        assert_eq!(reading.spare_resets, None);
     }
 
     #[test]

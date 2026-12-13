@@ -5,10 +5,17 @@ const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const root = document.querySelector("#app");
 const styles = { bars: "Bars", blocks: "Blocks", rings: "Rings", compact: "Compact" };
 const icons = {
+  sliders: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
+  focus: '<path d="M3 5h18M6 12h12m-9 7h6"/>',
+  swap: '<path d="M4 8h15l-4-4m5 12H5l4 4"/>',
+  arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
   check: '<path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14.6 2M19 16a8 8 0 0 1-14.6-2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M9.6 3l.6-1h3.6l.6 2.1 2.2 1.3 2-.6 1.9 3.2-1.5 1.6v2.8l1.5 1.6-1.9 3.3-2-.6-2.2 1.3-.6 2.1h-3.6L9.6 18l-2.2-1.3-2 .6L3.5 14 5 12.4V9.6L3.5 8l1.9-3.2 2 .6 2.2-1.3Z" transform="translate(0 1)"/>',
   next: '<path d="m9 5 7 7-7 7"/>', back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  external: '<path d="M7 17 18 6M7 6h11v11"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  ticket: '<path d="M4 5h16a1 1 0 0 1 1 1v3a3 3 0 0 0 0 6v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a3 3 0 0 0 0-6V6a1 1 0 0 1 1-1ZM14 5v2m0 4v2m0 4v2"/>',
+  coins: '<ellipse cx="12" cy="6" rx="8" ry="3.5"/><path d="M4 6v11.5c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V6M4 11.75c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5"/>',
   mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><rect x="10" y="11" width="9" height="6" rx="1" fill="currentColor" stroke="none"/>',
   minimize: '<path d="M5 12h14"/>',
   expand: '<path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>',
@@ -60,9 +67,9 @@ function heading(title, subtitle = "", actions = "") {
     ${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${actions}${minimizeButton()}</header>`;
 }
 
-function switcher() {
+function switcher(iconsOnly = false) {
   return `<div class="switcher" role="group" aria-label="Quota design">${Object.entries(styles).map(([key, name]) =>
-    `<button data-style="${key}" data-focus="style-${key}" aria-pressed="${display.style === key}">${icon(key)}${name}</button>`
+    `<button data-style="${key}" data-focus="style-${key}" title="${name}" aria-label="${name}" aria-pressed="${display.style === key}">${icon(key)}${iconsOnly ? "" : name}</button>`
   ).join("")}</div>`;
 }
 
@@ -83,52 +90,436 @@ function shortLabel(l) {
   return l.kind === "session" ? "5-hour" : l.label.split(" · ")[0];
 }
 
+const shortTime = new Intl.DateTimeFormat(undefined, {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+const weekday = new Intl.DateTimeFormat(undefined, {weekday:"short"});
+const calendar = new Intl.DateTimeFormat(undefined, {month:"short", day:"numeric"});
+function resetTime(limit) {
+  if (limit.state === "expired") return "Updating";
+  const at = Date.parse(limit.resets_at);
+  if (!display.reset_clock || !Number.isFinite(at)) return limit.countdown ?? "—";
+  const now = new Date(view.now || Date.now()), date = new Date(at);
+  if (date.toDateString() === now.toDateString()) return shortTime.format(date);
+  // Use local calendar boundaries, even on days with a clock change.
+  const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+  return date < week ? weekday.format(date) + " " + shortTime.format(date) : calendar.format(date);
+}
+
 function overviewLimit(l, p, style) {
   const pinned = matches(display.tray, p, l);
   return `<span class="quota ${l.state} ${l.severity || ""}" title="${esc([l.label, l.value, l.reset, l.pace].filter(Boolean).join(' · '))}">
     <span class="qname">${pinned ? icon("pin") : ""}${esc(shortLabel(l))}</span>
     ${meter(l, style)}
     <strong>${esc(l.value.replace(" left", ""))}</strong>
-    <span class="reset">${l.state === "expired" ? "Updating" : esc(l.countdown ?? "—")}</span>
+    <span class="reset">${esc(resetTime(l))}</span>
   </span>`;
+}
+
+// The WebView knows the local offset on the expiry date, even across a DST change.
+const creditDate = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+const expiryStamp = expiry => creditDate.format(Date.parse(expiry.at));
+const creditCount = n => n + (n === 1 ? " reset credit" : " reset credits");
+const expiryLabel = c => c.expiries.length
+  ? (c.count === 1 ? "Expires" : "Next expires") + " in " + c.expiries[0].countdown
+  : "Expiry not reported";
+
+// A manually checked subscription is a dated snapshot. Keep older results
+// in details only, separate from live CLI quotas and Console auto-sync.
+function currentCredits(p) {
+  if (p?.provider !== "claude") return p?.reset_credits;
+  const saved = prefs.claude_resets;
+  if (!saved) return;
+  const age = Date.now() - Date.parse(saved.synced_at);
+  if (!(age >= 0 && age < 86400000)) return;
+  const grants = saved.grants.filter(g => !g.expires_at || Date.parse(g.expires_at) > Date.now());
+  if (grants.length === saved.grants.length) return saved;
+  return {...saved, grants, count:grants.reduce((n,g) => n + g.count, 0)};
+}
+
+const grantDate = g => g.expires_at ? creditDate.format(Date.parse(g.expires_at)) : g.expires;
+const grantExpiry = g => grantDate(g) ? "Expires " + grantDate(g) : "Expiry not reported";
+const grantLabel = g => g.count + " " + g.kind + (g.count === 1 ? " reset" : " resets");
+
+function creditHint(p, includeName = true) {
+  const c = currentCredits(p);
+  if (!c) return "";
+  const label = (includeName ? p.name + " · " : "") + creditCount(c.count);
+  if (c.grants) return [label, ...c.grants.map(g => grantLabel(g) + " · " + grantExpiry(g)),
+    "Checked " + creditDate.format(Date.parse(c.synced_at))].join(" · ");
+  if (!c.count) return label;
+  const date = c.expiries.length ? " · " + expiryStamp(c.expiries[0]) : "";
+  return label + " · " + expiryLabel(c) + date;
+}
+
+function summaryExpiry(c) {
+  const at = c.grants?.[0]?.expires_at || c.expiries?.[0]?.at;
+  if (!at) return c.grants ? grantExpiry(c.grants[0]) : expiryLabel(c);
+  const date = new Date(at);
+  const prefix = c.count === 1 ? "Expires" : "Next expires";
+  if (display.reset_clock) return prefix + " " + calendar.format(date) + " · " + shortTime.format(date);
+  if (!c.grants) return expiryLabel(c);
+  const minutes = Math.ceil((date.getTime() - Date.now()) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const duration = hours >= 24 ? Math.floor(hours / 24) + "d " + hours % 24 + "h"
+    : hours ? hours + "h " + minutes % 60 + "m" : Math.max(1, minutes) + "m";
+  return prefix + " in " + duration;
+}
+
+function creditSummary(p) {
+  const c = currentCredits(p);
+  if (!c?.count) return "";
+  const note = summaryExpiry(c);
+  return `<span class="credit-summary" title="${esc(creditHint(p))}">${icon("ticket")}
+    ${creditCount(c.count)}<span>${esc(note)}</span></span>`;
+}
+
+function creditSchedule(c) {
+  const rows = c.expiries.map(e =>
+    `<span class="expiry-row"><span>${e.count} ${e.count === 1 ? "credit expires" : "credits expire"}
+      <time datetime="${esc(e.at)}">${esc(expiryStamp(e))}</time></span>
+      <span>in ${esc(e.countdown)}</span></span>`).join("");
+  return rows + (c.undated ? `<span class="expiry-row">${creditCount(c.undated)} · Expiry not reported</span>` : "");
+}
+
+function creditPanel(p) {
+  if (p.provider === "claude") return claudeResets();
+  const c = p.reset_credits;
+  if (!c) return "";
+  return `<section class="panel credits">
+    <div class="line">${icon("ticket")}<h2>Reset credits</h2><b>${c.count} available</b></div>
+    ${c.count && p.provider === "codex" ? "<p>Each credit restores the 5-hour and weekly limits.</p>" : ""}
+    ${creditSchedule(c)}
+  </section>`;
+}
+
+let resetBusy = false, resetError = "";
+function claudeResets() {
+  const sync = prefs.console_sync;
+  const dedicated = sync.enabled || sync.usage_open;
+  const needsWindow = dedicated && !sync.usage_open;
+  const openingBlocked = needsWindow && ["setup", "syncing", "paused"].includes(sync.phase);
+  const current = currentCredits(provider("claude"));
+  const saved = current || prefs.claude_resets;
+  const older = saved && !current;
+  const rows = saved?.grants.map(g => `<div class="expiry-row"><span>${esc(grantLabel(g))}</span>
+    <span>${g.expires_at && Date.parse(g.expires_at) <= Date.now() ? "Expired" : esc(grantExpiry(g))}</span></div>`).join("") || "";
+  return `<section class="panel claude-resets" aria-label="Claude limit resets">
+    <div class="line">${icon(page === "resets" ? "claude" : "ticket")}
+      <h2>${page === "resets" ? "Claude limit resets" : "Limit resets"}</h2>
+      ${saved ? `<strong>${saved.count} saved</strong>` : ""}
+    </div>
+    ${rows}
+    ${saved ? `<div class="line reset-stamp"><small>${older ? "Last saved" : "Checked"} · <time datetime="${esc(saved.synced_at)}">${creditDate.format(Date.parse(saved.synced_at))}</time></small>
+      <button class="link" data-act="clear-resets" data-focus="clear-resets" ${disabled(resetBusy)}
+        title="Remove this saved reading from Room Left">Clear</button></div>` : ""}
+    ${resetError ? `<p role="alert" class="reset-error">${esc(resetError)}</p>`
+      : sync.usage_open ? "<p>Keep Limit resets visible in the separate Comet window. Sync here before closing it.</p>"
+      : needsWindow && (!saved || older) ? "<p>Open Usage in Room Left’s Comet window and sign in if needed. Syncing won’t use a reset.</p>"
+      : !saved ? "<p>Open Usage and keep Limit resets in view. Syncing won’t use a reset.</p>"
+      : older ? "<p>Sync again to update the widget.</p>" : ""}
+    <div class="line reset-actions">
+      <button class="link" data-console="plan_usage" data-focus="plan-usage" ${disabled(resetBusy || openingBlocked)}
+        title="${dedicated ? "Open Claude Settings → Usage in Room Left’s separate Comet window" : "Open Claude Settings → Usage in your browser"}">${sync.usage_open ? "Show Comet" : "Open Usage"} ${icon("external")}</button>
+      <button class="action" data-act="sync-resets" data-focus="sync-resets" ${disabled(resetBusy || needsWindow)}
+        title="${needsWindow ? "Open Usage in Room Left’s Comet window first" : "Read Limit resets from the visible Claude Usage page"}">
+        ${icon("check")}${resetBusy ? "Checking…" : "Sync resets"}</button>
+    </div>
+  </section>`;
+}
+
+async function updateResets(clear) {
+  if (resetBusy) return;
+  resetBusy = true;
+  resetError = "";
+  render();
+  try {
+    prefs.claude_resets = await invoke(clear ? "clear_claude_resets" : "sync_claude_resets");
+  } catch (error) {
+    resetError = String(error);
+  } finally {
+    resetBusy = false;
+    render();
+  }
+}
+
+function balanceHint(p, includeName = true) {
+  if (!p?.balance) return "";
+  return [includeName && p.name, p.balance.label, p.balance.exact].filter(Boolean).join(" · ");
+}
+
+// Console funds belong to the selected organization. Keep them out of
+// provider balances, pins, and the widget's default tooltip.
+function consoleReading() {
+  const {console_balance: balance, console_sync: sync} = prefs;
+  if (!balance) return null;
+  const {credit_micros: credit, promotional_micros: promo} = balance;
+  const at = Date.parse(balance.synced_at);
+  const saved = !sync.enabled || !["ready", "syncing"].includes(sync.phase)
+    || Date.now() - at >= 30 * 60 * 1000;
+  const hint = [saved && "Saved reading", "Credit balance " + exactUsd(credit),
+    "Promotional credits " + exactUsd(promo) + (includesPromo(credit, promo) ? " (included)" : ""),
+    "Last sync " + creditDate.format(at), sync.message].filter(Boolean).join(" · ");
+  return {credit, promo, saved, hint};
+}
+
+function balanceSummary(p) {
+  const api = p.provider === "claude" && consoleReading();
+  if (api?.credit == null && !p.balance) return "";
+  const {value, unit, saved, hint} = api?.credit != null
+    ? {value:compactUsd(api.credit), unit:"API credits", saved:api.saved, hint:"Claude API · " + api.hint}
+    : {...p.balance, hint:balanceHint(p)};
+  return `<span class="balance-summary${saved ? " saved" : ""}" title="${esc(hint)}" aria-label="${esc(hint)}">
+    ${icon(saved ? "clock" : "coins")}<span><strong>${esc(value)}</strong> ${esc(unit)}</span></span>`;
+}
+
+function balancePin(p) {
+  const active = display.widget_balance === p.provider;
+  const action = active ? "Unpin balance from widget" : "Pin balance to widget";
+  return `<button class="icon" data-balance="${p.provider}" data-focus="balance-${p.provider}"
+    title="${action}" aria-label="${action} · ${esc(p.name)}" aria-pressed="${active}">${icon("pin")}</button>`;
+}
+
+function balancePanel(p) {
+  const b = p.balance;
+  if (!b && display.widget_balance !== p.provider) return "";
+  return `<section class="panel balance-panel">
+    <div class="line">${icon("coins")}<h2>${esc(b?.label || "Balance unavailable")}</h2>
+      <strong>${esc(b?.exact || "—")}</strong>${balancePin(p)}</div>
+  </section>`;
+}
+
+let creditAction = "", creditError = "", apiExpanded = false;
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6
+});
+const exactUsd = micros => micros == null ? "Not shown" : usd.format(micros / 1e6);
+const includesPromo = (credit, promo) => promo != null && credit != null && promo <= credit;
+
+function compactUsd(micros) {
+  if (micros == null) return "—";
+  if (micros > 0 && micros < 10_000) return "<$0.01";
+  // Truncate only on the compact display. Keep the exact figure in its tooltip.
+  if (micros >= 1e12) return usd.format(Math.floor(micros / 1e10) / 100) + "M";
+  return usd.format(Math.floor(micros / 10_000) / 100);
+}
+
+// Both values come directly from the same Console reading. The promotional
+// portion is already included in Credit balance and must never be added to it.
+function consoleAmounts({credit_micros: credit, promotional_micros: promo}) {
+  const main = credit == null ? '<span class="muted">Not shown</span>' : `<strong>${exactUsd(credit)}</strong>`;
+  const part = promo == null ? "Promotional credits · Not shown"
+    : includesPromo(credit, promo) ? `Includes <strong>${exactUsd(promo)}</strong> in promotional credits`
+      : `Promotional credits · <strong>${exactUsd(promo)}</strong>`;
+  return `<div><small>Credit balance</small>${main}<small>${part}</small></div>`;
+}
+
+function consoleWidgetSetting() {
+  return `<label class="line console-widget-setting" for="claude-widget">Floating widget
+    <select id="claude-widget" data-focus="claude-widget">
+      <option value="off" ${selected(display.claude_widget === "off")}>Off</option>
+      <option value="balance" ${selected(display.claude_widget === "balance")}>Credit balance</option>
+      <option value="promotional" ${selected(display.claude_widget === "promotional")}>Promotional credits</option>
+    </select></label>`;
+}
+
+function cometControls({available, enabled, phase}) {
+  if (!available && !enabled) return "";
+  const setup = phase === "setup";
+  const reconnect = enabled || phase === "signin";
+  const label = setup ? "Waiting for Comet" : phase === "signin" ? "Sign-in required"
+    : phase === "paused" ? "Auto-sync paused" : enabled ? "Comet · Every 15 min" : "Auto-sync every 15 min";
+  return `<div class="line comet-controls">
+    <small role="status" class="${enabled && phase === "ready" ? "connected" : ""}">${label}</small>
+    ${available && !setup ? `<button class="link" data-act="connect-comet" data-focus="connect-comet"
+      title="Sign in once, choose your organization, then close the separate Comet window"
+      ${disabled(creditAction || phase === "syncing")}>${reconnect ? "Reconnect" : "Connect Comet"}</button>` : ""}
+    ${enabled ? `<button class="link" data-act="stop-comet" data-focus="stop-comet"
+      title="Stop automatic checks and keep the saved balance" ${disabled(creditAction)}>Stop auto-sync</button>` : ""}
+  </div>`;
+}
+
+function apiRow() {
+  const api = consoleReading();
+  const when = creditDate.format(Date.parse(prefs.console_balance.synced_at));
+  const amount = api.credit == null ? "Not shown" : exactUsd(api.credit);
+  const state = prefs.console_sync;
+  const status = state.usage_open ? "Billing paused while Usage is open" :
+    state.phase === "signin" ? "Sign in to refresh" : (api.saved ? "Saved" : "Synced") + " · " + when;
+  return `<button class="line reset-row balance-row api-row" data-act="manage-api" data-focus="manage-api"
+      aria-expanded="${apiExpanded}" title="${esc(api.hint)}">
+    ${icon(page === "resets" ? "claude" : "coins")}
+    <span><b>${page === "resets" ? "Claude API credits" : "API credits"}</b>
+      <small>${esc(status)}</small></span>
+    <strong>${esc(amount)}</strong>${icon("next")}
+  </button>`;
+}
+
+function claudeConsole() {
+  const {console_balance: balance, console_sync: sync} = prefs;
+  if (balance && !apiExpanded && !creditAction) {
+    return page === "detail" ? `<section class="panel">${apiRow()}</section>` : "";
+  }
+  const checking = creditAction === "sync-credits" || sync.phase === "syncing";
+  const setup = sync.phase === "setup";
+  const notice = creditError || sync.message || ({
+    setup: sync.usage_open ? "Billing sync resumes when you close the Usage window."
+      : "Sign in, choose your organization, then close the separate Comet window.",
+    signin: "Reconnect Comet to sign in again.",
+    error: "Couldn’t refresh the balance. Try syncing again."
+  })[sync.phase];
+  const warning = creditError || sync.phase === "error" || sync.phase === "signin";
+  const contents = balance ? consoleAmounts(balance)
+    : `<div><b>API credits left</b>${!sync.enabled && !notice
+        ? "<p>Keep Billing visible for a one-time sync.</p>" : ""}</div>`;
+  return `<section class="panel console-links" aria-label="Claude Console">
+    <div class="line">${icon("claude")}<h2>Claude Console</h2>
+      <button class="link" data-console="usage" data-focus="claude-usage"
+        title="Open API usage in your browser">API usage ${icon("external")}</button>
+      <button class="link" data-console="billing" data-focus="claude-billing"
+        title="Open Billing for credit balances and expiry dates">Billing ${icon("external")}</button>
+      ${balance && page === "detail" ? button("manage-api","Collapse API credits","up") : ""}
+    </div>
+    <div class="console-balance" aria-live="polite">
+      ${contents}
+      ${setup || sync.phase === "signin" ? "" : `<button class="action" data-act="sync-credits" data-focus="sync-credits"
+        title="${sync.enabled ? "Check credits in the background with Comet" : "Read visible API balances from your open Claude Billing tab"}"
+        ${disabled(creditAction || checking || sync.phase === "paused")}>
+        ${icon("check")}${checking ? "Syncing…" : "Sync"}</button>`}
+    </div>
+    ${balance ? `<div class="line sync-stamp"><small>Last sync · <time datetime="${esc(balance.synced_at)}">${creditDate.format(Date.parse(balance.synced_at))}</time></small>
+      <button class="link" data-act="clear-credits" data-focus="clear-credits"
+        title="${sync.enabled ? "Stop automatic checks and remove this saved balance" : "Remove the saved API balance from this PC"}"
+        ${disabled(creditAction)}>${sync.enabled ? "Clear &amp; stop" : "Clear"}</button></div>` : ""}
+    ${balance || display.claude_widget !== "off" ? consoleWidgetSetting() : ""}
+    ${cometControls(sync)}
+    ${notice ? `<p class="${warning ? "sync-error" : "sync-note"}" role="${warning ? "alert" : "status"}">${esc(notice)}</p>` : ""}
+  </section>`;
+}
+
+function applyConsole({sync, balance}) {
+  prefs.console_sync = sync;
+  prefs.console_balance = balance;
+  creditError = "";
+}
+
+// Navigation and quota checks remain available while Comet is working.
+async function updateCredits(action) {
+  if (creditAction) return;
+  apiExpanded = true;
+  creditAction = action;
+  creditError = "";
+  render();
+  try {
+    if (action === "clear-credits") {
+      await invoke("clear_claude_credits");
+      applyConsole({balance:null, sync:{available:prefs.console_sync.available, enabled:false, phase:"off"}});
+    } else if (action === "sync-credits") {
+      prefs.console_balance = await invoke("sync_claude_credits");
+    } else {
+      applyConsole(await invoke("set_console_auto", {enabled:action === "connect-comet"}));
+    }
+  } catch (error) {
+    creditError = String(error);
+  } finally {
+    creditAction = "";
+    render();
+  }
+}
+
+function overviewQuotas(p) {
+  const limits = p.limits.filter(l => !isHidden(p, l));
+  if (!display.focus_quotas) return limits;
+  const live = limits.filter(l => l.state === "live" && l.left != null);
+  // If several quotas are empty, show the one that determines access.
+  const blocked = live.find(l => l.reached && p.blocked_until && p.blocked_until === l.resets_at);
+  const lowest = blocked || live.sort((a,b) => a.left - b.left)[0];
+  return lowest ? [lowest] : limits;
 }
 
 function providerRow(p) {
   const style = styleOf(p);
-  const limits = p.limits.filter(l => !isHidden(p, l));
+  const limits = overviewQuotas(p);
   const status = p.checking && !p.observed_at ? "Checking…" : p.availability === "ready" ? "Ready" : p.status;
+  const detail = [p.plan, p.status].filter(Boolean).join(" · ");
   return `<button class="provider ${p.availability} layout-${style}" ${details(p)}>
-    <span class="line">${icon(p.provider)}<b>${esc(p.name)}</b>${p.plan ? `<span class="plan">${esc(p.plan)}</span>` : ""}
-      <span class="status" title="${esc(p.status)}">${esc(status)}</span>${icon("next")}</span>
+    <span class="line">
+      ${icon(p.provider)}<b title="${esc(detail)}">${esc(p.name)}</b>
+      ${p.plan && p.availability === "ready" ? `<span class="plan" title="${esc(p.plan)}">${esc(p.plan)}</span>` : ""}
+      <span class="status" title="${esc(detail)}">${esc(status)}</span>
+      ${balanceSummary(p)}${icon("next")}
+    </span>
     ${p.failure ? `<span class="problem">${esc(p.failure.title)}</span>` : ""}
     ${limits.map(l => overviewLimit(l,p,style)).join("")}
     ${!limits.length && p.limits.length ? '<span class="muted">Quotas hidden · Open for details</span>' : ""}
+    ${creditSummary(p)}
   </button>`;
 }
 
+// A single useful next action, in order of urgency. A regular quota refill
+// doesn't imply that a blocked provider will be usable again.
+function nextEvent() {
+  const apps = view.providers;
+  const failed = apps.find(p => p.failure);
+  if (failed) return {app:failed, text:failed.name + " needs attention"};
+  const back = view.resets.find(r => r.restores && provider(r.provider)?.availability === "blocked");
+  const next = back || view.resets.find(r => {
+    const app = provider(r.provider);
+    return app && app.availability !== "unknown";
+  });
+  const low = apps.flatMap(app => app.limits
+    .filter(l => l.state === "live" && !l.reached && ["critical","low"].includes(l.severity))
+    .map(limit => ({app,limit}))).sort((a,b) => a.limit.left - b.limit.left)[0];
+  if (low && !back) {
+    const {app,limit} = low;
+    return {app, text:`${app.name} ${shortLabel(limit)} · ${limit.value}`, glyph:"focus"};
+  }
+  if (next) {
+    const app = provider(next.provider);
+    const limit = app.limits.find(l => l.resets_at === next.at);
+    const when = limit?.countdown ? "in " + limit.countdown : next.when.split(" · ")[0];
+    return {app, text:`${app.name} ${back ? "back" : "resets"} ${when}`};
+  }
+  return {text:view.subline || "View credits & resets"};
+}
+
 function overview() {
-  const checking = view.providers.some(p => p.checking);
-  const ready = view.providers.some(p => ["ready", "partial"].includes(p.availability));
+  const apps = view.providers;
+  const checking = apps.some(p => p.checking);
+  const ready = apps.filter(p => ["ready", "partial"].includes(p.availability)).length;
   const uninstalled = view.not_set_up.join(", ");
-  return `<header>
-    ${icon("logo")}<h1>Room Left</h1>
-    <div class="head tally ${ready ? 'good' : ''}" aria-live="polite">${esc(view.tally)}</div>
-    ${button("check", "Check all now (F5)", "check", disabled(checking))}
-    ${button("mini", "Show all apps in a floating strip", "mini", disabled(!view.providers.length))}
-    ${button("settings", "Settings")}
-    ${minimizeButton()}
-  </header>
-  ${view.providers.length ? `${switcher()}
-    <button class="summary" data-act="resets" data-focus="resets" title="View all resets">
-      ${icon("clock")}<span>${esc(view.subline || view.headline)}</span>
-      <span class="link">Resets ${icon("next")}</span>
-    </button>
-    <div class="columns"><span>Quota</span><span>Left</span><span>Resets in</span></div>
-    <section class="list">${ordered(view.providers,"provider").map(providerRow).join("")}</section>
-    <footer><span>${uninstalled ? esc("Not set up · " + uninstalled) :
-      view.providers.some(p => p.limits.some(l => l.tick != null) && ["blocks","bars"].includes(styleOf(p)))
-        ? '<i class="sample-tick"></i> Even pace' : 'Remaining quota'}</span>
-      <button class="link" data-act="customize" data-focus="customize">${icon("settings")}Customize</button>
+  const loading = apps.every(p => !p.observed_at && !p.failure);
+  const headline = loading ? "Checking apps…" : !ready ? (apps.some(p => p.availability === "unknown") ? "Status unknown" : "All limits reached")
+    : ready === apps.length && ready > 1 ? `All ${ready} ready` : `${ready} of ${apps.length} ready`;
+  const next = nextEvent();
+  const focus = display.focus_quotas, clock = display.reset_clock;
+  const pace = apps.some(p => overviewQuotas(p).some(l => l.tick != null) && ["blocks","bars"].includes(styleOf(p)));
+  return `<div class="horizon">
+    <header>
+      ${icon("logo")}<h1>Room Left</h1>
+      ${button("check", "Check all now (F5)", "check", disabled(checking))}
+      ${button("mini", "Show all apps in a floating strip", "mini", disabled(!apps.length))}
+      ${button("settings", "Settings")}
+      ${minimizeButton()}
+    </header>
+    ${apps.length ? `<div class="tally" aria-live="polite">${esc(headline)}</div>
+      <button class="summary" ${next.app ? `data-jump="${next.app.provider}"` : 'data-act="resets"'} data-focus="next-event"
+        title="${esc(next.text)}">${icon(next.glyph || "clock")}<span>${esc(next.text)}</span>${icon("arrow")}</button>` : ""}
+  </div>
+  ${apps.length ? `<div class="columns">
+      <button data-act="focus-quotas" data-focus="focus-quotas" aria-pressed="${!!focus}"
+        title="${focus ? "Show all visible quotas" : "Show only the lowest live quota for each app"}">
+        ${icon("focus")}${focus ? "Lowest only" : "All quotas"}</button>
+      <span title="${pace ? "A vertical line marks the remaining quota at an even pace" : "Remaining quota"}">Left</span>
+      <button data-act="time-mode" data-focus="time-mode" aria-pressed="${!!clock}"
+        title="${clock ? "Show time until each reset" : "Show local reset times"}">${clock ? "Resets at" : "Resets in"}${icon("swap")}</button>
+    </div>
+    <section class="list">${ordered(apps,"provider").map(providerRow).join("")}</section>
+    ${uninstalled ? `<p class="missing">Not set up · ${esc(uninstalled)}</p>` : ""}
+    <footer>
+      <button class="link" data-act="resets" data-focus="resets" title="View balances, saved resets and scheduled resets">${icon("ticket")}Credits &amp; resets</button>
+      ${switcher(true)}
+      <button class="link" data-act="customize" data-focus="customize">${icon("sliders")}Customize</button>
     </footer>` :
     `<section class="empty"><h2>Choose apps to track</h2><p>${uninstalled ? esc("Install and sign in to a command-line app for " + uninstalled + ".") : "Turn on an app to see its quotas here."}</p>
     <button class="action" data-act="settings">Manage apps</button>
@@ -143,7 +534,8 @@ function miniView() {
       : visible.find(l => matches(display.tray,p,l)) || visible.filter(l => !l.reached).sort((a,b) => a.left - b.left)[0];
     const valid = l && p.availability !== "unknown";
     const value = blocked ? (l?.countdown || "Limit") : !valid ? "—" : l.value.replace(" left", "");
-    const label = blocked ? [p.name,...p.lead].join(" · ") : valid ? [p.name, l.label, l.value, l.reset, p.status].join(" · ") : [p.name, p.status, "No visible live quota"].join(" · ");
+    const info = blocked ? [p.name,...p.lead] : valid ? [p.name, l.label, l.value, l.reset, p.status] : [p.name, p.status, "No visible live quota"];
+    const label = [...info, balanceHint(p, false), creditHint(p, false)].filter(Boolean).join(" · ");
     return `<button class="mini-item ${p.availability === 'blocked' ? "critical" : valid ? l.severity : ""}" ${details(p)} aria-label="${esc(label)}" title="${esc(label)}">
       ${icon(p.provider)}<strong>${esc(value)}</strong></button>`;
   });
@@ -151,20 +543,41 @@ function miniView() {
     ${button("expand", "Open overview")}${minimizeButton()}${hideButton()}</div>`;
 }
 
+function widgetApi() {
+  if (!prefs.console_balance || !provider("claude") || display.claude_widget === "off") return "";
+  const {credit, promo, saved, hint} = consoleReading();
+  const promotional = display.claude_widget === "promotional";
+  const value = compactUsd(promotional ? promo : credit);
+  const label = esc("Open Claude API credits · " + hint);
+  return `<button class="widget-api${saved ? " saved" : ""}" data-act="open-api" data-focus="open-api"
+      aria-label="${label}" title="${label}">
+    <span>${icon("claude")}${promotional ? "Promo" : "API credits"}${saved ? icon("clock") : ""}</span>
+    <strong>${esc(value)}</strong>
+  </button>`;
+}
+
 function widgetView() {
-  const pin = display.tray;
+  const balanceId = display.widget_balance;
+  const pin = balanceId ? null : display.tray;
+  const id = balanceId || pin?.provider;
   const apps = ordered(view.providers, "provider");
-  const marks = pin ? icon(pin.provider) : apps.map(p => icon(p.provider)).join("") || icon("logo");
-  const app = pin && provider(pin.provider);
-  const limit = app?.limits.find(l => matches(pin, app, l) && l.state === "live");
-  const value = pin ? limit?.value ?? "—" : view.tally || "Set up";
-  const info = pin ? [app?.name || pin.provider, limit?.label, limit?.value || "Pinned quota unavailable", limit?.reset]
-    : [view.tally || view.headline, apps.map(p => p.name).join(", "), view.subline];
-  const label = esc(["Open Room Left", ...info].filter(Boolean).join(" · "));
+  const marks = id ? icon(id) : apps.map(p => icon(p.provider)).join("") || icon("logo");
+  const app = id && provider(id);
+  const limit = pin && app?.limits.find(l => matches(pin, app, l) && l.state === "live");
+  const value = balanceId ? app?.balance?.value ?? "—" : pin ? limit?.value ?? "—" : view.tally || "Set up";
+  const info = balanceId ? [app?.name || balanceId, !app?.balance && "Pinned balance unavailable"]
+    : pin ? [app?.name || pin.provider, limit?.label, limit?.value || "Pinned quota unavailable", limit?.reset]
+      : [view.tally || view.headline, apps.map(p => p.name).join(", "), view.subline];
+  const tracked = id ? [app] : apps;
+  const count = tracked.reduce((sum, p) => sum + (currentCredits(p)?.count || 0), 0);
+  const badge = count ? `<span class="widget-credits" aria-hidden="true">${icon("ticket")}${count > 9 ? "9+" : count}</span>` : "";
+  const credits = tracked.flatMap(p => [balanceHint(p, !id), creditHint(p, !id)]);
+  const label = esc(["Open Room Left", ...info, ...credits].filter(Boolean).join(" · "));
   return `<div class="widget">${grip()}
-    <button class="restore ${limit?.severity || ""}" data-act="restore" data-focus="restore"
-      aria-label="${label}" title="${label}"><span class="widget-logos">${marks}</span><strong>${esc(value)}</strong></button>
-    ${hideButton()}</div>`;
+    <button class="restore ${balanceId ? "balance-pin" : limit?.severity || ""}" data-act="restore" data-focus="restore"
+      aria-label="${label}" title="${label}"><span class="widget-logos">${marks}${balanceId ? esc(app?.balance?.unit || "balance") : ""}</span>
+      <span class="widget-reading"><strong>${esc(value)}</strong>${badge}</span></button>
+    ${widgetApi()}${hideButton()}</div>`;
 }
 
 function pinButton(p, l) {
@@ -190,7 +603,9 @@ function detail(p) {
     ${f.lines.map(line => `<p>${esc(line)}</p>`).join("")}</div>`).join("");
   return heading(`${icon(p.provider)} ${esc(p.name)} <small>${esc(p.plan)}</small>`, checked,
       button("check-one", "Check " + p.name + " now","check",disabled(p.checking)))
-    + trouble + lead + (limits ? `<section class="panel">${limits}</section>` : "")
+    + trouble + lead + balancePanel(p) + (p.provider === "claude" && prefs.console_balance ? claudeConsole() : "")
+    + creditPanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
+    + (p.provider === "claude" && !prefs.console_balance ? claudeConsole() : "")
     + (facts ? `<section class="panel">${facts}</section>` : "") + chartCard(p) + activity(p);
 }
 
@@ -248,6 +663,19 @@ function activity(p) {
 }
 
 function resets() {
+  const apps = ordered(view.providers, "provider");
+  const balances = apps.filter(p => p.balance || (p.provider === "claude" && prefs.console_balance));
+  const funds = balances.length ? `<section class="panel"><h2>Balances</h2>
+    ${balances.map(p => p.provider === "claude" && prefs.console_balance ? apiRow() : `<button class="line reset-row balance-row" data-open="${p.provider}" data-focus="funds-${p.provider}">
+      ${icon(p.provider)}<span><b>${esc(p.name)}</b><small>${esc(p.balance.label)}</small></span>
+      <strong>${esc(p.balance.exact)}</strong>${icon("next")}
+    </button>`).join("")}</section>` : "";
+  const spares = apps.filter(p => p.reset_credits);
+  const credits = spares.length ? `<section class="panel"><h2>Reset credits</h2>
+    ${spares.map(p => `<button class="reset-row credits" ${details(p)}>
+      <span class="line">${icon(p.provider)}<b>${esc(p.name)}</b><b>${p.reset_credits.count} available</b>${icon("next")}</span>
+      ${creditSchedule(p.reset_credits)}
+    </button>`).join("")}</section>` : "";
   function group(restores, title) {
     const entries = view.resets.filter(r => r.restores === restores);
     if (!entries.length) return "";
@@ -255,9 +683,10 @@ function resets() {
       `<button class="line reset-row" data-open="${r.provider}" data-focus="reset-${r.provider}-${esc(r.at)}">
         ${icon(r.provider)}<span><b>${esc(r.what)}</b><small>${esc(r.when)}</small></span>${icon("next")}</button>`).join("")}</section>`;
   }
-  return heading("Upcoming resets", "Local time · Soonest first within each group")
+  return heading("Credits &amp; resets", "Expiry and reset times are local")
+    + funds + (provider("claude") ? claudeConsole() + claudeResets() : "") + credits
     + group(true, "Restores access") + group(false, "Quota resets")
-    + (view.resets.length ? "" : '<div class="empty">No upcoming resets confirmed.</div>');
+    + (view.resets.length ? "" : '<div class="empty">No automatic resets confirmed.</div>');
 }
 
 function settings() {
@@ -286,13 +715,16 @@ function settings() {
 
 function customize() {
   const pin = display.tray;
+  const balanceName = prefs.apps.find(a => a.id === display.widget_balance)?.name;
   const apps = ordered(view.providers,"provider");
   const pinned = pin && provider(pin.provider)?.limits.find(l => matches(pin,provider(pin.provider),l));
   return heading("Customize quotas") + switcher() + `<section class="panel">
-    <div class="setting"><span><b>Tray and widget</b><small>${pin ?
+    <div class="setting"><span><b>${balanceName ? "Tray" : "Tray and widget"}</b><small>${pin ?
       esc((prefs.apps.find(a => a.id === pin.provider)?.name || "") + " · " + (pinned?.label || "Quota unavailable")) :
-      "Shows how many apps are ready. Pin a quota below to show its percentage."}</small></span>
+      "Shows how many apps are ready. Pin a quota to show its percentage."}</small></span>
     ${pin ? '<button class="action" data-act="unpin" data-focus="unpin">Unpin</button>' : ""}</div>
+    ${balanceName ? `<div class="setting"><span><b>Widget</b><small>${esc(balanceName)} · Credit balance</small></span>
+      <button class="action" data-balance="${display.widget_balance}" data-focus="unpin-balance">Unpin</button></div>` : ""}
   </section>
   <p class="hint">Choose what appears in the overview and mini view. All limits still count toward availability.</p>
   ${apps.map((p,i) => `<section class="panel choices"><div class="line">${icon(p.provider)}<b>${esc(p.name)}</b>
@@ -302,6 +734,7 @@ function customize() {
     </select>
     ${["up","down"].map((dir,k) => `<button class="icon" data-move="${k ? 1 : -1}" data-index="${i}" data-focus="${p.provider}-${dir}" aria-label="Move ${esc(p.name)} ${dir}" ${disabled(k ? i===apps.length-1 : !i)}>${icon(dir)}</button>`).join("")}
     </div>
+    ${p.balance ? `<div class="choice line"><span>${esc(p.balance.label)} · ${esc(p.balance.value)}</span>${balancePin(p)}</div>` : ""}
     ${p.limits.map(l => `<div class="choice line">
       <label><input type="checkbox" data-quota="${esc(l.id)}" data-provider="${p.provider}" data-focus="show-${p.provider}-${esc(l.id)}" ${checked(!isHidden(p,l))}>${esc(l.label)}</label>
       ${pinButton(p,l)}</div>`).join("") || '<p>No quotas reported yet.</p>'}
@@ -337,13 +770,15 @@ function fit() {
   if (!visible || !view) return;
   const height = Math.ceil(root.getBoundingClientRect().height);
   const mode = page === dock ? dock : dock ? "expanded" : "tray";
-  const key = mode === dock ? mode : mode + "-" + height;
+  const api = mode === "widget" && !!root.querySelector(".widget-api");
+  const key = mode === dock ? mode + (api ? "-api" : "") : mode + "-" + height;
   if (!height || key === lastSize) return;
   lastSize = key;
-  invoke("fit", { height, mode }).catch(report);
+  invoke("fit", { height, mode, api }).catch(report);
 }
 
 function go(next, id = null) {
+  apiExpanded = false;
   if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
   page = next;
@@ -434,7 +869,17 @@ async function changeDisplay(change) {
 }
 
 function act(d) {
-  if (d.open) return go("detail", d.open);
+  if (d.console === "plan_usage") resetError = "";
+  if (d.console) return invoke("open_claude_console", {page: d.console});
+  if (d.act === "sync-resets" || d.act === "clear-resets") {
+    updateResets(d.act === "clear-resets").catch(report);
+    return;
+  }
+  if (["sync-credits","clear-credits","connect-comet","stop-comet"].includes(d.act)) {
+    updateCredits(d.act).catch(report);
+    return;
+  }
+  if (d.open || d.jump) return go("detail", d.open || d.jump);
   if (d.style) return changeDisplay(o => o.style = d.style);
   if (d.move) return changeDisplay(o => {
     const ids = ordered(view.providers, "provider").map(p => p.provider);
@@ -442,21 +887,37 @@ function act(d) {
     [ids[i], ids[j]] = [ids[j], ids[i]];
     o.order = ids;
   });
+  if (d.balance) return changeDisplay(o => {
+    o.widget_balance = o.widget_balance === d.balance ? null : d.balance;
+  });
   if (d.pin) return changeDisplay(o => {
     const same = o.tray?.provider === d.provider && o.tray.limit === d.pin;
     o.tray = same ? null : {provider: d.provider, limit: d.pin};
+    if (!same) o.widget_balance = null;
   });
   switch (d.act) {
+    case "focus-quotas": return changeDisplay(o => o.focus_quotas = !o.focus_quotas);
+    case "time-mode": return changeDisplay(o => o.reset_clock = !o.reset_clock);
+    case "manage-api":
+      apiExpanded = !apiExpanded;
+      return;
     case "settings": case "customize": case "resets": case "mini": return go(d.act);
     case "minimize": return minimize();
     case "restore": return restore();
+    case "open-api":
+      suspended = null;
+      go("detail", "claude");
+      apiExpanded = true;
+      render();
+      root.querySelector(".console-links")?.scrollIntoView({block:"start"});
+      return;
     case "done": case "expand": return go("overview");
     case "back": return back();
     case "check-one": case "check": return invoke("check_now", {provider: d.act === "check" ? null : current});
     case "fold": activityOpen = !activityOpen; return;
     case "hide": case "quit": return invoke(d.act);
     case "unpin": return changeDisplay(o => o.tray = null);
-    case "defaults": return changeDisplay(o => Object.assign(o, {style:"bars", overrides:{}, hidden:[], order:[], tray:null}));
+    case "defaults": return changeDisplay(o => Object.assign(o, {style:"bars", overrides:{}, hidden:[], order:[], tray:null, widget_balance:null, claude_widget:"off", focus_quotas:false, reset_clock:false}));
   }
 }
 
@@ -464,6 +925,7 @@ async function change(el) {
   const { id, value, checked, dataset: d } = el;
   if (id === "period") period = Number(value);
   if (id === "chart") charted = value;
+  if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
   if (id === "theme") return changeDisplay(o => o.theme = value);
   if (id === "alerts") return changeDisplay(o => o.alerts = Number(value) || null);
   if (id === "interval") {
@@ -531,6 +993,7 @@ function openPage(target) {
   visible = true;
   if (target === "widget") dock = "widget";
   page = target;
+  apiExpanded = false;
   suspended = null;
   historyKey = "";
   document.scrollingElement.scrollTop = 0;
@@ -538,13 +1001,20 @@ function openPage(target) {
 }
 
 async function start() {
+  let earlyConsole;
   await Promise.all([
     listen("roomleft://changed", refresh),
+    listen("roomleft://console", ({payload}) => {
+      if (!prefs) { earlyConsole = payload; return; }
+      applyConsole(payload);
+      if (visible) render();
+    }),
     listen("roomleft://hidden", () => { visible = false; }),
     listen("roomleft://collapse", collapse),
     listen("roomleft://shown", ({payload}) => openPage(payload)),
   ]);
   prefs = await invoke("get_preferences");
+  if (earlyConsole) applyConsole(earlyConsole);
   display = prefs.display;
   if (prefs.opening || visible) await openPage(prefs.opening || page);
   new ResizeObserver(fit).observe(root);

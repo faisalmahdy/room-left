@@ -23,6 +23,16 @@ pub enum Theme {
     Dark,
 }
 
+/// Optional second reading beside the normal floating widget.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeWidget {
+    #[default]
+    Off,
+    Balance,
+    Promotional,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Quota {
     pub provider: ProviderId,
@@ -37,7 +47,13 @@ pub struct Display {
     pub theme: Theme,
     pub order: Vec<ProviderId>,
     pub hidden: Vec<Quota>,
+    /// Narrow only the overview without changing the monitored quotas.
+    pub focus_quotas: bool,
+    pub reset_clock: bool,
     pub tray: Option<Quota>,
+    /// A balance replaces the widget reading without changing the tray percentage.
+    pub widget_balance: Option<ProviderId>,
+    pub claude_widget: ClaudeWidget,
     pub alerts: Option<u8>,
 }
 
@@ -109,6 +125,19 @@ mod tests {
         let mut d: Display =
             serde_json::from_str(r#"{"style":"rings","overrides":{"grok":"blocks"}}"#).unwrap();
         assert!(d.validate().is_ok());
+        assert_eq!(d.widget_balance, None);
+        assert_eq!(d.claude_widget, ClaudeWidget::Off);
+        assert!(!d.focus_quotas && !d.reset_clock);
+        d.focus_quotas = true;
+        d.reset_clock = true;
+        let loaded: Display = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        assert!(loaded.focus_quotas && loaded.reset_clock);
+        d.widget_balance = Some(ProviderId::Grok);
+        d.claude_widget = ClaudeWidget::Balance;
+        assert_eq!(serde_json::to_value(&d).unwrap()["widget_balance"], "grok");
+        assert_eq!(serde_json::to_value(&d).unwrap()["claude_widget"], "balance");
+        let promo: Display = serde_json::from_str(r#"{"claude_widget":"promotional"}"#).unwrap();
+        assert_eq!(promo.claude_widget, ClaudeWidget::Promotional);
         assert_eq!(serde_json::to_value(&d).unwrap()["overrides"]["grok"], "blocks");
         d.alerts = Some(99);
         assert!(d.validate().is_err());

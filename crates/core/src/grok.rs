@@ -82,11 +82,25 @@ struct Billing {
 #[serde(rename_all = "camelCase")]
 struct Config {
     credit_usage_percent: Option<f64>,
+    prepaid_balance: Option<Value>,
     current_period: Option<Period>,
     #[serde(default)]
     product_usage: Vec<Product>,
     billing_period_start: Option<String>,
     billing_period_end: Option<String>,
+}
+
+// Grok's Cent message uses US cents. Proto3 may omit a zero-valued val.
+// Spending caps and product percentages are unrelated to purchased funds.
+fn prepaid_balance(raw: &Value) -> Option<CreditBalance> {
+    let cents = match raw.as_object()? {
+        obj if obj.is_empty() => 0,
+        obj => match obj.get("val")? {
+            Value::String(s) => s.parse::<u64>().ok()?,
+            n => n.as_u64()?,
+        },
+    };
+    Some(CreditBalance::PrepaidUsdCents(cents))
 }
 
 #[derive(Deserialize)]
@@ -151,6 +165,7 @@ pub fn read(body: &Value, now: DateTime<Utc>) -> Result<Reading, ReadError> {
 
     Ok(Reading {
         plan: billing.subscription_tier,
+        credits: config.prepaid_balance.as_ref().and_then(prepaid_balance),
         split,
         ..Reading::new(
             now,
@@ -193,6 +208,7 @@ mod tests {
     fn reads_the_captured_answer() {
         let body: Value = serde_json::from_str(FIXTURE).unwrap();
         let reading = read(&body, now()).unwrap();
+        assert_eq!(reading.credits, Some(CreditBalance::PrepaidUsdCents(0)));
         assert_eq!(reading.windows.len(), 1);
         let week = &reading.windows[0];
         assert_eq!((week.id.as_str(), week.kind), ("weekly", WindowKind::Weekly));
@@ -203,6 +219,26 @@ mod tests {
         assert_eq!(reading.split[0].text, "Grok Bot");
         assert_eq!(reading.split[0].share, 99.0);
         assert_eq!(reading.plan, None);
+    }
+
+    #[test]
+    fn prepaid_funds_are_independent_of_usage_and_spending_caps() {
+        for (raw, cents) in [
+            (json!({"val": 1234}), Some(1234)),
+            (json!({"val": "5"}), Some(5)),
+            (json!({}), Some(0)),
+            (json!({"val": -1}), None),
+            (json!({"val": 7.5}), None),
+            (json!({"val": null}), None),
+            (json!({"unrelated": 0}), None),
+            (json!(null), None),
+        ] {
+            let mut body: Value = serde_json::from_str(FIXTURE).unwrap();
+            body["config"]["prepaidBalance"] = raw;
+            let reading = read(&json!({"result": body}), now()).unwrap();
+            assert_eq!(reading.credits, cents.map(CreditBalance::PrepaidUsdCents));
+            assert_eq!(reading.windows[0].used, 100.0);
+        }
     }
 
     #[test]
@@ -222,6 +258,7 @@ mod tests {
         assert_eq!(reading.windows[0].used, 0.0);
         assert_eq!(reading.windows[0].kind, WindowKind::Monthly);
         assert_eq!(reading.plan.as_deref(), Some("SuperGrok"));
+        assert_eq!(reading.credits, None);
     }
 
     #[test]
