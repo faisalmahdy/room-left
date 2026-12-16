@@ -13,12 +13,15 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
 use super::{amounts, Balance, ConsolePage};
-use crate::{engine::Engine, exec};
+use crate::{
+    engine::{Engine, Settings},
+    exec,
+};
 
 const PERIOD: Duration = Duration::from_secs(15 * 60);
 const WORKER: &str = concat!(include_str!("billing.cjs"), "\nmain();");
 const MISSING: &str = "Comet and Node.js are required for automatic sync.";
-const RETRY: &str = "Couldn’t refresh Billing. Room Left will try again in 15 minutes.";
+const RETRY: &str = "Couldn’t refresh Billing. Try syncing again later.";
 const SIGN_IN: &str = "Sign in again in the Room Left Comet window, then close it.";
 
 struct Installation {
@@ -132,12 +135,24 @@ struct Runtime {
     checking: bool,
 }
 
+fn automatic_billing(settings: &Settings) -> bool {
+    settings.console_auto && !settings.manual_only() && !settings.off.contains(&ProviderId::Claude)
+}
+
 impl Runtime {
     fn reset(&mut self, phase: Phase) {
         self.generation += 1;
         self.next = None;
         self.message = None;
         self.phase = phase;
+    }
+
+    // Keep the Comet connection available for Sync even when all timers are off.
+    fn scheduled(&self, settings: &Settings) -> Option<Duration> {
+        if !automatic_billing(settings) {
+            return None;
+        }
+        self.due()
     }
 
     fn due(&self) -> Option<Duration> {
@@ -271,6 +286,12 @@ impl Comet {
         });
     }
 
+    async fn wait_for_pause(&self) {
+        while automatic_billing(&self.engine.settings()) {
+            self.wake.notified().await;
+        }
+    }
+
     async fn check(&self, app: &AppHandle, manual: bool) -> Result<Balance, String> {
         let (generation, auto) = {
             let mut state = self.runtime.lock().unwrap();
@@ -278,7 +299,7 @@ impl Comet {
             if settings.off.contains(&ProviderId::Claude)
                 || state.checking
                 || state.window.is_some()
-                || (!manual && (!settings.console_auto || state.due() != Some(Duration::ZERO)))
+                || (!manual && state.scheduled(&settings) != Some(Duration::ZERO))
             {
                 return Err("A Claude sync is already running or paused.".into());
             }
@@ -288,7 +309,19 @@ impl Comet {
         };
         let result = if auto {
             match &self.installation {
-                Some(installation) => installation.read().await,
+                Some(installation) if manual => installation.read().await,
+                Some(installation) => tokio::select! {
+                    biased;
+                    _ = self.wait_for_pause() => {
+                        let mut state = self.runtime.lock().unwrap();
+                        if state.finish_check(generation) {
+                            state.reset(Phase::Ready);
+                        }
+                        self.publish(app, &state);
+                        return Err("Automatic sync paused.".into());
+                    }
+                    result = installation.read() => result,
+                },
                 None => Err(MISSING.into()),
             }
         } else {
@@ -366,6 +399,10 @@ pub async fn sync_claude_credits(app: AppHandle) -> Result<Balance, String> {
     app.state::<Comet>().check(&app, true).await
 }
 
+pub fn interval_changed(app: &AppHandle) {
+    app.state::<Comet>().wake.notify_one();
+}
+
 pub fn tracking_changed(app: &AppHandle) {
     let service = app.state::<Comet>();
     let mut state = service.runtime.lock().unwrap();
@@ -406,7 +443,7 @@ pub fn start(app: &AppHandle) {
             let _ = service.open_window(&app, ConsolePage::Billing);
         }
         loop {
-            let delay = service.runtime.lock().unwrap().due();
+            let delay = service.runtime.lock().unwrap().scheduled(&service.engine.settings());
             match delay {
                 None => service.wake.notified().await,
                 Some(Duration::ZERO) => {
@@ -424,6 +461,19 @@ pub fn start(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_mode_keeps_comet_connected_without_startup_checks_or_retries() {
+        let mut settings = Settings { console_auto: true, ..Settings::default() };
+        let mut state = Runtime::default();
+        for phase in [Phase::Ready, Phase::Error] {
+            state.reset(phase);
+            settings.interval_secs = 0;
+            assert_eq!(state.scheduled(&settings), None);
+            settings.interval_secs = 300;
+            assert_eq!(state.scheduled(&settings), Some(Duration::ZERO));
+        }
+    }
 
     #[test]
     fn only_ready_or_transient_errors_retry_automatically() {

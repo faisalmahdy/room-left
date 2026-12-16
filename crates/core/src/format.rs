@@ -46,13 +46,13 @@ pub fn failure_hint(provider: ProviderId, failure: &Failure) -> String {
         FailureKind::SignedOut => {
             format!("Run \"{}\" in a terminal, then check again.", provider.sign_in())
         }
-        FailureKind::TimedOut => "Room Left will try again automatically.".into(),
+        FailureKind::TimedOut => "The check timed out. Try again in a moment.".into(),
         FailureKind::SpentTokens => format!(
             "The last check used tokens, and reading usage should be free. Room Left has stopped checking {} on its own. Update {cli}, then check again.",
             provider.name()
         ),
         FailureKind::Unreadable | FailureKind::Failed if failure.detail.is_empty() => {
-            "Room Left will try again automatically.".into()
+            "Try checking again in a moment.".into()
         }
         FailureKind::Unreadable | FailureKind::Failed => failure.detail.clone(),
     }

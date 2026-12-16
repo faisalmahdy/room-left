@@ -331,16 +331,19 @@ function consoleWidgetSetting() {
 function cometControls({available, enabled, phase}) {
   if (!available && !enabled) return "";
   const setup = phase === "setup";
+  const manual = prefs.interval_secs === 0;
   const reconnect = enabled || phase === "signin";
   const label = setup ? "Waiting for Comet" : phase === "signin" ? "Sign-in required"
-    : phase === "paused" ? "Auto-sync paused" : enabled ? "Comet · Every 15 min" : "Auto-sync every 15 min";
+    : phase === "paused" ? "Sync paused"
+    : manual ? (enabled ? "Comet · Manual" : "Manual sync")
+    : enabled ? "Comet · Every 15 min" : "Auto-sync every 15 min";
   return `<div class="line comet-controls">
     <small role="status" class="${enabled && phase === "ready" ? "connected" : ""}">${label}</small>
     ${available && !setup ? `<button class="link" data-act="connect-comet" data-focus="connect-comet"
       title="Sign in once, choose your organization, then close the separate Comet window"
       ${disabled(creditAction || phase === "syncing")}>${reconnect ? "Reconnect" : "Connect Comet"}</button>` : ""}
     ${enabled ? `<button class="link" data-act="stop-comet" data-focus="stop-comet"
-      title="Stop automatic checks and keep the saved balance" ${disabled(creditAction)}>Stop auto-sync</button>` : ""}
+      title="Disconnect Comet and keep the saved balance" ${disabled(creditAction)}>${manual ? "Disconnect" : "Stop auto-sync"}</button>` : ""}
   </div>`;
 }
 
@@ -368,7 +371,9 @@ function claudeConsole() {
   const checking = creditAction === "sync-credits" || sync.phase === "syncing";
   const setup = sync.phase === "setup";
   const notice = creditError || sync.message || ({
-    setup: sync.usage_open ? "Billing sync resumes when you close the Usage window."
+    setup: prefs.interval_secs === 0 ? (sync.usage_open ? "Close Usage, then click Sync to check Billing."
+      : "Sign in, close the Comet window, then click Sync.")
+      : sync.usage_open ? "Billing sync resumes when you close the Usage window."
       : "Sign in, choose your organization, then close the separate Comet window.",
     signin: "Reconnect Comet to sign in again.",
     error: "Couldn’t refresh the balance. Try syncing again."
@@ -494,7 +499,8 @@ function overview() {
   const ready = apps.filter(p => ["ready", "partial"].includes(p.availability)).length;
   const uninstalled = view.not_set_up.join(", ");
   const loading = apps.every(p => !p.observed_at && !p.failure);
-  const headline = loading ? "Checking apps…" : !ready ? (apps.some(p => p.availability === "unknown") ? "Status unknown" : "All limits reached")
+  const headline = loading && !checking && prefs.interval_secs === 0 ? "Refresh to see usage"
+    : loading ? "Checking apps…" : !ready ? (apps.some(p => p.availability === "unknown") ? "Status unknown" : "All limits reached")
     : ready === apps.length && ready > 1 ? `All ${ready} ready` : `${ready} of ${apps.length} ready`;
   const next = nextEvent();
   const focus = display.focus_quotas, clock = display.reset_clock;
@@ -502,7 +508,7 @@ function overview() {
   return `<div class="horizon">
     <header>
       ${icon("logo")}<h1>Room Left</h1>
-      ${button("check", "Check all now (F5)", "check", disabled(checking))}
+      ${button("check", "Refresh all (F5)", "check", disabled(checking))}
       ${button("mini", "Show floating widget", "mini", disabled(!apps.length))}
       ${button("settings", "Settings")}
       ${minimizeButton()}
@@ -749,8 +755,11 @@ function settings() {
       <input type="checkbox" role="switch" data-app="${a.id}" data-focus="app-${a.id}" ${checked(a.tracked)}></label>`).join("")}
   </section>
   <section class="panel">
-    <label class="setting">Check every<select id="interval" data-focus="interval">
-      ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>${n} minutes</option>`).join("")}
+    <label class="setting"><span>Refresh${prefs.interval_secs === 0
+      ? "<small>Press F5 to check quotas. Use Sync for Claude API credits.</small>" : ""}</span>
+      <select id="interval" data-focus="interval" aria-label="Refresh">
+      <option value="0" ${selected(prefs.interval_secs===0)}>Manual</option>
+      ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>Every ${n} minutes</option>`).join("")}
     </select></label>
     <label class="setting"><span>Quota alerts<small>Low, critical (5%) and refilled after empty. Requires the installed Windows app.</small></span>
       <select id="alerts" data-focus="alerts">${[0,10,20,30].map(n => `<option value="${n}" ${selected(n===(display.alerts||0))}>${n ? n + "% left" : "Off"}</option>`).join("")}</select></label>

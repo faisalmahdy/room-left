@@ -158,8 +158,10 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
 }
 
 #[tauri::command]
-fn set_interval(engine: State<'_, Arc<Engine>>, secs: u64) -> Result<(), String> {
-    engine.set_interval(secs)
+fn set_interval(app: AppHandle, engine: State<'_, Arc<Engine>>, secs: u64) -> Result<(), String> {
+    engine.set_interval(secs)?;
+    comet::interval_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]

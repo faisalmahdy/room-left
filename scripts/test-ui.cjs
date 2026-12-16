@@ -47,7 +47,7 @@ function setup() {
   const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
     claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.5.1", console_balance:null, claude_resets:null,
+    autostart:false, interval_secs:300, version:"0.5.2", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
   const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
   window.__TAURI__ = {
@@ -535,7 +535,27 @@ async function run() {
     await appearance("light","glass");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await page.selectOption("#alerts","20");
+    await page.selectOption("#interval","0");
+    assert.equal(await page.evaluate(() => fixture.prefs.interval_secs),0);
+    await page.getByText("Press F5 to check quotas.", {exact:false}).waitFor();
+    await action("back");
+    await show("overview");
+    await page.evaluate(() => fixture.events["roomleft://changed"]());
+    assert.equal(await page.evaluate(() => fixture.check),undefined);
+    await action("check");
+    assert.deepEqual(await page.evaluate(() => fixture.check),{provider:null});
+    await click(".provider[data-open=claude]");
+    await page.keyboard.press("F5");
+    assert.deepEqual(await page.evaluate(() => fixture.check),{provider:"claude"});
+    await consoleUpdate("ready",null,null);
+    await page.getByText("Comet · Manual").waitFor();
+    await assertCount("[data-act=sync-credits]:enabled",1);
+    await consoleUpdate("missing",null,null);
+    await action("back");
+    await action("settings");
+    assert.equal(await page.inputValue("#interval"),"0");
     await page.selectOption("#interval","900");
+    assert.equal(await page.evaluate(() => fixture.prefs.interval_secs),900);
     await click("#autostart");
     assert.equal((await pref()).alerts,20);
     await checkLogos(".setting", reordered);

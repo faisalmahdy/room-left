@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows and Android
 
-**[Download Room Left 0.5.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/RoomLeft_0.5.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.5.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.2/RoomLeft_0.5.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Android 0.1.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Android-0.1.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/SHA256SUMS.txt)
 
@@ -53,7 +53,7 @@ is still available.
 
 ## Desktop widget
 
-In the Windows 0.5.1 build, open **Settings → Appearance** to follow Windows
+On Windows, open **Settings → Appearance** to follow Windows
 or choose **Light** or **Dark**. Turn off **Glass background** for a solid
 surface. The same finish applies to the dashboard, floating widget and button.
 
@@ -136,7 +136,8 @@ and Node.js in their standard install locations.
 1. Click **Connect Comet**. Room Left opens a separate Comet window.
 2. Sign in to Claude Console there. Select the organization linked to your plan
    and check that its balances appear on Billing.
-3. Close that window. Room Left checks immediately and then every 15 minutes
+3. Close that window. In **Manual** mode, click **Sync** to check the balance.
+   With scheduled refreshes, Room Left checks immediately and then every 15 minutes
    while running, even when the widget is minimized and your usual browser is
    closed. **Sync** runs an extra check. **Reconnect** lets you switch
    organizations or sign back in if the session expires.
@@ -275,8 +276,15 @@ and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
-Each provider checks independently, every five minutes by default and shortly
-after a known reset or credit expiry. Failures or readings older than 15 minutes dim the old
+Choose **Settings → Refresh → Manual** to pause all Windows background checks,
+including startup, retries, checks after a reset and Claude Billing sync.
+Use **Refresh all** or **F5** on the dashboard, or **Check now** in the tray.
+On an app's details page, **F5** checks just that app. For Claude API credits,
+click **Sync** in Claude Console. Countdown timers keep using saved readings.
+
+With a schedule, each provider checks independently, every five minutes by
+default and shortly after a known reset or credit expiry.
+Failures or readings older than 15 minutes dim the old
 figures. Passed resets hide the old percentage until there is a new reading.
 Unavailable apps do not count as ready. Apps with no installed CLI and no
 prior reading are listed separately.

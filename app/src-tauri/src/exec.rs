@@ -142,8 +142,8 @@ pub fn home() -> Option<PathBuf> {
 }
 
 /// Finds a provider's official CLI: on `PATH` first, then where its installers
-/// put it. npm installs a `.cmd` shim next to the real binary; for Claude Code
-/// the binary is preferred so no `cmd.exe` sits in between.
+/// put it. For Claude Code and Codex prefer the binary behind the npm shim
+/// so no `cmd.exe` sits in between.
 pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
     let name = match provider {
         ProviderId::Claude => "claude",
@@ -191,7 +191,43 @@ pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
             candidates.push(dir.join(name));
         }
         if let Some(found) = candidates.into_iter().find(|c| c.is_file()) {
+            #[cfg(windows)]
+            if provider == ProviderId::Codex && found.extension() == Some(OsStr::new("cmd")) {
+                return Some(codex_from_shim(&found, std::env::consts::ARCH).unwrap_or(found));
+            }
             return Some(found);
+        }
+    }
+    None
+}
+
+// The npm launcher spawns another console process from Node, which can flash
+// even when the original cmd.exe has CREATE_NO_WINDOW. Only follow a recognized
+// npm shim in the directory that already won PATH resolution.
+#[cfg(windows)]
+fn codex_from_shim(shim: &Path, arch: &str) -> Option<PathBuf> {
+    let platform = match arch {
+        "x86_64" => "codex-win32-x64",
+        "aarch64" => "codex-win32-arm64",
+        _ => return None,
+    };
+    if shim.metadata().ok()?.len() > 8192 {
+        return None;
+    }
+    let script = std::fs::read_to_string(shim).ok()?;
+    if !script.contains(r"%dp0%\node_modules\@openai\codex\bin\codex.js") {
+        return None;
+    }
+    let package = shim.parent()?.join(r"node_modules\@openai\codex");
+    let vendor = format!(r"vendor\{arch}-pc-windows-msvc");
+    let native = package.join(r"node_modules\@openai").join(platform);
+    for root in [native, package] {
+        // Earlier packages put the executable under codex/ instead of bin/.
+        for location in [r"bin\codex.exe", r"codex\codex.exe"] {
+            let path = root.join(&vendor).join(location);
+            if path.is_file() {
+                return Some(path);
+            }
         }
     }
     None
@@ -244,5 +280,36 @@ mod job {
                 CloseHandle(self.0);
             }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn npm_codex_uses_the_matching_native_package_or_falls_back_to_the_shim() {
+        let dir = std::env::temp_dir().join(format!("roomleft npm {}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let shim = dir.join("codex.cmd");
+        let package = dir.join(r"node_modules\@openai\codex");
+        let x64 = package
+            .join(r"node_modules\@openai\codex-win32-x64")
+            .join(r"vendor\x86_64-pc-windows-msvc\bin\codex.exe");
+        let arm = package.join(r"vendor\aarch64-pc-windows-msvc\codex\codex.exe");
+        fs::create_dir_all(x64.parent().unwrap()).unwrap();
+        fs::write(&x64, []).unwrap();
+        fs::write(&shim, "custom launcher").unwrap();
+        assert_eq!(codex_from_shim(&shim, "x86_64"), None);
+        let script = r#"node "%dp0%\node_modules\@openai\codex\bin\codex.js" %*"#;
+        fs::write(&shim, script).unwrap();
+        assert_eq!(codex_from_shim(&shim, "x86_64"), Some(x64));
+        assert_eq!(codex_from_shim(&shim, "aarch64"), None);
+        assert_eq!(codex_from_shim(&shim, "x86"), None);
+        fs::create_dir_all(arm.parent().unwrap()).unwrap();
+        fs::write(&arm, []).unwrap();
+        assert_eq!(codex_from_shim(&shim, "aarch64"), Some(arm));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

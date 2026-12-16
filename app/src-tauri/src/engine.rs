@@ -1,4 +1,4 @@
-//! Owns the readings. The engine checks each provider on a schedule, keeps the
+//! Owns the readings. The engine checks each provider on request or on a schedule, keeps the
 //! last good reading when a check fails, and saves what it knows so a restart
 //! starts from the last reading instead of from nothing. Providers are checked
 //! independently: a slow or broken one never delays the others. All of it runs
@@ -6,7 +6,7 @@
 
 mod history;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -40,6 +40,7 @@ const RESET_GRACE: chrono::TimeDelta = chrono::TimeDelta::seconds(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
+    /// Zero disables automatic checks, including the initial read on startup.
     pub interval_secs: u64,
     /// Providers the person has turned off.
     #[serde(default)]
@@ -54,6 +55,16 @@ pub struct Settings {
     pub claude_resets: Option<ResetSnapshot>,
     #[serde(default)]
     pub console_auto: bool,
+}
+
+impl Settings {
+    pub fn manual_only(&self) -> bool {
+        self.interval_secs == 0
+    }
+
+    fn set_interval(&mut self, secs: u64) {
+        self.interval_secs = if secs == 0 { 0 } else { secs.max(MIN_INTERVAL_SECS) };
+    }
 }
 
 fn read_optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
@@ -84,23 +95,45 @@ impl Default for Settings {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Request {
+    TrackingEnabled,
+    RefreshAll,
+    RefreshOne,
+}
+
 #[derive(Default)]
 struct Inner {
     snapshot: Snapshot,
     settings: Settings,
     failures_in_a_row: HashMap<ProviderId, u32>,
-    requested: HashSet<ProviderId>,
+    requested: HashMap<ProviderId, Request>,
 }
 
 impl Inner {
     /// A manual request can resume a token-use pause only when the person
     /// explicitly picked this provider. "Refresh all" leaves it paused.
-    fn request(&mut self, id: ProviderId, explicit: bool) -> bool {
+    fn request(&mut self, id: ProviderId, request: Request) -> bool {
         let state = self.snapshot.provider_mut(id);
-        !self.settings.off.contains(&id)
-            && !state.checking
-            && (!state.paused || explicit)
-            && self.requested.insert(id)
+        if self.settings.off.contains(&id)
+            || state.checking
+            || (state.paused && request != Request::RefreshOne)
+            || (self.settings.manual_only() && request == Request::TrackingEnabled)
+        {
+            return false;
+        }
+        // A click can upgrade a queued automatic check to a manual one.
+        match self.requested.get(&id) {
+            None | Some(Request::TrackingEnabled) => {
+                self.requested.insert(id, request);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn manual_request(&self, id: ProviderId) -> bool {
+        matches!(self.requested.get(&id), Some(Request::RefreshOne | Request::RefreshAll))
     }
 
     /// None parks a watcher until a settings change or an explicit request.
@@ -113,13 +146,14 @@ impl Inner {
         now: DateTime<Utc>,
     ) -> Option<Duration> {
         let state = self.snapshot.providers.iter().find(|p| p.provider == id)?;
-        let requested = self.requested.contains(&id);
-        if self.settings.off.contains(&id) || (state.paused && !requested) {
+        if self.settings.off.contains(&id)
+            || ((state.paused || self.settings.manual_only()) && !self.manual_request(id))
+        {
             return None;
         }
         let Some(elapsed) = elapsed else { return Some(Duration::ZERO) };
         let spacing = MANUAL_SPACING.saturating_sub(elapsed);
-        if requested {
+        if self.requested.contains_key(&id) {
             return Some(spacing);
         }
         let interval = Duration::from_secs(self.settings.interval_secs);
@@ -177,7 +211,7 @@ impl Engine {
             provider.checking = false;
         }
         let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
-        settings.interval_secs = settings.interval_secs.max(MIN_INTERVAL_SECS);
+        settings.set_interval(settings.interval_secs);
         let history = Mutex::new(History::load(&data_dir, &snapshot));
         Arc::new(Self {
             inner: Mutex::new(Inner { snapshot, settings, ..Inner::default() }),
@@ -231,7 +265,7 @@ impl Engine {
     }
 
     pub fn set_interval(&self, secs: u64) -> Result<(), String> {
-        self.change_settings(|settings| settings.interval_secs = secs.max(MIN_INTERVAL_SECS))?;
+        self.change_settings(|settings| settings.set_interval(secs))?;
         for wake in self.wakes.values() {
             wake.notify_one();
         }
@@ -247,7 +281,7 @@ impl Engine {
         })?;
         let mut inner = self.inner.lock().unwrap();
         if !inner.settings.off.contains(&provider) {
-            inner.request(provider, false);
+            inner.request(provider, Request::TrackingEnabled);
         } else {
             inner.requested.remove(&provider);
         }
@@ -273,8 +307,9 @@ impl Engine {
     /// Asks for a check now: of one provider, or of all. Also the way out of a paused state.
     pub fn check_now(&self, provider: Option<ProviderId>) {
         let mut inner = self.inner.lock().unwrap();
+        let request = if provider.is_some() { Request::RefreshOne } else { Request::RefreshAll };
         for id in ProviderId::ALL {
-            if provider.is_none_or(|target| target == id) && inner.request(id, provider.is_some()) {
+            if provider.is_none_or(|target| target == id) && inner.request(id, request) {
                 self.wakes[&id].notify_one();
             }
         }
@@ -294,15 +329,16 @@ impl Engine {
     async fn watch(&self, id: ProviderId, changed: &(dyn Fn() + Send + Sync)) {
         let mut last_check: Option<Instant> = None;
         loop {
-            let delay = {
+            let (delay, manual) = {
                 let mut inner = self.inner.lock().unwrap();
                 let delay = inner.delay(id, last_check.map(|at| at.elapsed()), Utc::now());
+                let manual = inner.manual_request(id);
                 if delay == Some(Duration::ZERO) {
                     inner.requested.remove(&id);
                     inner.snapshot.provider_mut(id).checking = true;
                     inner.snapshot.revision += 1;
                 }
-                delay
+                (delay, manual)
             };
             let wake = self.wakes[&id].notified();
             match delay {
@@ -310,10 +346,10 @@ impl Engine {
                 Some(Duration::ZERO) => {
                     changed();
                     // Dropping the read closes its Windows job and ends the
-                    // CLI's process tree when tracking is switched off.
+                    // CLI's process tree when tracking or automatic checks stop.
                     tokio::select! {
                         biased;
-                        _ = self.disabled(id) => {
+                        _ = self.cancelled(id, manual) => {
                             self.update(|inner| inner.snapshot.provider_mut(id).checking = false);
                             last_check = None;
                         }
@@ -332,8 +368,14 @@ impl Engine {
         }
     }
 
-    async fn disabled(&self, id: ProviderId) {
-        while !self.inner.lock().unwrap().settings.off.contains(&id) {
+    async fn cancelled(&self, id: ProviderId, manual: bool) {
+        loop {
+            {
+                let inner = self.inner.lock().unwrap();
+                if inner.settings.off.contains(&id) || (!manual && inner.settings.manual_only()) {
+                    return;
+                }
+            }
             self.wakes[&id].notified().await;
         }
     }
@@ -489,10 +531,7 @@ impl Engine {
                 })
             }
             401 | 403 => Err(fail(FailureKind::SignedOut, "")),
-            429 => Err(fail(
-                FailureKind::Failed,
-                "Grok is rate limiting checks. Room Left will try again automatically.",
-            )),
+            429 => Err(fail(FailureKind::Failed, "Grok is rate limiting checks. Try again later.")),
             other => {
                 Err(fail(FailureKind::Failed, &format!("Grok answered with an error ({other}).")))
             }
@@ -644,8 +683,85 @@ mod tests {
         inner.snapshot.provider_mut(ID).failure =
             Some(Failure { at: now, kind: FailureKind::CliMissing, detail: String::new() });
         assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(MISSING_INTERVAL));
-        assert!(inner.request(ID, false));
+        assert!(inner.request(ID, Request::RefreshAll));
         assert_eq!(inner.delay(ID, elapsed, now), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn manual_mode_survives_reload_and_only_refresh_actions_schedule_checks() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        assert_eq!(engine.settings().interval_secs, DEFAULT_INTERVAL_SECS);
+        engine.set_interval(0).unwrap();
+        let engine = Engine::load(dir.0.clone());
+        assert!(engine.settings().manual_only());
+        let now = Utc::now();
+        engine.set_tracked(ID, false).unwrap();
+        engine.set_tracked(ID, true).unwrap();
+        for id in ProviderId::ALL {
+            assert_eq!(engine.inner.lock().unwrap().delay(id, None, now), None);
+        }
+        engine.check_now(Some(ID));
+        {
+            let mut inner = engine.inner.lock().unwrap();
+            assert_eq!(inner.delay(ID, None, now), Some(Duration::ZERO));
+            assert_eq!(inner.delay(ProviderId::Claude, None, now), None);
+            inner.requested.remove(&ID);
+            let elapsed = Some(Duration::from_secs(3600));
+            inner.snapshot.provider_mut(ID).reading =
+                Some(reading(now - TimeDelta::hours(1), now - RESET_GRACE, 100.0));
+            assert_eq!(inner.delay(ID, elapsed, now), None);
+            inner.snapshot.provider_mut(ID).failure =
+                Some(Failure { at: now, kind: FailureKind::TimedOut, detail: String::new() });
+            assert_eq!(inner.delay(ID, elapsed, now), None);
+        }
+        engine.check_now(None);
+        for id in ProviderId::ALL {
+            let inner = engine.inner.lock().unwrap();
+            assert_eq!(inner.delay(id, None, now), Some(Duration::ZERO));
+            assert_eq!(inner.delay(id, Some(Duration::ZERO), now), Some(MANUAL_SPACING));
+        }
+    }
+
+    #[test]
+    fn switching_to_manual_blocks_queued_tracking_checks_but_keeps_clicks() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let now = Utc::now();
+        let elapsed = Some(MANUAL_SPACING);
+        engine.set_tracked(ID, false).unwrap();
+        engine.set_tracked(ID, true).unwrap();
+        assert_eq!(engine.inner.lock().unwrap().delay(ID, elapsed, now), Some(Duration::ZERO));
+        engine.set_interval(0).unwrap();
+        assert_eq!(engine.inner.lock().unwrap().delay(ID, elapsed, now), None);
+        engine.check_now(Some(ID));
+        assert_eq!(engine.inner.lock().unwrap().delay(ID, elapsed, now), Some(Duration::ZERO));
+        engine.set_interval(1).unwrap();
+        assert_eq!(engine.settings().interval_secs, MIN_INTERVAL_SECS);
+        assert_eq!(
+            engine.inner.lock().unwrap().delay(ProviderId::Claude, None, now),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn switching_to_manual_interrupts_only_automatic_reads() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let automatic = engine.cancelled(ID, false);
+        tokio::pin!(automatic);
+        tokio::select! {
+            biased;
+            _ = &mut automatic => panic!("Automatic reads should be enabled initially"),
+            _ = std::future::ready(()) => {}
+        }
+        engine.set_interval(0).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), automatic).await.unwrap();
+        tokio::select! {
+            biased;
+            _ = engine.cancelled(ID, true) => panic!("Manual reads should remain enabled"),
+            _ = std::future::ready(()) => {}
+        }
     }
 
     #[test]
@@ -654,16 +770,16 @@ mod tests {
         let mut inner = Inner::default();
         inner.settings.off.push(ID);
         assert_eq!(inner.delay(ID, None, now), None);
-        assert!(!inner.request(ID, true));
+        assert!(!inner.request(ID, Request::RefreshOne));
         inner.settings.off.clear();
         inner.snapshot.provider_mut(ID).checking = true;
-        assert!(!inner.request(ID, true));
+        assert!(!inner.request(ID, Request::RefreshOne));
         inner.snapshot.provider_mut(ID).checking = false;
         inner.snapshot.provider_mut(ID).paused = true;
-        assert!(!inner.request(ID, false));
+        assert!(!inner.request(ID, Request::RefreshAll));
         assert_eq!(inner.delay(ID, None, now), None);
-        assert!(inner.request(ID, true));
-        assert!(!inner.request(ID, true));
+        assert!(inner.request(ID, Request::RefreshOne));
+        assert!(!inner.request(ID, Request::RefreshOne));
         assert_eq!(inner.delay(ID, Some(Duration::ZERO), now), Some(MANUAL_SPACING));
         assert_eq!(inner.delay(ID, None, now), Some(Duration::ZERO));
     }
@@ -728,7 +844,7 @@ mod tests {
     async fn disabling_interrupts_a_pending_read_but_editing_the_interval_does_not() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
-        let disabled = engine.disabled(ID);
+        let disabled = engine.cancelled(ID, false);
         tokio::pin!(disabled);
         engine.set_interval(900).unwrap();
         tokio::select! {
