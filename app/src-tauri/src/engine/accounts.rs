@@ -398,12 +398,18 @@ mod tests {
         tokio::task::yield_now().await;
         let work = engine.add_account(CODEX, "Second").unwrap();
         tokio::task::yield_now().await;
-        assert!(engine.view().providers.iter().all(|p| p.failure.is_none() && !p.checking));
+        // A clean PC has no Codex CLI. The dashboard moves that case into
+        // "Not set up", so observe the worker's result before view filtering.
+        let states = || engine.inner.lock().unwrap().snapshot.providers.clone();
+        assert!(states().iter().all(|p| p.failure.is_none() && !p.checking));
         engine.check_now(Some(work));
         tokio::time::timeout(Duration::from_secs(4), async {
             loop {
-                let view = engine.view();
-                if view.providers.iter().any(|p| p.provider == work && p.failure.is_some()) {
+                let rows = states();
+                let row = rows.iter().find(|p| p.provider == work).unwrap();
+                if let Some(failure) = &row.failure {
+                    assert!(matches!(failure.kind, FailureKind::CliMissing | FailureKind::SignedOut));
+                    assert!(!row.checking && row.reading.is_none());
                     break;
                 }
                 tokio::task::yield_now().await;
@@ -411,16 +417,14 @@ mod tests {
         })
         .await
         .unwrap();
-        assert!(engine
-            .view()
-            .providers
+        assert!(states()
             .iter()
             .filter(|p| p.provider != work)
-            .all(|p| p.failure.is_none() && p.observed_at.is_none()));
+            .all(|p| !p.checking && p.failure.is_none() && p.reading.is_none()));
         engine.remove_account(work).unwrap();
         engine.check_now(Some(work));
         tokio::task::yield_now().await;
-        assert!(!engine.view().providers.iter().any(|p| p.provider == work));
+        assert!(!states().iter().any(|p| p.provider == work));
         task.abort();
     }
 }
