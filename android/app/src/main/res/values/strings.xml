@@ -2,7 +2,7 @@
     <string name="app_name">Room Left</string>
     <string name="automatic_sync">Automatic sync</string>
     <string name="claude_weekly">Claude weekly limit</string>
-    <string name="claude_weekly_hint">Show the weekly limit for all models in the widget and Widget view. Turn off to show the lowest limit.</string>
+    <string name="claude_weekly_hint">Show each Claude account’s weekly limit for all models in the widget and Widget view. Turn off to show each account’s lowest limit.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0D181F</item>
         <item name="android:colorAccent">#60E1BC</item>

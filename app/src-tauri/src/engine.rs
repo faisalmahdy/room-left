@@ -4,9 +4,10 @@
 //! independently: a slow or broken one never delays the others. All of it runs
 //! whether or not the flyout is open; the window only ever looks at a snapshot.
 
+pub mod accounts;
 mod history;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,12 +16,12 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use roomleft_core::view::{present, View};
+use roomleft_core::view::{present_named, View};
 use roomleft_core::{
-    antigravity, claude, codex, grok, Failure, FailureKind, ProviderId, ReadError, Reading,
+    antigravity, claude, codex, grok, Failure, FailureKind, Provider, ProviderId, ReadError, Reading,
     Snapshot,
 };
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 use crate::display::Display;
 use crate::console::{resets::ResetSnapshot, Balance};
@@ -55,6 +56,8 @@ pub struct Settings {
     pub claude_resets: Option<ResetSnapshot>,
     #[serde(default)]
     pub console_auto: bool,
+    #[serde(default)]
+    pub accounts: accounts::Accounts,
 }
 
 impl Settings {
@@ -91,6 +94,7 @@ impl Default for Settings {
             console_balance: None,
             claude_resets: None,
             console_auto: false,
+            accounts: accounts::Accounts::default(),
         }
     }
 }
@@ -108,14 +112,18 @@ struct Inner {
     settings: Settings,
     failures_in_a_row: HashMap<ProviderId, u32>,
     requested: HashMap<ProviderId, Request>,
+    signing_in: Option<ProviderId>,
 }
 
 impl Inner {
     /// A manual request can resume a token-use pause only when the person
     /// explicitly picked this provider. "Refresh all" leaves it paused.
     fn request(&mut self, id: ProviderId, request: Request) -> bool {
-        let state = self.snapshot.provider_mut(id);
+        let Some(state) = self.snapshot.providers.iter().find(|row| row.provider == id) else {
+            return false;
+        };
         if self.settings.off.contains(&id)
+            || self.signing_in == Some(id)
             || state.checking
             || (state.paused && request != Request::RefreshOne)
             || (self.settings.manual_only() && request == Request::TrackingEnabled)
@@ -146,7 +154,8 @@ impl Inner {
         now: DateTime<Utc>,
     ) -> Option<Duration> {
         let state = self.snapshot.providers.iter().find(|p| p.provider == id)?;
-        if self.settings.off.contains(&id)
+        if self.signing_in == Some(id)
+            || self.settings.off.contains(&id)
             || ((state.paused || self.settings.manual_only()) && !self.manual_request(id))
         {
             return None;
@@ -192,7 +201,8 @@ impl Inner {
 
 pub struct Engine {
     inner: Mutex<Inner>,
-    wakes: HashMap<ProviderId, Notify>,
+    wake: watch::Sender<()>,
+    account_dir: PathBuf,
     data_dir: PathBuf,
     /// Serializes the snapshot write and its associated history append. The
     /// current view stays available while a background save is in progress.
@@ -203,19 +213,27 @@ pub struct Engine {
 }
 
 impl Engine {
+    #[cfg(test)]
     pub fn load(data_dir: PathBuf) -> Arc<Self> {
+        Self::load_with_accounts(data_dir.clone(), data_dir.join("test-codex"))
+    }
+
+    pub fn load_with_accounts(data_dir: PathBuf, account_dir: PathBuf) -> Arc<Self> {
         let _ = std::fs::create_dir_all(data_dir.join("workspace"));
+        let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
+        settings.set_interval(settings.interval_secs);
+        settings.accounts.normalise();
         let mut snapshot: Snapshot =
-            read_json::<Snapshot>(&data_dir.join("state.json")).unwrap_or_default().normalised();
+            read_json::<Snapshot>(&data_dir.join("state.json")).unwrap_or_default();
+        snapshot.normalise_for(&settings.accounts.ids());
         for provider in &mut snapshot.providers {
             provider.checking = false;
         }
-        let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
-        settings.set_interval(settings.interval_secs);
         let history = Mutex::new(History::load(&data_dir, &snapshot));
         Arc::new(Self {
             inner: Mutex::new(Inner { snapshot, settings, ..Inner::default() }),
-            wakes: ProviderId::ALL.iter().map(|id| (*id, Notify::new())).collect(),
+            wake: watch::channel(()).0,
+            account_dir,
             data_dir,
             history,
             http: OnceLock::new(),
@@ -225,13 +243,13 @@ impl Engine {
 
     /// What may be shown right now, for the providers that are switched on.
     pub fn view(&self) -> View {
-        let snapshot = {
+        let (snapshot, accounts) = {
             let inner = self.inner.lock().unwrap();
             let mut snapshot = inner.snapshot.clone();
             snapshot.providers.retain(|p| !inner.settings.off.contains(&p.provider));
-            snapshot
+            (snapshot, inner.settings.accounts.clone())
         };
-        present(&snapshot, Utc::now(), *chrono::Local::now().offset())
+        present_named(&snapshot, Utc::now(), *chrono::Local::now().offset(), |id| accounts.name(id))
     }
 
     pub fn settings(&self) -> Settings {
@@ -266,13 +284,14 @@ impl Engine {
 
     pub fn set_interval(&self, secs: u64) -> Result<(), String> {
         self.change_settings(|settings| settings.set_interval(secs))?;
-        for wake in self.wakes.values() {
-            wake.notify_one();
-        }
+        self.wake.send_replace(());
         Ok(())
     }
 
     pub fn set_tracked(&self, provider: ProviderId, tracked: bool) -> Result<(), String> {
+        if !self.settings().accounts.ids().contains(&provider) {
+            return Err("Unknown subscription.".into());
+        }
         self.change_settings(|settings| {
             settings.off.retain(|p| *p != provider);
             if !tracked {
@@ -285,7 +304,7 @@ impl Engine {
         } else {
             inner.requested.remove(&provider);
         }
-        self.wakes[&provider].notify_one();
+        self.wake.send_replace(());
         Ok(())
     }
 
@@ -308,29 +327,51 @@ impl Engine {
     pub fn check_now(&self, provider: Option<ProviderId>) {
         let mut inner = self.inner.lock().unwrap();
         let request = if provider.is_some() { Request::RefreshOne } else { Request::RefreshAll };
-        for id in ProviderId::ALL {
-            if provider.is_none_or(|target| target == id) && inner.request(id, request) {
-                self.wakes[&id].notify_one();
+        for id in inner.settings.accounts.ids() {
+            if provider.is_none_or(|target| target == id) {
+                inner.request(id, request);
             }
         }
+        self.wake.send_replace(());
     }
 
     /// Runs until the app exits. `changed` is called after every change to the snapshot.
     pub async fn run(self: Arc<Self>, changed: impl Fn() + Send + Sync + 'static) {
-        let changed: &(dyn Fn() + Send + Sync) = &changed;
-        tokio::join!(
-            self.watch(ProviderId::Claude, changed),
-            self.watch(ProviderId::Codex, changed),
-            self.watch(ProviderId::Grok, changed),
-            self.watch(ProviderId::Antigravity, changed),
-        );
+        let changed = Arc::new(changed);
+        let mut workers = tokio::task::JoinSet::new();
+        let mut active = HashSet::new();
+        let mut events = self.wake.subscribe();
+        loop {
+            for id in self.settings().accounts.ids() {
+                if active.insert(id) {
+                    let engine = self.clone();
+                    let notify = changed.clone();
+                    workers.spawn(async move {
+                        engine.watch(id, notify.as_ref()).await;
+                        id
+                    });
+                }
+            }
+            tokio::select! {
+                _ = events.changed() => (),
+                Some(result) = workers.join_next() => {
+                    if let Ok(id) = result {
+                        active.remove(&id);
+                    }
+                }
+            }
+        }
     }
 
     async fn watch(&self, id: ProviderId, changed: &(dyn Fn() + Send + Sync)) {
         let mut last_check: Option<Instant> = None;
+        let mut events = self.wake.subscribe();
         loop {
             let (delay, manual) = {
                 let mut inner = self.inner.lock().unwrap();
+                if !inner.snapshot.providers.iter().any(|row| row.provider == id) {
+                    return;
+                }
                 let delay = inner.delay(id, last_check.map(|at| at.elapsed()), Utc::now());
                 let manual = inner.manual_request(id);
                 if delay == Some(Duration::ZERO) {
@@ -340,9 +381,9 @@ impl Engine {
                 }
                 (delay, manual)
             };
-            let wake = self.wakes[&id].notified();
+            let wake = events.changed();
             match delay {
-                None => wake.await,
+                None => { let _ = wake.await; }
                 Some(Duration::ZERO) => {
                     changed();
                     // Dropping the read closes its Windows job and ends the
@@ -369,6 +410,7 @@ impl Engine {
     }
 
     async fn cancelled(&self, id: ProviderId, manual: bool) {
+        let mut events = self.wake.subscribe();
         loop {
             {
                 let inner = self.inner.lock().unwrap();
@@ -376,7 +418,7 @@ impl Engine {
                     return;
                 }
             }
-            self.wakes[&id].notified().await;
+            let _ = events.changed().await;
         }
     }
 
@@ -419,22 +461,33 @@ impl Engine {
             ReadError::Unreadable(detail) => fail(FailureKind::Unreadable, detail),
         };
 
-        match id {
-            ProviderId::Claude => {
-                let out = exec::run(&cli, &claude::USAGE_ARGS, &workspace, READ_DEADLINE)
+        let home = self.account_home(id);
+        if let Some(home) = home.as_deref() {
+            if !self.has_login(id, home) {
+                return Err(fail(FailureKind::SignedOut, String::new()));
+            }
+            if id.provider == Provider::Antigravity {
+                exec::check_agy(&cli, &workspace, home).await
+                    .map_err(|detail| fail(FailureKind::Failed, detail))?;
+            }
+        }
+        let profile = home.as_deref().map(|dir| (id.provider, dir));
+        match id.provider {
+            Provider::Claude => {
+                let out = exec::run_profile(&cli, &claude::USAGE_ARGS, &workspace, READ_DEADLINE, profile)
                     .await
                     .map_err(from_exec)?;
                 let offset = *chrono::Local::now().offset();
                 claude::read(&out.stdout, &out.stderr, Utc::now(), offset).map_err(from_read)
             }
-            ProviderId::Antigravity => {
-                let out = exec::run(&cli, &antigravity::USAGE_ARGS, &workspace, READ_DEADLINE)
+            Provider::Antigravity => {
+                let out = exec::run_profile(&cli, &antigravity::USAGE_ARGS, &workspace, READ_DEADLINE, profile)
                     .await
                     .map_err(from_exec)?;
                 antigravity::read(&out.stdout, &out.stderr, Utc::now()).map_err(from_read)
             }
-            ProviderId::Codex => {
-                let answer = ask(&cli, &codex::SERVER_ARGS, &workspace, |mut session| async move {
+            Provider::Codex => {
+                let answer = ask(&cli, &codex::SERVER_ARGS, &workspace, profile, |mut session| async move {
                     session.send(&codex::initialize(1)).await?;
                     session.answer(1).await?;
                     session.send(&codex::initialized()).await?;
@@ -445,14 +498,20 @@ impl Engine {
                 .map_err(from_exec)?;
                 codex::read(&answer, Utc::now()).map_err(from_read)
             }
-            ProviderId::Grok => {
+            Provider::Grok => {
                 if self.grok_agent.load(Ordering::Relaxed) {
                     let answer =
-                        ask(&cli, &grok::AGENT_ARGS, &workspace, |mut session| async move {
+                        ask(&cli, &grok::AGENT_ARGS, &workspace, profile, |mut session| async move {
                             session.send(&grok::initialize(1)).await?;
                             session.answer(1).await?;
-                            session.send(&grok::request(2)).await?;
-                            session.answer(2).await
+                            session.send(&grok::current_request(2)).await?;
+                            let reply = session.answer(2).await?;
+                            if reply.pointer("/error/code").and_then(Value::as_i64) == Some(grok::METHOD_NOT_FOUND) {
+                                session.send(&grok::request(3)).await?;
+                                session.answer(3).await
+                            } else {
+                                Ok(reply)
+                            }
                         })
                         .await;
                     match answer {
@@ -469,7 +528,7 @@ impl Engine {
                         Err(_) => {}
                     }
                 }
-                self.read_grok_billing().await
+                self.read_grok_billing(home.as_deref()).await
             }
         }
     }
@@ -477,12 +536,16 @@ impl Engine {
     /// The route for Grok CLIs without `x.ai/billing`: the billing endpoint the
     /// CLI itself calls, with the sign-in it saved. One GET, no redirects, and
     /// the token is never written or logged.
-    async fn read_grok_billing(&self) -> Result<Reading, Failure> {
+    async fn read_grok_billing(&self, profile: Option<&Path>) -> Result<Reading, Failure> {
         let fail =
             |kind, detail: &str| Failure { kind, detail: detail.to_string(), at: Utc::now() };
-        let auth = exec::home()
-            .map(|home| home.join(".grok").join("auth.json"))
-            .and_then(|path| std::fs::read_to_string(path).ok());
+        // Never read the primary Grok sign-in as a fallback for an extra slot.
+        let directory = match profile {
+            Some(dir) => Some(dir.to_path_buf()),
+            None => std::env::var_os("GROK_HOME").filter(|value| !value.is_empty())
+                .map(PathBuf::from).or_else(|| exec::home().map(|h| h.join(".grok"))),
+        };
+        let auth = directory.and_then(|dir| std::fs::read_to_string(dir.join("auth.json")).ok());
         let Some(credential) = auth.as_deref().and_then(grok::credential) else {
             return Err(fail(FailureKind::SignedOut, ""));
         };
@@ -565,12 +628,12 @@ impl Engine {
 }
 
 /// Starts a CLI, holds a short JSON-RPC conversation with it, and ends it.
-async fn ask<F, Fut>(cli: &Path, args: &[&str], cwd: &Path, talk: F) -> Result<Value, ExecError>
+async fn ask<F, Fut>(cli: &Path, args: &[&str], cwd: &Path, profile: exec::Profile<'_>, talk: F) -> Result<Value, ExecError>
 where
     F: FnOnce(Session) -> Fut,
     Fut: std::future::Future<Output = Result<Value, ExecError>>,
 {
-    let session = Session::start(cli, args, cwd)?;
+    let session = Session::start(cli, args, cwd, profile)?;
     match tokio::time::timeout(Duration::from_secs(30), talk(session)).await {
         Ok(answer) => answer,
         Err(_) => Err(ExecError::TimedOut),
@@ -635,6 +698,7 @@ mod tests {
                 let _ = fs::remove_file(entry.path());
             }
             let _ = fs::remove_dir(self.0.join("workspace"));
+            let _ = fs::remove_dir_all(self.0.join("test-codex"));
             let _ = fs::remove_dir(&self.0);
         }
     }

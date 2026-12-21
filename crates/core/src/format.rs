@@ -43,6 +43,9 @@ pub fn failure_hint(provider: ProviderId, failure: &Failure) -> String {
     let cli = provider.cli();
     match failure.kind {
         FailureKind::CliMissing => format!("Install {cli} and sign in, then check again."),
+        FailureKind::SignedOut if provider.key().is_some() => {
+            "Open Settings → Accounts to sign in to this subscription.".into()
+        }
         FailureKind::SignedOut => {
             format!("Run \"{}\" in a terminal, then check again.", provider.sign_in())
         }

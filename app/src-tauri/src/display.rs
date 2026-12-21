@@ -66,7 +66,7 @@ impl Display {
         if self.alerts.is_some_and(|t| !matches!(t, 10 | 20 | 30)) {
             return Err("Choose a listed alert threshold.".into());
         }
-        if self.order.len() > ProviderId::ALL.len()
+        if self.order.len() > ProviderId::ALL.len() + crate::engine::accounts::MAX_EXTRA
             || self.order.iter().enumerate().any(|(i, id)| self.order[..i].contains(id))
         {
             return Err("Each app can appear only once.".into());
@@ -81,7 +81,7 @@ pub fn tray_content(view: &View, pin: Option<&Quota>) -> (Tray, Option<f64>, Str
     let Some(pin) = pin else { return (view.tray, None, view.tooltip.clone()) };
     let provider = view.providers.iter().find(|p| p.provider == pin.provider);
     let limit = provider.and_then(|p| p.limits.iter().find(|l| l.id == pin.limit));
-    let name = pin.provider.name();
+    let name = provider.map(|p| p.name.as_str()).unwrap_or_else(|| pin.provider.name());
     if let Some(l) = limit.filter(|l| l.state == LimitState::Live) {
         let text = format!("{name} · {} · {}\n{}\n{}", l.label, l.value, l.reset, view.tally);
         return (view.tray, l.left, text.chars().take(127).collect());

@@ -23,7 +23,7 @@
         android:layout_height="22dp"
         android:layout_marginTop="2dp"
         android:autoSizeMaxTextSize="20sp"
-        android:autoSizeMinTextSize="10sp"
+        android:autoSizeMinTextSize="8sp"
         android:autoSizeTextType="uniform"
         android:fontFamily="sans-serif-medium"
         android:fontFeatureSettings="tnum"

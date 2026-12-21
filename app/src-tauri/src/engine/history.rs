@@ -191,6 +191,10 @@ impl History {
         }
     }
 
+    pub(super) fn forget(&mut self, id: ProviderId) {
+        self.tracks.remove(&id);
+    }
+
     pub(super) fn series(&self, id: ProviderId, now: DateTime<Utc>) -> Vec<Series> {
         self.tracks.get(&id).into_iter().flatten().filter_map(|t| t.series(now)).collect()
     }

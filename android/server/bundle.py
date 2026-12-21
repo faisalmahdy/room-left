@@ -6,7 +6,7 @@ import sys
 def build():
     root = Path(__file__).resolve().parent
     files = {name: (root / name).read_text(encoding="utf-8")
-             for name in ("server.py", "check.py", "install.sh")}
+             for name in ("server.py", "check.py", "accounts.py", "install.sh")}
     return """#!/bin/sh
 # Room Left Linux server. Run as the signed-in account without sudo.
 # GPL-3.0-only  https://github.com/faisalmahdy/room-left
@@ -25,5 +25,5 @@ ROOM_LEFT_BUNDLE
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("Pass the output path for RoomLeft-Server-0.1.0.sh")
+        sys.exit("Pass the output path for RoomLeft-Server-0.2.1.sh")
     Path(sys.argv[1]).write_text(build(), encoding="utf-8", newline="\n")

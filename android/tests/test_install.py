@@ -26,6 +26,47 @@ ROUTE = {"TCP": {"8443": {"HTTPS": True}},
 
 
 class Install(unittest.TestCase):
+    def test_upgrade_preserves_provider_settings_and_routes_and_rolls_back(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(installer, "run", return_value="active") as command, \
+                patch.object(installer, "wait_ready") as ready, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            home = Path(tmp)
+            root = home / ".local/share/room-left"
+            unit = home / ".config/systemd/user" / installer.UNIT
+            with self.assertRaises(SystemExit):
+                installer.upgrade(script.parent, home)
+            command.assert_not_called()
+            root.mkdir(parents=True)
+            unit.parent.mkdir(parents=True)
+            unit.write_text(installer.SERVICE)
+            env = installer.environment(OWNER, "grok,codex", "/usr/bin:/custom")
+            (root / "service.env").write_bytes(env)
+            for name in ("server.py", "check.py"):
+                (root / name).write_text("# Previous version")
+            ready.side_effect = SystemExit("failed")
+            with self.assertRaisesRegex(SystemExit, "Restored"):
+                installer.upgrade(script.parent, home)
+            self.assertEqual((root / "server.py").read_text(), "# Previous version")
+            self.assertFalse((root / "accounts.py").exists())
+            ready.side_effect = None
+            command.reset_mock()
+            installer.upgrade(script.parent, home)
+            # A repeated upgrade does not restart an already up-to-date service.
+            installer.upgrade(script.parent, home)
+            for name in installer.SOURCES:
+                self.assertEqual((root / name).read_bytes(), (script.parent / name).read_bytes())
+            backups = list(root.glob("before-upgrade-*"))
+            self.assertEqual(len(backups), 2)  # Failed attempt and success, never a no-op.
+            for saved in backups:
+                self.assertEqual({f.name for f in saved.iterdir()}, {"check.py", "server.py"})
+                self.assertEqual((saved / "check.py").read_text(), "# Previous version")
+            self.assertEqual((root / "service.env").read_bytes(), env)
+            self.assertEqual(unit.read_text(), installer.SERVICE)
+            self.assertNotIn(OWNER, output.getvalue())
+            self.assertEqual([c.args[2] for c in command.call_args_list], ["show", "restart", "show"])
+            self.assertTrue(all(c.args[:2] == ("systemctl", "--user") for c in command.call_args_list))
+
     def test_owner_must_be_an_online_user(self):
         self.assertEqual(installer.identity(STATUS), (OWNER, ADDRESS))
         for overrides in [{"Tags": ["tag:service"]}, {"Online": False}, {"UserID": 8}]:

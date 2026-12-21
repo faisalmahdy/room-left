@@ -1,11 +1,14 @@
 """Read one signed-in CLI's quotas. No sign-in files, prompts, or user-supplied commands."""
 
+from contextlib import nullcontext
 import json
 import os
+from pathlib import Path
 import queue
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,6 +26,7 @@ COMMANDS = {
     # agy can still start user-configured MCP servers. Enable it only on a trusted host.
     "antigravity": ("agy", "-p", "/usage", "--output-format", "json"),
 }
+PROFILE_VARS = {"codex": "CODEX_HOME", "grok": "GROK_HOME", "claude": "CLAUDE_CONFIG_DIR"}
 SIGN_IN = re.compile(
     r"not (?:logged|signed) in|sign in|log ?in|unauth|401|invalid api key|oauth token", re.I
 )
@@ -82,7 +86,9 @@ def _grok(result):
     # An empty Cent object means zero. Never turn an invalid object into an empty one.
     if balance == {} or isinstance(balance, dict) and _fields(balance, "val"):
         config["prepaidBalance"] = _fields(balance, "val")
-    return {**_fields(result, "subscriptionTier"), "config": config}
+    # Newer Grok builds use snake_case. Keep the existing phone payload.
+    tier = result.get("subscriptionTier", result.get("subscription_tier"))
+    return {**_fields({"subscriptionTier": tier}, "subscriptionTier"), "config": config}
 
 
 def _rpc(provider, proc):
@@ -113,13 +119,13 @@ def _rpc(provider, proc):
         raise ValueError("No reply")
 
     if provider == "codex":
-        params = {"clientInfo": {"name": "roomleft", "title": "Room Left", "version": "0.1.0"}}
+        params = {"clientInfo": {"name": "roomleft", "title": "Room Left", "version": "0.2.1"}}
     else:
         params = {
             "protocolVersion": 1,
             "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False},
                                    "terminal": False},
-            "_meta": {"clientType": "roomleft", "clientVersion": "0.1.0",
+            "_meta": {"clientType": "roomleft", "clientVersion": "0.2.1",
                       "startupHints": {"nonInteractive": True, "skipGitStatus": True,
                                        "skipProjectLayout": True}},
         }
@@ -131,8 +137,13 @@ def _rpc(provider, proc):
         send("initialized")
         send("account/rateLimits/read", id=2)
     else:
-        send("x.ai/billing", id=2, params={})
+        send("_x.ai/billing", id=2, params={})
     answer = reply(2)
+    # Older versions only support the original method. Never retry other errors.
+    error = answer.get("error")
+    if provider == "grok" and isinstance(error, dict) and error.get("code") == -32601:
+        send("x.ai/billing", id=3, params={})
+        answer = reply(3)
     if "error" in answer:
         return _failure(answer["error"])
     data = (_codex if provider == "codex" else _grok)(answer["result"])
@@ -220,11 +231,52 @@ def _stop(proc):
     proc.wait(timeout=2)
 
 
-def _run(provider, command, cwd):
+def environment(home=None, provider="codex"):
+    """Use the same isolated environment for sign-in and every later check."""
+    if home is None:
+        return {k: v for k, v in os.environ.items() if k.upper() != "CLAUDECODE"
+                and not k.upper().endswith(("_API_KEY", "_TOKEN"))
+                and not k.upper().startswith("CLAUDE_CODE_")}
+    # Never forward default credentials, provider configuration or keyring selectors.
+    # A CLI that falls back to HOME must still stay inside this profile.
+    env = {k: v for k, v in os.environ.items() if k.upper() in {
+        "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMP", "TEMP", "TMPDIR",
+        "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SYSTEMROOT", "WINDIR"}}
+    home = Path(home)
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+               XDG_CACHE_HOME=str(home / ".cache"), XDG_DATA_HOME=str(home / ".local/share"),
+               XDG_STATE_HOME=str(home / ".local/state"))
+    if provider == "antigravity":
+        env.update(AGY_CLI_FORCE_FILE_TOKEN_STORAGE="1", AGY_ACP_FORCE_FILE_STORAGE="1")
+    else:
+        env[PROFILE_VARS[provider]] = str(home)
+    return env
+
+
+def grok_signed_in(home):
+    """Only check for the profile's own ordinary file, never read credentials."""
+    try:
+        return stat.S_ISREG((Path(home) / "auth.json").lstat().st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def agy_supports_profiles(cli, cwd, env):
+    """Reject older or unknown versions that may use the shared system keyring."""
+    result = subprocess.run([cli, "--version"], cwd=cwd, env=env, timeout=10,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    version = re.fullmatch(rb"(\d+)\.(\d+)\.(\d+)", result.stdout.strip())
+    return (result.returncode == 0 and version is not None
+            and tuple(map(int, version.groups())) >= (1, 5, 16))
+
+
+def _run(provider, command, cwd, home=None):
     interactive = provider in ("codex", "grok")
-    env = {k: v for k, v in os.environ.items() if k.upper() not in {
-        "CLAUDECODE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
-        "XAI_API_KEY", "GEMINI_API_KEY"} and not k.upper().startswith("CLAUDE_CODE_")}
+    env = environment(home, provider)
+    if home is not None and provider == "antigravity":
+        if not agy_supports_profiles(command[0], cwd, env):
+            return {"error": "failed"}
     proc = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=os.name != "nt",
                             stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -250,15 +302,36 @@ def _run(provider, command, cwd):
         _stop(proc)
 
 
-def collect(provider):
+def _workspace(provider):
+    if provider != "claude":
+        return tempfile.TemporaryDirectory(prefix="roomleft-")
+    # Claude creates a project record per working path even with session persistence off.
+    work = Path.home().resolve() / ".local/state/room-left/claude-work"
+    if work.resolve() != work:
+        raise OSError("Refusing a redirected Claude workspace")
+    work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = work.lstat()
+    if not stat.S_ISDIR(info.st_mode) or (os.name == "posix" and (
+            info.st_uid != os.geteuid() or info.st_mode & 0o077)):
+        raise OSError("Expected a private Claude workspace")
+    return nullcontext(work)
+
+
+def collect(provider, *, home=None):
     """Return a sanitized CLI envelope, or a small stable error object."""
     try:
+        if home is not None:
+            if not os.path.isabs(home):
+                return {"error": "failed"}
+            if (not os.path.isdir(home) or os.path.realpath(home) != os.fspath(home)
+                    or (provider == "grok" and not grok_signed_in(home))):
+                return {"error": "signed_out"}
         name, *args = COMMANDS[provider]
         path = shutil.which(name)
         if not path:
             return {"error": "missing"}
-        with tempfile.TemporaryDirectory(prefix="roomleft-") as work:
-            result = _run(provider, [os.path.abspath(path), *args], work)
+        with _workspace(provider) as work:
+            result = _run(provider, [os.path.abspath(path), *args], work, home)
         if len(json.dumps(result, allow_nan=False)) <= MAX_OUTPUT:
             return result
     except Exception:

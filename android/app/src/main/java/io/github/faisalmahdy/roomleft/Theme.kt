@@ -61,7 +61,7 @@ internal fun Context.text(value: String, size: Int = 14, color: Int = ink, bold:
         includeFontPadding = false
         gravity = Gravity.CENTER_VERTICAL
     }
-internal fun logoResource(id: String) = when (id) {
+internal fun logoResource(id: String) = when (providerOf(id)) {
     "codex" -> R.drawable.logo_codex
     "claude" -> R.drawable.logo_claude
     "grok" -> R.drawable.logo_grok

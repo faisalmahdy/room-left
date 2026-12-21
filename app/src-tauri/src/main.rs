@@ -59,7 +59,9 @@ struct Preferences {
 #[derive(Serialize)]
 struct App {
     id: ProviderId,
-    name: &'static str,
+    name: String,
+    label: Option<String>,
+    signed_in: Option<bool>,
     cli: &'static str,
     tracked: bool,
     installed: bool,
@@ -73,6 +75,39 @@ fn get_view(engine: State<'_, Arc<Engine>>) -> View {
 #[tauri::command]
 fn check_now(engine: State<'_, Arc<Engine>>, provider: Option<ProviderId>) {
     engine.check_now(provider);
+}
+
+fn accounts_changed(app: &AppHandle) {
+    refresh_tray(app);
+    let _ = app.emit("roomleft://changed", ());
+}
+
+#[tauri::command]
+fn add_account(app: AppHandle, engine: State<'_, Arc<Engine>>, provider: ProviderId, label: String) -> Result<ProviderId, String> {
+    let id = engine.add_account(provider, &label)?;
+    accounts_changed(&app);
+    Ok(id)
+}
+
+#[tauri::command]
+fn rename_account(app: AppHandle, engine: State<'_, Arc<Engine>>, provider: ProviderId, label: String) -> Result<(), String> {
+    engine.rename_account(provider, &label)?;
+    accounts_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_account(app: AppHandle, engine: State<'_, Arc<Engine>>, provider: ProviderId) -> Result<(), String> {
+    engine.remove_account(provider)?;
+    accounts_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn login_account(app: AppHandle, engine: State<'_, Arc<Engine>>, provider: ProviderId) -> Result<(), String> {
+    let result = engine.login_account(provider).await;
+    accounts_changed(&app);
+    result
 }
 
 #[tauri::command]
@@ -135,6 +170,15 @@ fn get_history(engine: State<'_, Arc<Engine>>, provider: ProviderId) -> Vec<engi
 #[tauri::command]
 fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preferences {
     let settings = engine.settings();
+    let apps = settings.accounts.ids().into_iter().map(|id| App {
+        id,
+        name: settings.accounts.name(id),
+        label: settings.accounts.label(id).map(str::to_owned),
+        signed_in: engine.signed_in(id),
+        cli: id.cli(),
+        tracked: !settings.off.contains(&id),
+        installed: exec::find_cli(id).is_some(),
+    }).collect();
     Preferences {
         opening: *app.state::<Flyout>().opening.lock().unwrap(),
         interval_secs: settings.interval_secs,
@@ -144,16 +188,7 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         console_sync: comet::status(&app),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: app.package_info().version.to_string(),
-        apps: ProviderId::ALL
-            .iter()
-            .map(|id| App {
-                id: *id,
-                name: id.name(),
-                cli: id.cli(),
-                tracked: !settings.off.contains(id),
-                installed: exec::find_cli(*id).is_some(),
-            })
-            .collect(),
+        apps,
     }
 }
 
@@ -388,6 +423,10 @@ fn main() {
             get_view,
             check_now,
             get_preferences,
+            add_account,
+            rename_account,
+            remove_account,
+            login_account,
             get_history,
             set_tracked,
             set_display,
@@ -399,7 +438,10 @@ fn main() {
             quit
         ])
         .setup(move |app| {
-            let engine = Engine::load(app.path().app_data_dir()?);
+            let engine = Engine::load_with_accounts(
+                app.path().app_data_dir()?,
+                app.path().app_local_data_dir()?,
+            );
             app.manage(engine.clone());
             comet::start(app.handle());
             build_tray(app.handle())?;

@@ -18,6 +18,7 @@ import time
 PORT = 38761
 TARGET = f"http://127.0.0.1:{PORT}"
 UNIT = "room-left.service"
+SOURCES = ("check.py", "accounts.py", "server.py")
 PROVIDERS = {"codex": "codex", "claude": "claude", "grok": "grok", "antigravity": "agy"}
 CONFLICT = "A Serve or Funnel route conflicts with Room Left. Check ports 8443 and 38761."
 SYSTEMD = "Cannot manage the user service. Run in a signed-in Linux session with systemd --user."
@@ -129,6 +130,52 @@ def wait_ready():
     raise SystemExit("Room Left did not start. Check systemctl --user status room-left.service.")
 
 
+def upgrade(source, home):
+    """Replace only the managed reader. Leave the service unit, owner and proxy alone."""
+    root = home / ".local/share/room-left"
+    unit = home / ".config/systemd/user" / UNIT
+    env = root / "service.env"
+    if (root.is_symlink() or unit.is_symlink() or env.is_symlink()
+            or not unit.is_file() or not env.is_file()
+            or not unit.read_text().startswith("# Managed by Room Left\n")
+            or any((root / name).is_symlink() for name in SOURCES)):
+        raise SystemExit("No managed Room Left installation found. Use --providers for first setup.")
+    updated = {root / name: (source / name).read_bytes() for name in SOURCES}
+    original = {file: file.read_bytes() if file.exists() else None for file in updated}
+    for file, content in updated.items():
+        compile(content, str(file), "exec")
+    active = systemctl("show", "--property=ActiveState", "--value", UNIT)
+    if active not in ("active", "inactive", "failed"):
+        raise SystemExit("Room Left is changing state. Try the upgrade again shortly.")
+    if updated != original:
+        # Keep local collector fixes recoverable even if the new service starts
+        # successfully but a particular provider no longer works.
+        backup = Path(tempfile.mkdtemp(prefix="before-upgrade-", dir=root))
+        for file, content in original.items():
+            if content is not None:
+                write(backup / file.name, content)
+        print(f"Backed up previous reader code in {backup}")
+        try:
+            for file, content in updated.items():
+                write(file, content)
+            if active == "active":
+                systemctl("restart", UNIT)
+                wait_ready()
+        except (OSError, SystemExit):
+            for file, content in original.items():
+                if content is None:
+                    file.unlink(missing_ok=True)
+                else:
+                    write(file, content)
+            if active == "active":
+                systemctl("restart", UNIT)
+            raise SystemExit("Upgrade failed. Restored the previous Room Left files.") from None
+    print("Room Left is up to date. Your phone's connection is unchanged.")
+    if active != "active":
+        print("To start the reader, run systemctl --user start room-left.service.")
+    print("Add a subscription with python3 -I ~/.local/share/room-left/accounts.py add work Work")
+
+
 def install(source, home, providers):
     owner, address = identity(status())
     route = existing_route(status("serve"), address)
@@ -150,7 +197,7 @@ def install(source, home, providers):
         cli = PROVIDERS[name]
         if not shutil.which(cli, path=path):
             print(f"{cli} is missing. Checks will retry after installation.", file=sys.stderr)
-    files = {name: (source / name).read_bytes() for name in ("check.py", "server.py")}
+    files = {name: (source / name).read_bytes() for name in SOURCES}
     try:
         if not route:
             with socket.socket() as sock:
@@ -187,15 +234,22 @@ def install(source, home, providers):
 
 def main():
     parser = argparse.ArgumentParser(prog="sh install.sh", allow_abbrev=False)
-    parser.add_argument("--providers", required=True, help="Choose from codex,claude,grok,antigravity")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--providers", help="Choose from codex,claude,grok,antigravity")
+    mode.add_argument("--upgrade", action="store_true", help="Update a managed server in place")
     args = parser.parse_args(sys.argv[2:])
-    names = args.providers.split(",")
-    if not set(names) <= PROVIDERS.keys() or len(set(names)) != len(names):
-        parser.error("Provide a comma-separated list of distinct supported providers.")
+    if not args.upgrade:
+        names = args.providers.split(",")
+        if not set(names) <= PROVIDERS.keys() or len(set(names)) != len(names):
+            parser.error("Provide a comma-separated list of distinct supported providers.")
     if not sys.platform.startswith("linux") or sys.version_info < (3, 10) or os.geteuid() == 0:
         raise SystemExit("Run as a regular Linux user with Python 3.10+ and systemd, without sudo.")
     try:
-        install(Path(sys.argv[1]).resolve().parent, Path.home(), args.providers)
+        source = Path(sys.argv[1]).resolve().parent
+        if args.upgrade:
+            upgrade(source, Path.home())
+        else:
+            install(source, Path.home(), args.providers)
     except (ValueError, TypeError, AttributeError, KeyError):
         raise SystemExit("Could not verify the Tailscale configuration. Check its status.") from None
     except OSError:

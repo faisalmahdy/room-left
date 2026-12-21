@@ -1,8 +1,8 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows and Android
 
-**[Download Room Left 0.5.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.5.2/RoomLeft_0.5.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.5.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.6.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/RoomLeft_0.6.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Android 0.1.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Android-0.1.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/SHA256SUMS.txt)
+**[Download Android 0.2.1 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Android-0.2.1-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -23,7 +23,7 @@ tools. Android and Windows share the Rust quota readers.
 
 Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
-on an always-on Linux host. Existing users can keep their working sync service.
+on an always-on Linux host. For multiple accounts, [upgrade the sync service in place](android/README.md#multiple-subscriptions).
 
 ## Get started on Windows
 
@@ -37,6 +37,34 @@ on an always-on Linux host. Existing users can keep their working sync service.
    Left back. The tray still shows live availability or a pinned quota. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
+
+### Multiple subscriptions
+
+Windows 0.6.1 can track **four additional accounts** across Claude, Codex,
+Grok Build and Antigravity. For example, use one extra account per provider,
+or keep two work accounts and a personal account under Claude alone.
+Existing Codex sign-ins, names, pins and readings carry forward.
+
+1. Open **Settings → Accounts** and select a provider. You can name the
+   default account **Personal** without changing your CLI login.
+2. Select **Add account**, enter a nickname such as **Work**, then select
+   **Add & sign in**. Choose the other account in the provider’s browser
+   window. Nicknames can repeat across providers.
+3. Open the widget again and click **Refresh** beside that account.
+   Manual refresh stays manual. Limits, balances, history and pins are
+   tracked separately for each account.
+
+Each additional login uses a dedicated local CLI profile. Antigravity
+requires `agy` 1.5.16 or later with isolated file storage. If the app cannot
+confirm an empty profile, it stops before starting that login.
+Claude Console balances and browser-synced resets belong to the default
+Claude account only. CLI checks use the account shown on the card.
+
+Renaming only changes the label. To switch to a different subscription,
+add a new entry. Removing an extra account deletes its Room Left profile
+and pins. Earlier readings can remain in the rotating history log until
+it expires. Sign-ins stay on the computer where you created them.
+For Android, [add the account on the Linux host](android/README.md#multiple-subscriptions).
 
 ### Upgrading from Sisa 0.3.0
 
@@ -261,7 +289,7 @@ at an even pace.
 |---|---|
 | Claude | Claude Code's `claude -p "/usage"` report for quotas. Optional [Usage page sync](#reset-credits) for saved resets and [Comet or one-time sync](#sync-claude-api-credits) for Console balances. |
 | Codex / ChatGPT | `codex app-server` using `account/rateLimits/read` |
-| Grok | `grok agent stdio` using `x.ai/billing`. If unavailable, Room Left reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
+| Grok | `grok agent stdio` using `_x.ai/billing` or the legacy `x.ai/billing` method. If unavailable, Room Left reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
 | Antigravity | `agy -p "/usage" --output-format json`. This CLI may start configured MCP servers during a check. |
 
 Room Left checks the accounts currently signed in through those tools. It has no

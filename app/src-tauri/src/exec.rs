@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use roomleft_core::ProviderId;
+use roomleft_core::{Provider, ProviderId};
 
 pub struct Output {
     pub stdout: String,
@@ -41,6 +41,117 @@ fn command(program: &Path, args: &[&str], cwd: &Path) -> tokio::process::Command
     command
 }
 
+/// Login and quota checks use exactly the same child-only environment.
+pub type Profile<'a> = Option<(Provider, &'a Path)>;
+
+fn profile_command(
+    program: &Path, args: &[&str], cwd: &Path, profile: Profile<'_>,
+) -> tokio::process::Command {
+    let Some((provider, home)) = profile else { return command(program, args, cwd) };
+    let mut child = command(program, &[], cwd);
+    for key in std::env::vars_os().map(|(k, _)| k) {
+        let upper = key.to_string_lossy().to_ascii_uppercase();
+        if ["CLAUDE_", "ANTHROPIC_", "CODEX_", "OPENAI_", "CHATGPT_", "GROK_", "XAI_",
+            "AGY_", "ANTIGRAVITY_", "GEMINI_", "GOOGLE_", "CLOUDSDK_"]
+            .iter().any(|prefix| upper.starts_with(prefix))
+        {
+            child.env_remove(key);
+        }
+    }
+    // Also redirect home-directory fallback on older CLI builds.
+    child.env("HOME", home).env("USERPROFILE", home);
+    match provider {
+        Provider::Codex => {
+            child.env("CODEX_HOME", home).args(["-c", "cli_auth_credentials_store=\"file\""]);
+        }
+        Provider::Claude => {
+            child.env("CLAUDE_CONFIG_DIR", home);
+        }
+        Provider::Grok => {
+            child.env("GROK_HOME", home);
+        }
+        Provider::Antigravity => {
+            // Isolate the Google CLI's files AND opt out of the shared OS keyring.
+            child.env("XDG_CONFIG_HOME", home.join("config"))
+                .env("XDG_CACHE_HOME", home.join("cache"))
+                .env("XDG_DATA_HOME", home.join("data"))
+                .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+                .env("AGY_ACP_FORCE_FILE_STORAGE", "1");
+        }
+    }
+    child.args(args);
+    child
+}
+
+const LOGIN_MARKER: &str = ".roomleft-signed-in";
+
+pub fn has_login(provider: Provider, home: &Path) -> bool {
+    let filename = match provider {
+        Provider::Codex | Provider::Grok => "auth.json",
+        Provider::Claude | Provider::Antigravity => LOGIN_MARKER,
+    };
+    std::fs::symlink_metadata(home.join(filename)).is_ok_and(|file| file.is_file())
+}
+
+fn supports_agy_profiles(text: &str) -> bool {
+    let mut parts = text.trim().trim_start_matches('v').split('.');
+    let mut number = || parts.next().and_then(|n| n.parse::<u32>().ok());
+    matches!((number(), number(), number()), (Some(a), Some(b), Some(c)) if (a,b,c) >= (1,5,16))
+}
+
+pub async fn check_agy(cli: &Path, cwd: &Path, home: &Path) -> Result<(), String> {
+    let profile = Some((Provider::Antigravity, home));
+    let version = run_profile(cli, &["--version"], cwd, Duration::from_secs(8), profile).await;
+    if version.is_ok_and(|out| supports_agy_profiles(&out.stdout)) {
+        Ok(())
+    } else {
+        Err("Update Antigravity CLI to 1.5.16 or later to use a separate account.".into())
+    }
+}
+
+// Keep CLI login URLs, account details and status output out of Room Left.
+async fn exit_code(mut cmd: tokio::process::Command, seconds: u64) -> Result<i32, String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(|_| "Couldn’t start the sign-in tool.")?;
+    let status = tokio::time::timeout(Duration::from_secs(seconds), child.wait()).await
+        .map_err(|_| "Sign-in timed out. Select Sign in to try again.")?
+        .map_err(|_| "Couldn’t finish sign-in.")?;
+    status.code().ok_or_else(|| "Sign-in was interrupted.".into())
+}
+
+pub async fn login(id: ProviderId, home: &Path, cwd: &Path) -> Result<(), String> {
+    let cli = find_cli(id).ok_or_else(|| format!("Install {} before signing in.", id.cli()))?;
+    let isolated = |args: &[&str]| profile_command(&cli, args, cwd, Some((id.provider, home)));
+    let (login, status): (&[&str], &[&str]) = match id.provider {
+        Provider::Codex => (&["login"], &[]),
+        Provider::Grok => (&["login", "--oauth"], &[]),
+        Provider::Claude => (&["auth", "login", "--claudeai"], &["auth", "status"]),
+        Provider::Antigravity => {
+            check_agy(&cli, cwd, home).await?;
+            (&["login"], &["login", "--status"])
+        }
+    };
+    let known = has_login(id.provider, home);
+    if !known && !status.is_empty() && exit_code(isolated(status), 15).await? != 1 {
+        return Err(format!("Couldn’t verify a separate {} profile. No sign-in started.", id.name()));
+    }
+    // The official browser flow starts only from an explicit user action.
+    if exit_code(isolated(login), 180).await? != 0
+        || (!status.is_empty() && exit_code(isolated(status), 15).await? != 0)
+    {
+        return Err(format!("{} didn’t finish signing in. Choose your other account and try again.", id.cli()));
+    }
+    if !status.is_empty() && !known {
+        // A zero-byte flag keeps rendering Settings independent of CLI calls.
+        std::fs::File::create_new(home.join(LOGIN_MARKER))
+            .map_err(|_| "Couldn’t save sign-in status.")?;
+    }
+    if !has_login(id.provider, home) {
+        return Err(format!("{} didn’t save a separate sign-in.", id.cli()));
+    }
+    Ok(())
+}
+
 /// Runs a command to completion and returns what it printed.
 pub async fn run(
     program: &Path,
@@ -48,7 +159,13 @@ pub async fn run(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<Output, ExecError> {
-    let mut command = command(program, args, cwd);
+    run_profile(program, args, cwd, timeout, None).await
+}
+
+pub async fn run_profile(
+    program: &Path, args: &[&str], cwd: &Path, timeout: Duration, profile: Profile<'_>,
+) -> Result<Output, ExecError> {
+    let mut command = profile_command(program, args, cwd, profile);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = command.spawn().map_err(|e| ExecError::Spawn(e.to_string()))?;
     #[cfg(windows)]
@@ -77,9 +194,9 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(program: &Path, args: &[&str], cwd: &Path) -> Result<Session, ExecError> {
+    pub fn start(program: &Path, args: &[&str], cwd: &Path, profile: Profile<'_>) -> Result<Session, ExecError> {
         use tokio::io::AsyncBufReadExt;
-        let mut command = command(program, args, cwd);
+        let mut command = profile_command(program, args, cwd, profile);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = command.spawn().map_err(|e| ExecError::Spawn(e.to_string()))?;
         #[cfg(windows)]
@@ -145,11 +262,11 @@ pub fn home() -> Option<PathBuf> {
 /// put it. For Claude Code and Codex prefer the binary behind the npm shim
 /// so no `cmd.exe` sits in between.
 pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
-    let name = match provider {
-        ProviderId::Claude => "claude",
-        ProviderId::Codex => "codex",
-        ProviderId::Grok => "grok",
-        ProviderId::Antigravity => "agy",
+    let name = match provider.provider {
+        Provider::Claude => "claude",
+        Provider::Codex => "codex",
+        Provider::Grok => "grok",
+        Provider::Antigravity => "agy",
     };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
@@ -177,7 +294,7 @@ pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
         let mut candidates = Vec::new();
         if cfg!(windows) {
             candidates.push(dir.join(format!("{name}.exe")));
-            if provider == ProviderId::Claude {
+            if provider.provider == Provider::Claude {
                 candidates.push(
                     dir.join("node_modules")
                         .join("@anthropic-ai")
@@ -192,7 +309,8 @@ pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
         }
         if let Some(found) = candidates.into_iter().find(|c| c.is_file()) {
             #[cfg(windows)]
-            if provider == ProviderId::Codex && found.extension() == Some(OsStr::new("cmd")) {
+            if provider.provider == Provider::Codex
+                && found.extension() == Some(OsStr::new("cmd")) {
                 return Some(codex_from_shim(&found, std::env::consts::ARCH).unwrap_or(found));
             }
             return Some(found);
@@ -287,6 +405,31 @@ mod job {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn each_login_and_check_uses_its_own_profile() {
+        let dir = Path::new(r"C:\test data\Room Left\profile");
+        for (brand, setting) in [
+            (Provider::Codex, "CODEX_HOME"),
+            (Provider::Claude, "CLAUDE_CONFIG_DIR"),
+            (Provider::Grok, "GROK_HOME"),
+            (Provider::Antigravity, "USERPROFILE"),
+        ] {
+            for action in ["login", "usage"] {
+                let command = profile_command(Path::new("fixture.exe"), &[action], dir, Some((brand, dir)));
+                let env = command.as_std().get_envs().collect::<std::collections::HashMap<_, _>>();
+                assert_eq!(env.get(OsStr::new(setting)), Some(&Some(dir.as_os_str())));
+                assert_eq!(env.get(OsStr::new("HOME")), Some(&Some(dir.as_os_str())));
+                if brand == Provider::Antigravity {
+                    assert_eq!(env.get(OsStr::new("AGY_CLI_FORCE_FILE_TOKEN_STORAGE")), Some(&Some(OsStr::new("1"))));
+                }
+            }
+        }
+        assert!(!supports_agy_profiles("1.5.15"));
+        assert!(!supports_agy_profiles("unknown"));
+        assert!(supports_agy_profiles("1.5.16\n"));
+        assert!(supports_agy_profiles("1.5.30"));
+    }
 
     #[test]
     fn npm_codex_uses_the_matching_native_package_or_falls_back_to_the_shim() {

@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -14,7 +15,9 @@ import check
 class Checks(unittest.TestCase):
     def probe(self, name, script):
         command = (sys.executable, "-I", "-c", script)
-        with patch.dict(check.COMMANDS, {name: command}, clear=True):
+        with tempfile.TemporaryDirectory() as home, \
+                patch.object(Path, "home", return_value=Path(home).resolve()), \
+                patch.dict(check.COMMANDS, {name: command}, clear=True):
             return check.collect(name)
 
     def usage(self, name, **overrides):
@@ -40,7 +43,7 @@ print('{"id":9,"result":{"accountId":"private"}}', flush=True)
 print('{"id":1,"result":{}}', flush=True)
 if "jsonrpc" in init:
     assert not init["params"]["clientCapabilities"]["terminal"]
-    assert json.loads(input()) == {"id":2,"jsonrpc":"2.0","method":"x.ai/billing","params":{}}
+    assert json.loads(input()) == {"id":2,"jsonrpc":"2.0","method":"_x.ai/billing","params":{}}
 else:
     assert json.loads(input()) == {"method":"initialized"}
     assert json.loads(input()) == {"id":2,"method":"account/rateLimits/read"}
@@ -76,6 +79,22 @@ print(""" + repr(json.dumps({"id": 2, **response})) + ", flush=True)\ninput()")
         bad = self.rpc("grok", {"result": {"config": {"prepaidBalance": {"unexpected": 25}}}})
         self.assertNotIn("prepaidBalance", bad["result"]["config"])
 
+    def test_grok_tier_and_legacy_billing_fallback(self):
+        modern = self.rpc("grok", {"result": {"config": {}, "subscription_tier": "Example"}})
+        self.assertEqual(modern, {"id": 2, "result": {"config": {}, "subscriptionTier": "Example"}})
+        legacy = self.probe("grok", r"""
+import json
+assert json.loads(input())["method"] == "initialize"
+print('{"id":1,"result":{}}', flush=True)
+assert json.loads(input())["method"] == "_x.ai/billing"
+print('{"id":2,"error":{"code":-32601}}', flush=True)
+assert json.loads(input()) == {"id":3,"jsonrpc":"2.0","method":"x.ai/billing","params":{}}
+print('{"id":3,"result":{"config":{},"subscriptionTier":"Example"}}', flush=True)
+""")
+        self.assertEqual(legacy, modern)
+        self.assertEqual(self.rpc("grok", {"error": {"code": 401, "message": "Log in"}}),
+                         {"error": "signed_out"})
+
     def test_claude_limit_and_plan_only(self):
         answer = self.usage("claude")
         self.assertEqual(answer["result"], "Current week (Fable): 19% used · resets Dec 15, "
@@ -102,7 +121,7 @@ print(""" + repr(json.dumps({"id": 2, **response})) + ", flush=True)\ninput()")
     def test_failures_disclose_no_cli_text(self):
         self.assertEqual(self.rpc("codex", {"error": {"message": "Log in as private"}}),
                          {"error": "signed_out"})
-        self.assertEqual(self.rpc("grok", {"error": {"code": -32601, "message": "private"}}),
+        self.assertEqual(self.rpc("grok", {"error": {"code": -32602, "message": "private"}}),
                          {"error": "failed"})
         self.assertEqual(self.probe("claude", "print('private')"), {"error": "failed"})
         self.assertEqual(self.probe("codex", "print('x' * 600000)"), {"error": "failed"})

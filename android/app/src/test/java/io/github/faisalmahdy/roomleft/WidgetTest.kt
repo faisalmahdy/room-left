@@ -218,6 +218,86 @@ class WidgetTest {
         assertTrue(columns.getChildAt(2).contentDescription.contains("0% left"))
     }
 
+    @Test fun codexAccountsStayVisibleAcrossSizesWithoutCrowdingOutOtherApps() {
+        val personal = readings[1].copy(name = "Codex 1 · Personal", accountNumber = 1, nickname = "Personal")
+        val studio = personal.copy(id = "codex-work", name = "Codex 2 · Studio", accountNumber = 2,
+            nickname = "Studio", limits = listOf(Quota("Weekly", 81, null)))
+        val all = listOf(readings[0], personal, studio, readings[2], readings[3])
+        val sizes = RoomWidget.layouts(app, all, now)
+        for ((w, h) in listOf(180 to 56, 180 to 100, 180 to 144, 320 to 64, 320 to 120, 320 to 162, 320 to 300)) {
+            val root = render(sizes, w, h, "accounts-$w-$h")
+            val labels = root.children().filterIsInstance<TextView>()
+            assertEquals(listOf("72%", "46%", "81%", "18%", "91%"),
+                labels.filter { it.id == R.id.widget_value }.map { it.text.toString() })
+            if (w == 320 && h == 162) {
+                val names = labels.filter { it.id == R.id.widget_provider }.map { it.text.toString() }
+                assertTrue(names.containsAll(listOf("Personal", "Studio")))
+            }
+            if (w == 320 && h == 300) {
+                val names = labels.filter { it.id == R.id.widget_provider }.map { it.text.toString() }
+                assertEquals(all.map { it.name }, names)
+            }
+            assertFalse(labels.any { it.text.contains("PRIVATE") })
+        }
+        val strip = render(sizes, 320, 64).findViewById<ViewGroup>(R.id.widget_columns)
+        assertTrue(strip.getChildAt(1).contentDescription.contains(personal.name))
+        assertTrue(strip.getChildAt(2).contentDescription.contains(studio.name))
+        for ((index, entry) in listOf(1 to personal, 2 to studio)) {
+            assertTrue(strip.getChildAt(index).performClick())
+            assertEquals(entry.id, shadowOf(app).nextStartedActivity.getStringExtra(RoomWidget.ACCOUNT))
+        }
+        val unavailable = studio.copy(limits = emptyList(), checkedAt = 0, issue = "signed_out")
+        val pair = RoomWidget.layouts(app, listOf(personal, unavailable), now)
+        val labels = render(pair, 320, 162).children().filterIsInstance<TextView>()
+        assertTrue(labels.any { it.text == "Check setup" })
+        assertTrue(labels.any { it.text == "—" })
+    }
+
+    @Test fun allEightReadingsFitTheMinimumWidget() {
+        val all = readings.flatMap { provider ->
+            listOf(provider.copy(name = "${provider.name} 1 · Home", accountNumber = 1, nickname = "Home"),
+                provider.copy(id = "${provider.id}-work", name = "${provider.name} 2 · Studio",
+                    accountNumber = 2, nickname = "Studio"))
+        }
+        val full = all.map { it.copy(limits = listOf(Quota("Weekly", 100, null, true))) }
+        val sizes = RoomWidget.layouts(app, full, now)
+        for ((w, h) in listOf(180 to 56, 180 to 100, 264 to 56, 320 to 120, 320 to 144)) {
+            val visible = render(sizes, w, h, "eight-$w-$h").children()
+            val labels = visible.filterIsInstance<TextView>().filter { it.id == R.id.widget_value }
+            assertEquals(8, labels.size)
+            assertTrue(labels.all { it.text == "100%" && it.paint.measureText("100%") <= it.width + 1f })
+            val logos = visible.filterIsInstance<ImageView>().filter { it.id == R.id.widget_logo }
+            assertEquals(8, logos.size)
+            assertTrue(logos.all { it.measuredHeight >= app.dp(16) })
+        }
+        val strip = render(sizes, 320, 120).findViewById<ViewGroup>(R.id.widget_columns)
+        all.forEachIndexed { index, account ->
+            val entry = strip.getChildAt(index)
+            assertTrue(entry.contentDescription.contains(account.name))
+            assertTrue(entry.performClick())
+            assertEquals(account.id, shadowOf(app).nextStartedActivity.getStringExtra(RoomWidget.ACCOUNT))
+        }
+    }
+
+    @Test fun everyClaudeSubscriptionUsesItsOwnWeekAndReset() {
+        val main = readings.first().copy(name = "Claude 1 · Home", accountNumber = 1)
+        val work = main.copy(id = "claude-work", name = "Claude 2 · Studio", accountNumber = 2,
+            limits = listOf(Quota("Weekly · Fable", 4, now + MINUTE),
+                Quota("Weekly · All models", 36, now + 15 * MINUTE, accountWeek = true)))
+        val pair = listOf(main, work)
+        val weekly = render(RoomWidget.layouts(app, pair, now), 320, 180, "claude-accounts")
+            .findViewById<ViewGroup>(R.id.widget_rows)
+        assertTrue(weekly.getChildAt(0).contentDescription.contains("72% left"))
+        assertTrue(weekly.getChildAt(0).contentDescription.contains("11:10"))
+        assertTrue(weekly.getChildAt(1).contentDescription.contains("36% left"))
+        assertTrue(weekly.getChildAt(1).contentDescription.contains("9:56"))
+        Store.setClaudeWeekly(app, false)
+        val lowest = render(RoomWidget.layouts(app, pair, now), 320, 180)
+            .findViewById<ViewGroup>(R.id.widget_rows)
+        assertTrue(lowest.getChildAt(1).contentDescription.contains("4% left"))
+        assertTrue(lowest.getChildAt(1).contentDescription.contains("9:42"))
+    }
+
     @Test fun allModelWeekControlsWidgetValueAndResetAcrossSizes() {
         val fable = Quota("Weekly · Fable", 2, now + MINUTE)
         val session = Quota("5-hour session", 6, now + 15 * MINUTE)

@@ -2,7 +2,7 @@
 
 This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
 
-**[Download the Android 0.1.3 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Android-0.1.3-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.2.1 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Android-0.2.1-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -11,13 +11,13 @@ This preview pairs a native Android dashboard and home screen widget with a smal
 
 ## Install on your phone
 
-Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. If you already have 0.1.3 preview, you can keep it. This GitHub build uses the same signing certificate as the earlier previews.
+Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. Use the 0.2.1 preview and server for multiple subscriptions across all four providers.
 
-Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. A working Room Left server needs no changes.
+Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. If you already have a server, see [Multiple subscriptions](#multiple-subscriptions) to upgrade it in place.
 
 ## Install on Omarchy or another Linux host
 
-The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.1.3-preview/RoomLeft-Server-0.1.0.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
+The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
 
 Use a trusted, single-user Linux machine running Python 3.10+, systemd user services and Tailscale. The server and phone must be untagged devices owned by the same Tailscale user. Enable MagicDNS and HTTPS in your tailnet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) adds the caller identity. [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record the machine’s DNS name in public certificate logs. The quota feed stays private.
 
@@ -25,13 +25,67 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 2. Open a terminal in the folder containing the downloaded installer. Run the following as your regular user, without `sudo`. Remove any providers you do not want to check.
 
 ```sh
-sh ./RoomLeft-Server-0.1.0.sh --providers codex,claude,grok,antigravity
+sh ./RoomLeft-Server-0.2.1.sh --providers codex,claude,grok,antigravity
 ```
 
-   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To produce the standalone download, run `python3 -I android/server/bundle.py RoomLeft-Server-0.1.0.sh`.
+   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To build the installer from source, run `python3 -I android/server/bundle.py RoomLeft-Server-0.2.1.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
+
+## Multiple subscriptions
+
+The 0.2.1 Android preview and Linux reader support **four extra subscriptions
+in total** across Codex, Claude, Grok and Antigravity, in addition to the
+primary sign-in for each enabled provider. Windows and Linux each use their
+own sign-ins. Choose the same nicknames on both to make accounts easy to recognize.
+
+For an existing service, run the upgrade as the same Linux user, without sudo.
+This keeps the owner, enabled providers, Tailscale route and existing Codex
+accounts. When the reader changes, the installer backs up its previous Python
+files under `~/.local/share/room-left/before-upgrade-*`. Check any local
+customizations before upgrading. For a new server, use the 0.2.1 installer
+with `--providers` as described above.
+
+```sh
+sh RoomLeft-Server-0.2.1.sh --upgrade
+```
+
+Run **only the commands for the subscriptions you want to add** on Linux.
+In these examples, `work` is a stable slot name and `Work` is the nickname
+shown on the phone. Use short names without emails or other private details.
+The same slot can be used under different providers. Codex remains the
+default when you omit `--provider`.
+
+```sh
+python3 -I ~/.local/share/room-left/accounts.py add work Work
+python3 -I ~/.local/share/room-left/accounts.py add work Work --provider claude
+python3 -I ~/.local/share/room-left/accounts.py add work Work --provider grok
+python3 -I ~/.local/share/room-left/accounts.py add work Work --provider antigravity
+```
+
+Follow the provider's sign-in prompt and select the extra subscription.
+Keep sign-in codes private. Antigravity needs `agy` 1.5.16 or later and a
+fresh profile that supports isolated file storage. Only Codex supports
+linking an existing additional login with `add office Office --home "$HOME/path/to/second-codex-home"`.
+Use a separate directory owned by the service user.
+
+Each change restarts the active Room Left reader. After its first check, tap
+**Sync now** on Android. The feed carries nicknames, slot names and filtered
+readings. Login files stay on the server.
+
+To manage a provider, use the same `--provider` on each command. For example,
+to label the original Claude account and rename the second one, run
+
+```sh
+python3 -I ~/.local/share/room-left/accounts.py rename default Personal --provider claude
+python3 -I ~/.local/share/room-left/accounts.py rename work Studio --provider claude
+python3 -I ~/.local/share/room-left/accounts.py list --provider claude
+```
+
+Use `login work --provider claude` to renew the sign-in, or `remove work --provider claude`
+to stop tracking it. Removal preserves the CLI profile on the server. Choose a
+new slot for a different subscription.
 
 ## What updates
 
@@ -39,12 +93,14 @@ sh ./RoomLeft-Server-0.1.0.sh --providers codex,claude,grok,antigravity
 |---|---|---|
 | Codex | `codex app-server` | Limits, usage credits, available reset credits and reported expiry times |
 | Claude | `claude -p "/usage"` | Session and weekly limits where reported |
-| Grok Build | `grok agent stdio` | Billing period quota and reported prepaid balance. Requires `x.ai/billing` support |
+| Grok Build | `grok agent stdio` | Billing period quota and reported prepaid balance through `_x.ai/billing` or legacy `x.ai/billing` |
 | Antigravity | `agy -p "/usage" --output-format json` | Model group quotas. Enabling this check can start MCP servers configured in the CLI |
+
+The server uses one private working directory at `~/.local/state/room-left/claude-work` for Claude checks to avoid creating a new project on every check. Existing Claude project records are left alone.
 
 Only enable tools you trust and have tested. On Linux, the Claude Console balance and manually synced Claude reset tickets from Windows are unavailable. Missing or signed-out CLIs show setup guidance and retry in 30 minutes. After a new sign-in or installation, restart the user service for an immediate check. If the CLI directory has changed, rerun the installer to refresh its PATH.
 
-- The host checks providers independently every five minutes. A reported model turn, cost or token use pauses the affected provider across restarts. After verifying the CLI’s usage command is free, remove the corresponding `~/.local/state/room-left/<provider>.paused` file and restart the service.
+- The host checks subscriptions independently every five minutes. A reported model turn, cost or token use pauses only the affected account across restarts. After verifying the CLI’s usage command is free, remove its pause file from `~/.local/state/room-left` and restart the service. For example, `claude.paused` belongs to the primary Claude login and `claude-work.paused` to its work profile.
 - Android requests a background sync every 15 minutes. [Android schedules periodic jobs](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)) and may delay them during sleep or battery saving. With automatic sync enabled, the dashboard also syncs on open and every five minutes while visible. **Sync now** fetches the server’s last check. **Settings** can pause phone updates or clear this phone’s readings. Server checks continue until stopped on the host.
 - The dashboard shows when each provider was checked. Readings older than 15 minutes and failed checks do not count as ready. Expired quotas disappear on refresh.
 

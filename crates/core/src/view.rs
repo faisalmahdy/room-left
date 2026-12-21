@@ -244,6 +244,16 @@ pub struct View {
 
 /// `offset` is the local time zone, for clock times in the wording.
 pub fn present(snapshot: &Snapshot, now: DateTime<Utc>, offset: FixedOffset) -> View {
+    present_named(snapshot, now, offset, |id| id.name().to_owned())
+}
+
+/// Apply user-chosen labels before computing the reset list, headline and tray.
+pub fn present_named(
+    snapshot: &Snapshot,
+    now: DateTime<Utc>,
+    offset: FixedOffset,
+    name: impl Fn(ProviderId) -> String,
+) -> View {
     let at = Moment { now, offset };
     let mut providers = Vec::new();
     let mut not_set_up = Vec::new();
@@ -251,9 +261,11 @@ pub fn present(snapshot: &Snapshot, now: DateTime<Utc>, offset: FixedOffset) -> 
         // A CLI that was never there is not a fault to report. It is just not set up.
         let missing = state.failure.as_ref().is_some_and(|f| f.kind == FailureKind::CliMissing);
         if missing && state.reading.is_none() {
-            not_set_up.push(state.provider.name().to_string());
+            not_set_up.push(name(state.provider));
         } else {
-            providers.push(provider_view(state, at));
+            let mut row = provider_view(state, at);
+            row.name = name(state.provider);
+            providers.push(row);
         }
     }
 

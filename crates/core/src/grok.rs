@@ -38,6 +38,10 @@ pub fn initialize(id: u64) -> Value {
     })
 }
 
+pub fn current_request(id: u64) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "_x.ai/billing", "params": {} })
+}
+
 pub fn request(id: u64) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": METHOD, "params": {} })
 }
@@ -75,6 +79,7 @@ pub fn credential(auth_json: &str) -> Option<Credential> {
 #[serde(rename_all = "camelCase")]
 struct Billing {
     config: Option<Config>,
+    #[serde(alias = "subscription_tier")]
     subscription_tier: Option<String>,
 }
 

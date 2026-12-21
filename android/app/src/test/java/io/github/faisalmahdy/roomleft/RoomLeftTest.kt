@@ -73,6 +73,146 @@ class RoomLeftTest {
         assertFalse(entry.fresh(now + 16 * MINUTE))
     }
 
+    @Test fun codexSubscriptionsKeepIndependentLabelsQuotasAndHistory() {
+        Store.connect(app, host)
+        Store.setAutomatic(app, false)
+        val packet = """{"version":1,"providers":{
+            "codex-work":{"label":"Studio","report":{"left":81},"checkedAt":$now,"offsetSecs":0},
+            "codex":{"label":"Personal","report":{"left":22},"checkedAt":$now,"offsetSecs":0}}}"""
+        val rows = Store.decode(packet, now) { id, report, _, _ ->
+            assertEquals("codex", id)
+            val left = JSONObject(report).getInt("left")
+            """{"id":"codex","checkedAt":$now,"availability":"ready",
+                "limits":[{"label":"Weekly","left":$left}],"balance":"$left credits"}"""
+        }
+        assertEquals(listOf("codex", "codex-work"), rows.keys.toList())
+        assertEquals("codex-work", rows.getValue("codex-work").getString("id"))
+        Store.finish(app, host, rows, null)
+        val saved = Store.load(app)
+        assertEquals(listOf("Codex 1 · Personal", "Codex 2 · Studio"), saved.map { it.name })
+        assertEquals(listOf(22, 81), saved.map { it.featured(now, true)?.left })
+        assertEquals(listOf("22 credits", "81 credits"), saved.map { it.balance })
+        assertEquals(R.drawable.logo_codex, logoResource(saved.last().id))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val labels = controller.get().window.decorView.labels().map { it.text.toString() }
+        assertTrue(labels.containsAll(listOf("Codex 1 · Personal", "Codex 2 · Studio", "22% left", "81% left")))
+        controller.pause().stop().destroy()
+
+        fun update(error: String, label: String = "Studio"): List<Reading> {
+            val failure = JSONObject().put("error", error).put("label", label)
+            Store.finish(app, host, rows + ("codex-work" to failure), null)
+            return Store.load(app)
+        }
+        assertEquals("81 credits", update("timeout").last().balance)
+        assertFalse(Store.load(app).last().fresh(now))
+        assertTrue(Store.load(app).first().fresh(now))
+        assertNull(update("timeout", "New job").last().balance)
+        Store.finish(app, host, rows, null)
+        assertNull(update("signed_out").last().balance)
+        assertEquals("22 credits", Store.load(app).first().balance)
+        Store.finish(app, host, rows - "codex-work", null)
+        assertEquals("Codex · Personal", Store.load(app).single().name)
+        assertFalse(app.getSharedPreferences("roomleft", 0).contains("codex-work"))
+        assertFalse(Store.automatic(app))
+    }
+
+    @Test fun rejectUnknownSlotsAndDoNotSaveUnsafeLabelsOrPayloads() {
+        val encoded = JSONObject()
+        fun row(label: Any) = JSONObject().put("label", label).put("error", "pending")
+            .put("report", JSONObject().put("accountId", "DO NOT SAVE"))
+        for (key in listOf("host", "automatic", "codex-", "codex-../other", "codex-X", "codex-_work",
+                "codex-" + "x".repeat(33), "other-work")) encoded.put(key, row("Bad key"))
+        encoded.put("codex", row("person@example.test"))
+        encoded.put("codex-a", row("Account\u202e12"))
+        encoded.put("codex-b", row(JSONObject().put("email", "DO NOT SAVE")))
+        encoded.put("codex-c", row("Z".repeat(25)))
+        encoded.put("codex-d", row("Team (2)"))
+        encoded.put("codex-e", row("Over limit"))
+        val rows = Store.decode(JSONObject().put("version", 1).put("providers", encoded).toString(), now) {
+                _, _, _, _ -> error("Error envelopes must not invoke the native reader") }
+        assertEquals(listOf("codex", "codex-a", "codex-b", "codex-c", "codex-d"), rows.keys.toList())
+        assertFalse(rows.toString().contains("DO NOT SAVE"))
+        Store.connect(app, host)
+        Store.finish(app, host, rows, null)
+        assertEquals(listOf("Codex 1", "Codex 2", "Codex 3", "Codex 4", "Codex 5 · Team (2)"),
+            Store.load(app).map { it.name })
+        assertEquals(host, Store.host(app))
+        Store.connect(app, "")
+        assertTrue(Store.load(app).isEmpty())
+    }
+
+    @Test fun everyProviderRoutesSubscriptionsToItsOwnParserAndStorage() {
+        Store.connect(app, host)
+        Store.setAutomatic(app, false)
+        val encoded = JSONObject()
+        // Reuse the same account slug for each provider; neither the slug nor the
+        // nickname alone should ever identify a reading.
+        for (provider in providers.keys.reversed()) {
+            for (id in listOf("$provider-work", provider)) {
+                val isExtra = id != provider
+                encoded.put(id, JSONObject().put("checkedAt", now).put("offsetSecs", 0)
+                    .put("label", if (isExtra) "Studio" else "Home")
+                    .put("report", JSONObject().put("slot", id)))
+            }
+        }
+        val packet = JSONObject().put("version", 1).put("providers", encoded).toString()
+        val calls = mutableListOf<String>()
+        val rows = Store.decode(packet, now) { provider, report, _, _ ->
+            calls.add(provider)
+            val id = JSONObject(report).getString("slot")
+            val extra = id.endsWith("-work")
+            reading().apply {
+                put("id", provider)
+                put("balance", "Balance for $id")
+                put("credits", if (extra) 6 else 3)
+                getJSONArray("limits").getJSONObject(0).put("left", if (extra) 45 else 76)
+            }.toString()
+        }
+        assertEquals(providers.keys.flatMap { listOf(it, it) }, calls)
+        Store.finish(app, host, rows, null)
+        val saved = Store.load(app)
+        assertEquals(providers.keys.flatMap { listOf(it, "$it-work") }, saved.map { it.id })
+        for ((i, row) in saved.withIndex()) {
+            val base = providers.keys.elementAt(i / 2)
+            val extra = i % 2 == 1
+            assertEquals(providerOf(row.id), base)
+            assertEquals(logoResource(base), logoResource(row.id))
+            assertEquals(if (extra) 2 else 1, row.accountNumber)
+            assertEquals(providers[base] + if (extra) " 2 · Studio" else " 1 · Home", row.name)
+            assertEquals("Balance for ${row.id}", row.balance)
+            assertEquals(if (extra) 5 else 2, row.resets(now + 3_000))
+            assertEquals(14, row.featured(now, false)?.left)
+            assertEquals(if (base == "claude") (if (extra) 45 else 76) else 14, row.featured(now, true)?.left)
+        }
+        // Failures, sign-out and account removal must be scoped to a single entry.
+        fun issue(error: String) = JSONObject().put("error", error).put("label", "Studio")
+        Store.finish(app, host, rows - "antigravity-work" + mapOf(
+            "grok-work" to issue("signed_out"), "claude-work" to issue("timeout")
+        ), null)
+        val after = Store.load(app).associateBy { it.id }
+        assertFalse("antigravity-work" in after)
+        assertNull(after.getValue("antigravity").accountNumber)
+        assertNull(after.getValue("grok-work").balance)
+        assertEquals("Balance for grok", after.getValue("grok").balance)
+        assertEquals("Balance for claude-work", after.getValue("claude-work").balance)
+        assertFalse(after.getValue("claude-work").fresh(now))
+        assertTrue(after.getValue("claude").fresh(now))
+        assertEquals("Balance for codex-work", after.getValue("codex-work").balance)
+    }
+
+    @Test fun additionalAccountLimitIsSharedAndAllBaseProvidersSurvive() {
+        val encoded = JSONObject()
+        for (provider in providers.keys) {
+            for (suffix in listOf("", "-left", "-right", "-Invalid", "-../../bad"))
+                encoded.put(provider + suffix, JSONObject().put("error", "pending"))
+        }
+        val packet = JSONObject().put("version", 1).put("providers", encoded).toString()
+        val keys = Store.decode(packet, now) { _, _, _, _ -> error("No reports") }.keys
+        assertEquals(8, keys.size)
+        assertTrue(keys.containsAll(providers.keys))
+        assertTrue(keys.all { it in providers || it.endsWith("-left") || it.endsWith("-right") })
+    }
+
     @Test fun offlineNeverClaimsReadyAndDisconnectClears() {
         save()
         Store.finish(app, host, null, "offline")

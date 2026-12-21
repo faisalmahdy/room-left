@@ -6,9 +6,10 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.graphics.Typeface
 
 /** RemoteViews cannot host custom views. Draw only the icon and ring, leaving text native. */
-internal fun Context.widgetDial(id: String, percent: Int?, stale: Boolean): Bitmap {
+internal fun Context.widgetDial(id: String, percent: Int?, stale: Boolean, account: Int? = null): Bitmap {
     // One small bitmap per provider is shared by all sizes of the same snapshot.
     val size = dp(64).coerceAtMost(256)
     val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -35,7 +36,7 @@ internal fun Context.widgetDial(id: String, percent: Int?, stale: Boolean): Bitm
         paint.shader = null
     }
     val logo = requireNotNull(getDrawable(logoResource(id))).mutate()
-    val inset = when (id) {
+    val inset = when (providerOf(id)) {
         "antigravity" -> 11
         "claude" -> 15
         else -> 16
@@ -43,6 +44,18 @@ internal fun Context.widgetDial(id: String, percent: Int?, stale: Boolean): Bitm
     logo.setBounds(inset, inset, 64 - inset, 64 - inset)
     if (stale || percent == null) logo.alpha = 165
     logo.draw(canvas)
+    // A number remains legible when two subscriptions share a logo and names
+    // are hidden. Keep the opposite corner free for the stale clock.
+    if (account != null) {
+        paint.style = Paint.Style.FILL
+        paint.color = night
+        canvas.drawCircle(51f, 13f, 13f, paint)
+        paint.color = mint
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textSize = 21f
+        canvas.drawText(account.toString(), 51f, 13f - (paint.ascent() + paint.descent()) / 2f, paint)
+    }
     if (stale) {
         // A clock also distinguishes a cached reading when the strip has no header.
         paint.style = Paint.Style.FILL

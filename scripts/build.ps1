@@ -26,6 +26,21 @@ if ($root -match " " -and -not $env:CARGO_TARGET_DIR) {
 }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 
+# Source locations in Rust panic messages survive stripping. Keep local
+# checkout and profile paths out of installers, including paths with spaces.
+if ($Task -eq "bundle") {
+    $flags = @()
+    if ($env:CARGO_ENCODED_RUSTFLAGS) {
+        $flags += $env:CARGO_ENCODED_RUSTFLAGS
+    } elseif ($env:RUSTFLAGS) {
+        $flags += $env:RUSTFLAGS.Trim() -split '\s+'
+    }
+    if ($env:USERPROFILE) { $flags += "--remap-path-prefix=$env:USERPROFILE=/builder" }
+    if ($env:CARGO_HOME) { $flags += "--remap-path-prefix=$env:CARGO_HOME=/cargo" }
+    $flags += "--remap-path-prefix=$root=/room-left"
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
+}
+
 switch ($Task) {
     "test" {
         cargo test --workspace --locked

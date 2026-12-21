@@ -45,10 +45,11 @@ class RoomWidget : AppWidgetProvider() {
         val time: String, val reset: String?, val weekly: Boolean
     )
 
-    private enum class Style { STRIP, COMPACT, GRID, LABELED, DETAILS }
+    private enum class Style { STRIP, COMPACT, GRID, MICRO, LABELED, DETAILS }
 
     companion object {
         private const val RESET = "io.github.faisalmahdy.roomleft.WIDGET_RESET"
+        internal const val ACCOUNT = "io.github.faisalmahdy.roomleft.ACCOUNT"
         private const val NARROW = 180f
         private const val WIDE = 264f
         private const val STRIP = 56
@@ -95,12 +96,14 @@ class RoomWidget : AppWidgetProvider() {
                 .maxByOrNull { it.key.width * it.key.height }?.value ?: sizes.values.first()
 
         private fun snapshot(context: Context, readings: List<Reading>, now: Long, weekly: Boolean) =
-            readings.filter { it.checkedAt > 0 }.take(4).map { reading ->
+            readings.filter { it.checkedAt > 0 || it.accountNumber != null }.map { reading ->
                 val quota = reading.featured(now, weekly)
                 val stale = !reading.fresh(now)
                 val reset = quota?.resetAt?.let { context.getString(R.string.widget_reset, stamp(context, it, now)) }
-                Entry(reading, quota, stale, context.widgetDial(reading.id, quota?.left, stale),
-                    stamp(context, reading.checkedAt, now), reset, reading.usesWeekly(weekly))
+                val time = if (reading.checkedAt > 0) stamp(context, reading.checkedAt, now) else ""
+                Entry(reading, quota, stale,
+                    context.widgetDial(reading.id, quota?.left, stale, reading.accountNumber),
+                    time, reset, reading.usesWeekly(weekly))
             }
 
         // Switching finishes in the editor only repaints one layout. Reuse the same quota dials.
@@ -120,8 +123,11 @@ class RoomWidget : AppWidgetProvider() {
                 fun add(width: Float, height: Int, style: Style) {
                     put(SizeF(width, height.toFloat()), layout(context, entries, style, width == NARROW, palette))
                 }
-                add(NARROW, STRIP, Style.STRIP)
-                add(NARROW, COMPACT, Style.COMPACT)
+                // Beyond four readings, a square uses two rows. A wide strip can
+                // still fit all eight. Never drop the last provider for a new account.
+                add(NARROW, STRIP, if (entries.size > 5) Style.MICRO else Style.STRIP)
+                if (entries.size > 5) add(WIDE, STRIP, Style.STRIP)
+                add(NARROW, COMPACT, if (entries.size > 4) Style.GRID else Style.COMPACT)
                 if (entries.isEmpty()) return@buildMap
                 if (entries.size >= 3) {
                     add(NARROW, LABELED, Style.GRID)
@@ -138,7 +144,7 @@ class RoomWidget : AppWidgetProvider() {
             preview: Boolean = false
         ) = RemoteViews(context.packageName, R.layout.widget).apply {
             val strip = style == Style.STRIP
-            val grid = style == Style.GRID
+            val grid = style == Style.GRID || style == Style.MICRO
             val rows = style == Style.DETAILS
             if (!preview) {
                 val open = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
@@ -150,8 +156,10 @@ class RoomWidget : AppWidgetProvider() {
             palette.text(this, R.id.widget_title, R.color.widget_text)
             palette.text(this, R.id.widget_subtitle, R.color.widget_muted)
             palette.text(this, R.id.widget_empty, R.color.widget_mint)
-            val pad = context.dp(if (strip) 4 else 7)
-            setViewPadding(R.id.widget_root, context.dp(10), pad, context.dp(10), pad)
+            val dense = entries.size > 4
+            val pad = context.dp(if (dense && grid) 1 else if (strip) 4 else 7)
+            val side = context.dp(if (dense) 4 else 10)
+            setViewPadding(R.id.widget_root, side, pad, side, pad)
             setViewVisibility(R.id.widget_header, if (strip || grid) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widget_empty, if (entries.isEmpty()) View.VISIBLE else View.GONE)
             if (entries.isEmpty()) {
@@ -159,9 +167,13 @@ class RoomWidget : AppWidgetProvider() {
                 setTextViewText(R.id.widget_empty, context.getString(prompt))
                 setTextViewText(R.id.widget_subtitle, "")
             } else {
-                val time = entries.minBy { it.reading.checkedAt }.time
+                val time = entries.filter { it.time.isNotEmpty() }.minByOrNull { it.reading.checkedAt }?.time
                 val status = if (entries.any { it.stale }) R.string.widget_saved else R.string.widget_updated
-                setTextViewText(R.id.widget_subtitle, if (narrow) time else context.getString(status, time))
+                setTextViewText(R.id.widget_subtitle, when {
+                    time == null -> context.getString(R.string.widget_setup)
+                    narrow -> time
+                    else -> context.getString(status, time)
+                })
             }
             for (container in listOf(R.id.widget_rows, R.id.widget_columns)) {
                 removeAllViews(container)
@@ -170,13 +182,13 @@ class RoomWidget : AppWidgetProvider() {
             val parent = if (rows || grid) R.id.widget_rows else R.id.widget_columns
             if (entries.isNotEmpty()) setViewVisibility(parent, View.VISIBLE)
             if (grid) {
-                for (pair in entries.chunked(2)) {
+                for (pair in entries.chunked((entries.size + 1) / 2)) {
                     val group = RemoteViews(context.packageName, R.layout.widget_pair)
-                    for (item in pair) group.addView(R.id.widget_pair, entry(context, item, style, palette))
+                    for (item in pair) group.addView(R.id.widget_pair, entry(context, item, style, palette, preview))
                     addView(parent, group)
                 }
             } else {
-                for (item in entries) addView(parent, entry(context, item, style, palette))
+                for (item in entries) addView(parent, entry(context, item, style, palette, preview))
             }
         }
 
@@ -188,7 +200,9 @@ class RoomWidget : AppWidgetProvider() {
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
         }
 
-        private fun entry(context: Context, item: Entry, style: Style, palette: WidgetPalette): RemoteViews {
+        private fun entry(
+            context: Context, item: Entry, style: Style, palette: WidgetPalette, preview: Boolean
+        ): RemoteViews {
             val (reading, quota, stale, dial, time, reset) = item
             val rows = style == Style.DETAILS
             val value = if (quota != null) context.getString(R.string.widget_percent, quota.left)
@@ -199,22 +213,38 @@ class RoomWidget : AppWidgetProvider() {
                 quota.left <= 30 -> R.color.widget_low
                 else -> R.color.widget_text
             }
-            val captured = context.getString(R.string.widget_saved, time)
+            val captured = if (time.isEmpty()) context.getString(R.string.widget_setup)
+                else context.getString(R.string.widget_saved, time)
             val missing = context.getString(when {
                 item.weekly -> R.string.widget_no_week
                 reading.limits.isEmpty() -> R.string.widget_missing
                 else -> R.string.widget_expired
             })
             val summary = quota?.let { context.getString(R.string.widget_summary, it.label, value) } ?: missing
-            val layout = if (rows) R.layout.widget_row else R.layout.widget_column
+            val layout = when (style) {
+                Style.DETAILS -> R.layout.widget_row
+                Style.MICRO -> R.layout.widget_micro
+                else -> R.layout.widget_column
+            }
             return RemoteViews(context.packageName, layout).apply {
+                if (!preview && reading.accountNumber != null) {
+                    // PendingIntent ignores extras when matching. Unique actions keep
+                    // taps on two subscriptions from opening the same card.
+                    val intent = Intent(context, MainActivity::class.java)
+                        .setAction("$ACCOUNT.${reading.id}").putExtra(ACCOUNT, reading.id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    setOnClickPendingIntent(R.id.widget_entry,
+                        PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+                }
                 setImageViewBitmap(R.id.widget_logo, dial)
                 setTextViewText(R.id.widget_value, value)
                 palette.text(this, R.id.widget_value, color)
-                palette.text(this, R.id.widget_provider, if (rows) R.color.widget_text else R.color.widget_muted)
                 setContentDescription(R.id.widget_entry,
                     listOfNotNull(reading.name, summary, captured, reset).joinToString(". "))
-                setTextViewText(R.id.widget_provider, reading.name)
+                if (style == Style.MICRO) return@apply
+                palette.text(this, R.id.widget_provider, if (rows) R.color.widget_text else R.color.widget_muted)
+                setTextViewText(R.id.widget_provider, if (rows) reading.name else reading.nickname ?: reading.name)
                 if (rows) {
                     palette.text(this, R.id.widget_saved, R.color.widget_muted)
                     palette.text(this, R.id.widget_reset, R.color.widget_muted)

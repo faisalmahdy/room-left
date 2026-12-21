@@ -10,6 +10,7 @@ import threading
 
 # The service runs python3 -I so it cannot accidentally import from the current directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import accounts
 import check
 
 
@@ -18,13 +19,38 @@ class Readings:
         self.state = state
         self.lock = threading.Lock()
         self.rows = {name: {"error": "pending"} for name in providers}
+        self.labels = {}
+        self.homes = {}
+        for provider in accounts.FILES:
+            if provider not in self.rows:
+                continue
+            try:
+                profiles = accounts.load(state, provider)
+            except (OSError, ValueError, RuntimeError):
+                print(f"Could not load profiles. Check {accounts.FILES[provider]}.", file=sys.stderr)
+                continue
+            for slot, profile in profiles.items():
+                name = provider if slot == accounts.DEFAULT else f"{provider}-{slot}"
+                if slot != accounts.DEFAULT:
+                    home = Path(profile["home"])
+                    if len(self.homes) >= accounts.MAX_EXTRA or any(
+                            path == home for _, path in self.homes.values()):
+                        print("Ignoring excess or duplicate account directory.", file=sys.stderr)
+                        continue
+                    self.homes[name] = provider, home
+                    self.rows[name] = {"error": "pending"}
+                self.labels[name] = profile["label"]
 
     def update(self, name):
         pause = self.state / (name + ".paused")
         if pause.exists():
             row = {"error": "spent"}
         else:
-            result = check.collect(name)
+            if name in self.homes:
+                provider, home = self.homes[name]
+                result = check.collect(provider, home=home)
+            else:
+                result = check.collect(name)
             when = datetime.now().astimezone()
             if result.get("error") == "spent":
                 # Never automatically retry a check that started a turn. Persist across restarts.
@@ -53,7 +79,9 @@ class Readings:
 
     def payload(self):
         with self.lock:
-            return json.dumps({"version": 1, "providers": self.rows},
+            providers = {name: {**row, "label": self.labels[name]} if name in self.labels else row
+                         for name, row in self.rows.items()}
+            return json.dumps({"version": 1, "providers": providers},
                               allow_nan=False, separators=(",", ":")).encode()
 
 
@@ -94,7 +122,8 @@ def main():
     parser.add_argument("--providers", required=True, help="Comma-separated list of enabled CLI checks")
     args = parser.parse_args()
     enabled = args.providers.split(",")
-    if not args.owner.strip() or not set(enabled) <= check.COMMANDS.keys():
+    if (not args.owner.strip() or not set(enabled) <= check.COMMANDS.keys()
+            or len(enabled) != len(set(enabled))):
         parser.error("Supply the owner login and a subset of " + ", ".join(check.COMMANDS))
     state = Path.home() / ".local/state/room-left"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)

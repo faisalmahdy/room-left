@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private var widgetView = false
     private var clock = false
     private var dialog: AlertDialog? = null
+    private var pendingAccount: String? = null
     private val demo get() = demoAt > 0
 
     private val tick = object : Runnable {
@@ -60,7 +61,22 @@ class MainActivity : Activity() {
         widgetView = ui.getBoolean("lowest", false) // Preserve the condensed view across updates.
         clock = ui.getBoolean("clock", false)
         demoAt = state?.getLong("preview") ?: 0
+        if (state == null) openAccount(intent)
         SyncJob.schedule(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openAccount(intent)
+        render()
+    }
+
+    private fun openAccount(intent: Intent) {
+        val id = intent.getStringExtra(RoomWidget.ACCOUNT) ?: return
+        if (providerOf(id) !in providers) return
+        demoAt = 0
+        widgetView = false
+        pendingAccount = id
     }
 
     override fun onSaveInstanceState(state: Bundle) {
@@ -161,7 +177,7 @@ class MainActivity : Activity() {
                 val controls = body.put(row(), top = 8)
                 controls.put(selector(if (widgetView) "Widget view" else "All quotas") { widgetView = !widgetView }, 0, WRAP, 1f)
                 controls.put(selector(if (clock) "Resets at" else "Resets in") { clock = !clock }, WRAP)
-                for (reading in list) body.put(card(reading, now), top = 10)
+                for (reading in list) body.put(card(reading, now), top = 10).tag = reading.id
             }
             if (!demo) {
                 val widgets = body.put(row(), top = 18)
@@ -173,7 +189,14 @@ class MainActivity : Activity() {
         }
         scroll.removeAllViews()
         scroll.addView(content, FULL, WRAP)
-        scroll.post { scroll.scrollTo(0, y) }
+        // A launcher tap opens the specific subscription. Resolve the saved slot ID
+        // after layout in case a quick sync rebuilt the list before the first frame.
+        scroll.post {
+            if (scroll.getChildAt(0) !== content) return@post
+            val target = pendingAccount?.let { body.findViewWithTag<View>(it) }
+            pendingAccount = null
+            scroll.scrollTo(0, if (target == null) y else body.top + target.top - dp(8))
+        }
     }
 
     private fun hero(connected: Boolean, list: List<Reading>, now: Long): View {
@@ -309,6 +332,8 @@ class MainActivity : Activity() {
             minimumHeight = dp(48)
         }, top = 8)
         form.put(text(getString(R.string.claude_weekly_hint), 13, dim))
+        form.put(text("Multiple subscriptions", 16, ink, true), top = 18)
+        form.put(text("Sign in to each Claude, Codex, Grok Build or Antigravity account on your Room Left server. Tap Sync now to see them here. Widget numbers match each app’s account cards.", 13, dim), top = 6)
         form.put(button(if (original.isEmpty()) "Connect" else "Save and sync", true) {
             val host = Store.normalize(field.text.toString())
             if (host == null) {

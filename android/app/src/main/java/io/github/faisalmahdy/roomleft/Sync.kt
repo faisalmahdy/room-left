@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URL
 import java.util.concurrent.Executors
@@ -19,7 +20,8 @@ object Sync {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val active = mutableMapOf<String, MutableList<() -> Unit>>()
-    private const val MAX_BYTES = 256 * 1024
+    // Up to eight provider reports at 48 KiB each, plus the metadata envelope.
+    private const val MAX_BYTES = 512 * 1024
     private class Rejected : IOException()
 
     private fun fetch(host: String): String {
@@ -34,16 +36,16 @@ object Sync {
             if (request.responseCode != 200) throw IOException()
             require(request.contentType?.substringBefore(';') == "application/json")
             require(request.contentLengthLong <= MAX_BYTES)
-            return request.inputStream.bufferedReader(Charsets.UTF_8).use {
-                val chunk = CharArray(4096)
-                val body = StringBuilder()
+            return request.inputStream.use {
+                val chunk = ByteArray(4096)
+                val body = ByteArrayOutputStream()
                 while (true) {
                     val count = it.read(chunk)
                     if (count < 0) break
-                    require(body.length + count <= MAX_BYTES)
-                    body.append(chunk, 0, count)
+                    require(body.size() + count <= MAX_BYTES)
+                    body.write(chunk, 0, count)
                 }
-                body.toString()
+                body.toString("UTF-8")
             }
         } finally {
             request.disconnect()

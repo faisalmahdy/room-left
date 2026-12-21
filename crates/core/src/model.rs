@@ -1,45 +1,104 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderId {
+/// Provider identity is independent of the local subscription key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Provider {
     Claude,
     Codex,
     Grok,
     Antigravity,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ProviderId {
+    pub provider: Provider,
+    key: Option<std::num::NonZeroU64>,
+}
+
+// Keep all historical keys for existing snapshots, settings, pins and history.
+impl From<ProviderId> for String {
+    fn from(id: ProviderId) -> Self {
+        let base = id.name().to_ascii_lowercase();
+        match id.key {
+            Some(key) => format!("{base}-{key}"),
+            None => base,
+        }
+    }
+}
+
+impl TryFrom<String> for ProviderId {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let (provider, key) = match value.split_once('-') {
+            Some((base, number)) => {
+                let key: std::num::NonZeroU64 = number.parse().map_err(|_| "Invalid account")?;
+                if key.to_string() != number {
+                    return Err("Invalid account");
+                }
+                (base, Some(key))
+            }
+            None => (value.as_str(), None),
+        };
+        let provider = match provider {
+            "claude" => Provider::Claude,
+            "codex" => Provider::Codex,
+            "grok" => Provider::Grok,
+            "antigravity" => Provider::Antigravity,
+            _ => return Err("Unknown provider"),
+        };
+        Ok(Self { provider, key })
+    }
+}
+
+#[allow(non_upper_case_globals)] // Preserve the names of the four default IDs.
 impl ProviderId {
-    pub const ALL: [ProviderId; 4] =
-        [ProviderId::Claude, ProviderId::Codex, ProviderId::Grok, ProviderId::Antigravity];
+    pub const Claude: Self = Self::primary(Provider::Claude);
+    pub const Codex: Self = Self::primary(Provider::Codex);
+    pub const Grok: Self = Self::primary(Provider::Grok);
+    pub const Antigravity: Self = Self::primary(Provider::Antigravity);
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Grok, Self::Antigravity];
+
+    pub const fn primary(provider: Provider) -> Self {
+        Self { provider, key: None }
+    }
+
+    pub fn account(self, key: std::num::NonZeroU64) -> Self {
+        Self { provider: self.provider, key: Some(key) }
+    }
+
+    pub fn key(self) -> Option<std::num::NonZeroU64> {
+        self.key
+    }
 
     pub fn name(self) -> &'static str {
-        match self {
-            ProviderId::Claude => "Claude",
-            ProviderId::Codex => "Codex",
-            ProviderId::Grok => "Grok",
-            ProviderId::Antigravity => "Antigravity",
+        match self.provider {
+            Provider::Claude => "Claude",
+            Provider::Codex => "Codex",
+            Provider::Grok => "Grok",
+            Provider::Antigravity => "Antigravity",
         }
     }
 
     /// The official command-line app Room Left reads this provider through.
     pub fn cli(self) -> &'static str {
-        match self {
-            ProviderId::Claude => "Claude Code",
-            ProviderId::Codex => "Codex CLI",
-            ProviderId::Grok => "Grok CLI",
-            ProviderId::Antigravity => "Antigravity CLI",
+        match self.provider {
+            Provider::Claude => "Claude Code",
+            Provider::Codex => "Codex CLI",
+            Provider::Grok => "Grok CLI",
+            Provider::Antigravity => "Antigravity CLI",
         }
     }
 
     /// What to type to sign in.
     pub fn sign_in(self) -> &'static str {
-        match self {
-            ProviderId::Claude => "claude auth login",
-            ProviderId::Codex => "codex login",
-            ProviderId::Grok => "grok login",
-            ProviderId::Antigravity => "agy",
+        match self.provider {
+            Provider::Claude => "claude auth login",
+            Provider::Codex => "codex login",
+            Provider::Grok => "grok login",
+            Provider::Antigravity => "agy",
         }
     }
 }
@@ -263,7 +322,12 @@ impl Default for Snapshot {
 impl Snapshot {
     /// One entry per known provider, in the standard order, keeping what was read.
     pub fn normalised(mut self) -> Self {
-        self.providers = ProviderId::ALL
+        self.normalise_for(&ProviderId::ALL);
+        self
+    }
+
+    pub fn normalise_for(&mut self, ids: &[ProviderId]) {
+        self.providers = ids
             .iter()
             .map(|id| {
                 self.providers
@@ -273,7 +337,6 @@ impl Snapshot {
                     .unwrap_or_else(|| ProviderState::new(*id))
             })
             .collect();
-        self
     }
 
     pub fn provider_mut(&mut self, id: ProviderId) -> &mut ProviderState {
@@ -292,6 +355,17 @@ impl Snapshot {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn subscription_keys_preserve_old_names_and_cannot_alias_other_accounts() {
+        for key in ["codex", "codex-178", "claude", "claude-1", "antigravity", "antigravity-333", "grok", "grok-4"] {
+            let id = ProviderId::try_from(key.to_owned()).unwrap();
+            assert_eq!(json!(id), key);
+        }
+        for key in ["codex-01", "codex-0", "codex-../", "codex-+1", "claude-00", "grok-9-1", "unknown-8", "antigravity-0"] {
+            assert!(ProviderId::try_from(key.to_owned()).is_err());
+        }
+    }
 
     #[test]
     fn old_reset_snapshots_preserve_the_first_known_expiry_only() {

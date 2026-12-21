@@ -6,6 +6,8 @@ const root = document.querySelector("#app");
 const styles = { bars: "Bars", blocks: "Blocks", rings: "Rings", compact: "Compact" };
 const themes = { system: "System", light: "Light", dark: "Dark" };
 const icons = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6m2 3c2.4.7 4 2.3 4 5v1"/>',
   system: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
   dark: '<path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>',
@@ -35,9 +37,14 @@ const icons = {
 };
 // The Room Left mark and provider logos are local. The labels carry the names.
 const logos = { logo: "tide.svg", claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
-const icon = id => Object.hasOwn(logos, id)
-  ? `<img class="ico ${id}" src="logos/${logos[id]}" alt="" draggable="false">`
-  : `<svg class="ico ${id}" viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>`;
+const extraAccount = id => /^(?:codex|claude|grok|antigravity)-[1-9]\d*$/.test(id);
+const brand = id => extraAccount(id) ? id.split("-")[0] : id;
+function icon(key) {
+  const id = brand(key);
+  return Object.hasOwn(logos, id)
+    ? `<img class="ico ${id}" src="logos/${logos[id]}" alt="" draggable="false">`
+    : `<svg class="ico ${id}" viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>`;
+}
 const esc = (text) => String(text ?? "").replace(/[&<>"']/g, c => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const button = (act, label, glyph = act, attrs = "") =>
@@ -49,10 +56,23 @@ const matches = (q, p, l) => q?.provider === p.provider && q.limit === l.id;
 const isHidden = (p, l) => display.hidden.some(q => matches(q, p, l));
 const styleOf = p => display.overrides[p.provider] || display.style;
 const ordered = (items, key) => {
-  const order = [...display.order, ...prefs.apps.map(a => a.id)];
+  const order = [...display.order];
+  for (const {id} of prefs.apps) {
+    if (order.includes(id)) continue;
+    if (!extraAccount(id)) order.push(id);
+    else order.splice(order.findLastIndex(other => brand(other) === brand(id)) + 1, 0, id);
+  }
   return items.slice().sort((a, b) => order.indexOf(a[key]) - order.indexOf(b[key]));
 };
 const provider = id => view.providers.find(p => p.provider === id);
+const appInfo = id => prefs.apps.find(a => a.id === id);
+const accountsFor = id => prefs.apps.filter(a => brand(a.id) === id);
+const providerName = id => appInfo(brand(id)).name.split(" · ")[0];
+const nicknameFor = id => appInfo(id)?.label || (accountsFor(id).length > 1 ? "Default" : "");
+const claudeTitle = title => {
+  const label = nicknameFor("claude");
+  return esc(label ? `${title} · ${label}` : title);
+};
 const details = p => `data-open="${p.provider}" data-focus="open-${p.provider}"`;
 
 let view, prefs, display;
@@ -193,7 +213,7 @@ function creditPanel(p) {
   if (!c) return "";
   return `<section class="panel credits">
     <div class="line">${icon("ticket")}<h2>Reset credits</h2><b>${c.count} available</b></div>
-    ${c.count && p.provider === "codex" ? "<p>Each credit restores the 5-hour and weekly limits.</p>" : ""}
+    ${c.count && brand(p.provider) === "codex" ? "<p>Each credit restores the 5-hour and weekly limits.</p>" : ""}
     ${creditSchedule(c)}
   </section>`;
 }
@@ -211,7 +231,7 @@ function claudeResets() {
     <span>${g.expires_at && Date.parse(g.expires_at) <= Date.now() ? "Expired" : esc(grantExpiry(g))}</span></div>`).join("") || "";
   return `<section class="panel claude-resets" aria-label="Claude limit resets">
     <div class="line">${icon(page === "resets" ? "claude" : "ticket")}
-      <h2>${page === "resets" ? "Claude limit resets" : "Limit resets"}</h2>
+      <h2>${page === "resets" ? claudeTitle("Claude limit resets") : "Limit resets"}</h2>
       ${saved ? `<strong>${saved.count} saved</strong>` : ""}
     </div>
     ${rows}
@@ -357,7 +377,7 @@ function apiRow() {
   return `<button class="line reset-row balance-row api-row" data-act="manage-api" data-focus="manage-api"
       aria-expanded="${apiExpanded}" title="${esc(api.hint)}">
     ${icon(page === "resets" ? "claude" : "coins")}
-    <span><b>${page === "resets" ? "Claude API credits" : "API credits"}</b>
+    <span><b>${page === "resets" ? claudeTitle("Claude API credits") : "API credits"}</b>
       <small>${esc(status)}</small></span>
     <strong>${esc(amount)}</strong>${icon("next")}
   </button>`;
@@ -450,11 +470,11 @@ function overviewQuotas(p) {
 function providerRow(p) {
   const style = styleOf(p);
   const limits = overviewQuotas(p);
-  const status = p.checking && !p.observed_at ? "Checking…" : p.availability === "ready" ? "Ready" : p.status;
+  const status = accountStatus(p) || (p.checking && !p.observed_at ? "Checking…" : p.availability === "ready" ? "Ready" : p.status);
   const detail = [p.plan, p.status].filter(Boolean).join(" · ");
   return `<button class="provider ${p.availability} layout-${style}" ${details(p)}>
     <span class="line">
-      ${icon(p.provider)}<b title="${esc(detail)}">${esc(p.name)}</b>
+      ${icon(p.provider)}<b title="${esc([p.name,detail].filter(Boolean).join(" · "))}">${esc(p.name)}</b>
       ${p.plan && p.availability === "ready" ? `<span class="plan" title="${esc(p.plan)}">${esc(p.plan)}</span>` : ""}
       <span class="status" title="${esc(detail)}">${esc(status)}</span>
       ${balanceSummary(p)}${icon("next")}
@@ -547,13 +567,13 @@ function miniQuota(p) {
   const pin = visible.find(l => matches(display.tray, p, l));
   if (pin) return pin;
   // Match the phone card. A missing account week must never turn into a Fable reading.
-  if (p.provider === "claude") {
+  if (brand(p.provider) === "claude") {
     return visible.find(l => l.scope.type === "account" && l.kind === "weekly");
   }
   return visible.filter(l => !l.reached).sort((a,b) => a.left - b.left)[0];
 }
 
-function miniItem(p) {
+function miniItem(p, showLabels) {
   const l = miniQuota(p);
   const blocked = p.availability === "blocked";
   const value = blocked ? (l?.countdown || "Limit") : l ? l.value.replace(" left", "") : "—";
@@ -563,18 +583,25 @@ function miniItem(p) {
   const logo = icon(p.provider);
   const dial = display.widget_strip ? logo : `<span class="dial">${meter({left:l?.left ?? 0}, "rings")}${logo}</span>`;
   const clock = blocked && l?.countdown && !display.widget_strip ? icon("clock") : "";
+  const nickname = nicknameFor(p.provider) || p.name;
   return `<button class="mini-item ${blocked ? "critical" : l?.severity || "unavailable"}" ${details(p)}
     aria-label="${label}" title="${label}">${dial}<strong>${clock}${esc(value)}</strong>
-    ${display.widget_strip ? "" : `<small>${esc(p.name)}</small>`}</button>`;
+    ${showLabels ? `<small>${esc(nickname)}</small>` : ""}</button>`;
 }
 
 function miniView() {
   const apps = ordered(view.providers, "provider");
-  const items = apps.map(miniItem).join("");
   const strip = display.widget_strip;
+  const named = apps.some(p => nicknameFor(p.provider));
+  const items = apps.map(p => miniItem(p, !strip || named)).join("");
+  const columns = Math.ceil(apps.length / 2);
   const actions = button("toggle-strip", strip ? "Show quota card" : "Show slim strip", strip ? "rings" : "slim")
     + button("expand", "Open overview") + minimizeButton() + hideButton();
-  if (strip) return `<div class="strip">${grip()}${items}${actions}</div>`;
+  if (strip) {
+    const rows = apps.length > 4;
+    return `<div class="strip${rows ? " two-rows" : ""}">${grip()}
+      <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>${actions}</div>`;
+  }
   const times = apps.map(p => Date.parse(p.observed_at)).filter(Number.isFinite);
   const stamp = !times.length ? "" : shortTime.format(Math.min(...times));
   const status = apps.some(p => p.checking) ? "Checking…"
@@ -582,7 +609,7 @@ function miniView() {
     : stamp ? "Updated " + stamp : "";
   return `<div class="dial-card">
     <header>${grip()}${icon("logo")}<h1>Room Left</h1><span class="muted">${esc(status)}</span>${actions}</header>
-    <div class="dials">${items}</div>
+    <div class="dials${apps.length > 5 ? " two-rows" : ""}" style="--columns:${columns}">${items}</div>
   </div>`;
 }
 
@@ -604,7 +631,9 @@ function widgetView() {
   const pin = balanceId ? null : display.tray;
   const id = balanceId || pin?.provider;
   const apps = ordered(view.providers, "provider");
-  const marks = id ? icon(id) : apps.map(p => icon(p.provider)).join("") || icon("logo");
+  const brands = [...new Set(apps.map(p => brand(p.provider)))];
+  const marks = id ? icon(id) : brands.map(icon).join("") || icon("logo");
+  const nickname = id && nicknameFor(id);
   const app = id && provider(id);
   const limit = pin && app?.limits.find(l => matches(pin, app, l) && l.state === "live");
   const value = balanceId ? app?.balance?.value ?? "—" : pin ? limit?.value ?? "—" : view.tally || "Set up";
@@ -617,8 +646,8 @@ function widgetView() {
   const credits = tracked.flatMap(p => [balanceHint(p, !id), creditHint(p, !id)]);
   const label = esc(["Open Room Left", ...info, ...credits].filter(Boolean).join(" · "));
   return `<div class="widget">${grip()}
-    <button class="restore ${balanceId ? "balance-pin" : limit?.severity || ""}" data-act="restore" data-focus="restore"
-      aria-label="${label}" title="${label}"><span class="widget-logos">${marks}${balanceId ? esc(app?.balance?.unit || "balance") : ""}</span>
+    <button class="restore ${nickname ? "named-pin" : ""} ${balanceId ? "balance-pin" : limit?.severity || ""}" data-act="restore" data-focus="restore"
+      aria-label="${label}" title="${label}"><span class="widget-logos">${marks}${nickname ? `<span>${esc(nickname)}</span>` : balanceId ? esc(app?.balance?.unit || "balance") : ""}</span>
       <span class="widget-reading"><strong>${esc(value)}</strong>${badge}</span></button>
     ${widgetApi()}${hideButton()}</div>`;
 }
@@ -632,7 +661,12 @@ function pinButton(p, l) {
 
 function detail(p) {
   const checked = p.checking ? "Checking…" : p.availability === "ready" ? "Checked " + p.status : p.status;
-  const trouble = p.failure ? `<div class="panel trouble"><h2>${esc(p.failure.title)}</h2><p>${esc(p.failure.hint)}</p>
+  const login = needsLogin(p.provider) || signingIn === p.provider;
+  const trouble = login ? `<section class="panel trouble">
+    <h2>${signingIn === p.provider ? "Continue in your browser" : "Sign in to " + esc(loginName(p.provider))}</h2>
+    <p>${esc(signInErrors.get(p.provider) || loginHint(p.provider))}</p>
+    ${signInButton(p.provider)}</section>`
+    : p.failure ? `<div class="panel trouble"><h2>${esc(p.failure.title)}</h2><p>${esc(p.failure.hint)}</p>
     <button class="action" data-act="check-one" data-focus="retry" ${disabled(p.checking)}>Check again</button></div>` : "";
   const lead = p.lead.length ? `<div class="notice">${p.lead.map(esc).join(" · ")}</div>` : "";
   const limits = p.limits.map(l => `<div class="limit ${l.state} ${l.severity || ""}">
@@ -644,8 +678,9 @@ function detail(p) {
     </div>`).join("");
   const facts = p.facts.map(f => `<div class="fact"><div class="line"><b>${esc(f.label)}</b><b>${esc(f.value)}</b></div>
     ${f.lines.map(line => `<p>${esc(line)}</p>`).join("")}</div>`).join("");
-  return heading(`${icon(p.provider)} ${esc(p.name)} <small>${esc(p.plan)}</small>`, checked,
-      button("check-one", "Check " + p.name + " now","check",disabled(p.checking)))
+  return heading(`${icon(p.provider)}<span>${esc(p.name)} <small>${esc(p.plan)}</small></span>`, accountStatus(p) || checked,
+      button("accounts", "Manage " + providerName(p.provider) + " accounts")
+      + button("check-one", "Check " + p.name + " now","check",disabled(p.checking || login)))
     + trouble + lead + balancePanel(p) + (p.provider === "claude" && prefs.console_balance ? claudeConsole() : "")
     + creditPanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
     + (p.provider === "claude" && !prefs.console_balance ? claudeConsole() : "")
@@ -732,6 +767,166 @@ function resets() {
     + (view.resets.length ? "" : '<div class="empty">No automatic resets confirmed.</div>');
 }
 
+// The default session belongs to the user's CLI. Each additional
+// subscription signs in using a separate profile managed by Room Left.
+let accountEditor = null, signingIn = null, accountFrom = null, accountProvider = null;
+const signInErrors = new Map();
+const loginName = id => brand(id) === "codex" ? "ChatGPT" : providerName(id);
+const loginHint = id => appInfo(id).installed
+  ? `Choose your other ${loginName(id)} account in the browser. Your default login stays separate.`
+  : `Install ${appInfo(id).cli} to sign in.`;
+const needsLogin = id => extraAccount(id) && (appInfo(id)?.signed_in === false ||
+  signInErrors.has(id) || provider(id)?.failure?.title.startsWith("Sign in"));
+
+function accountStatus(p) {
+  if (!extraAccount(p.provider)) return "";
+  if (signingIn === p.provider) return "Signing in…";
+  if (needsLogin(p.provider)) return "Sign in";
+  return !p.checking && !p.failure && !p.observed_at ? "Refresh for usage" : "";
+}
+
+function signInButton(id) {
+  return `<button class="action" data-act="login-account" data-provider="${id}" data-focus="login-${id}"
+    ${disabled(signingIn || !appInfo(id)?.installed)}>${signingIn === id ? "Signing in…" : signInErrors.has(id) ? "Retry sign-in" : "Sign in"}</button>`;
+}
+
+function accountForm() {
+  const {id, value, error, remove} = accountEditor;
+  const cancel = `<button class="link" data-act="cancel-account" data-focus="cancel-account">Cancel</button>`;
+  if (remove) return `<div class="account-editor">
+    <h2>Remove ${esc(appInfo(id).name)}?</h2>
+    <p>This removes its Room Left login on this PC. Your subscription and phone stay active.</p>
+    <div class="line">${cancel}<button class="action remove" data-act="confirm-remove" data-focus="confirm-remove">Remove account</button></div>
+  </div>`;
+  return `<div class="account-editor">
+    <label for="account-name">${id ? "Rename account" : "Account nickname"}</label>
+    <input id="account-name" data-focus="account-name" type="text" value="${esc(value)}"
+      maxlength="24" placeholder="${id === accountProvider ? "Default" : "Work"}" autocomplete="off" spellcheck="false"
+      aria-describedby="account-help" aria-invalid="${!!error}">
+    <p id="account-help" ${error ? 'role="alert"' : ""}>${esc(error || (id === accountProvider
+      ? "Leave blank to restore the default name." : id ? "Use a name you’ll recognize on your widget."
+      : loginHint(accountProvider)))}</p>
+    <div class="line">${cancel}
+      <button class="action primary" data-act="save-account" data-focus="save-account">${id ? "Save" : "Add &amp; sign in"}</button>
+    </div>
+  </div>`;
+}
+
+function accountCard(a) {
+  if (accountEditor?.id === a.id) return `<section class="panel">${accountForm()}</section>`;
+  const extra = extraAccount(a.id), pending = signingIn === a.id;
+  const reading = provider(a.id);
+  const problem = signInErrors.get(a.id);
+  const state = !a.installed ? loginHint(a.id) : pending ? "Continue in your browser"
+    : problem || (needsLogin(a.id) ? "Sign-in required"
+      : !a.tracked ? "Tracking off" : reading?.checking ? "Checking…"
+      : [reading?.plan, reading?.status].filter(Boolean).join(" · ") || (extra ? "Signed in" : "Default CLI login"));
+  const name = nicknameFor(a.id) || (extra ? a.name : "Default");
+  return `<section class="panel account" data-account="${a.id}">
+    <div class="line">${icon(a.id)}
+      <span><b>${esc(name)}</b><small role="${problem ? "alert" : "status"}">${esc(state)}</small></span>
+      ${extra && (needsLogin(a.id) || pending) ? signInButton(a.id)
+        : a.tracked && a.installed ? `<button class="action" data-act="refresh-account" data-provider="${a.id}"
+          data-focus="refresh-${a.id}" ${disabled(reading?.checking)}>Refresh</button>` : ""}
+    </div>
+    <div class="line account-controls"><small>${extra ? "Room Left login" : "Default login"}</small>
+      <button class="link" data-act="rename-account" data-provider="${a.id}" data-focus="rename-${a.id}" ${disabled(pending)}>Rename</button>
+      ${extra ? `<button class="link remove" data-act="remove-account" data-provider="${a.id}"
+        data-focus="remove-${a.id}" ${disabled(pending || reading?.checking)}>Remove</button>` : ""}
+    </div></section>`;
+}
+
+function accounts() {
+  const extras = prefs.apps.filter(a => extraAccount(a.id)).length;
+  const phone = `<p class="hint">Your phone reads accounts from its sync server. Sign in there separately and use the same nicknames.</p>`;
+  if (!accountProvider) {
+    const rows = prefs.apps.filter(a => !extraAccount(a.id)).map(a => {
+      const group = accountsFor(a.id);
+      const names = group.map(account => nicknameFor(account.id) || "Default").join(" · ");
+      const status = !a.installed ? a.cli + " not installed" : group.length > 1 || a.label ? names : a.cli;
+      return `<button class="setting" data-act="manage-provider" data-provider="${a.id}" data-focus="provider-${a.id}">
+        ${icon(a.id)}<span><b>${esc(providerName(a.id))}</b><small title="${esc(status)}">${esc(status)}</small></span>
+        <span class="account-count">${group.length} ${group.length === 1 ? "account" : "accounts"}</span>${icon("next")}</button>`;
+    }).join("");
+    return heading("Accounts", `${extras} of 4 extra accounts on this PC`)
+      + `<section class="panel provider-list">${rows}</section>` + phone;
+  }
+  const apps = accountsFor(accountProvider);
+  const primary = appInfo(accountProvider);
+  const note = accountProvider === "antigravity" ? "Use agy 1.5.16 or newer to keep logins separate."
+    : accountProvider === "claude" ? "Claude Console credits and saved limit resets appear on the default account only." : "";
+  return heading(`${icon(accountProvider)} ${esc(providerName(accountProvider))} accounts`, primary.cli + " on this PC")
+    + apps.map(accountCard).join("")
+    + (accountEditor?.id === "" ? `<section class="panel">${accountForm()}</section>`
+      : extras < 4 ? `<button class="add-account" data-act="add-account" data-focus="add-account"
+          ${disabled(signingIn || !primary.installed)}>${icon("plus")}Add account</button>`
+      : `<p class="hint">All four extra accounts are in use. Remove one to add another.</p>`)
+    + (note ? `<p class="hint">${note}</p>` : "") + phone;
+}
+
+function editAccount(id = "", remove = false) {
+  accountEditor = {id, value:appInfo(id)?.label || "", remove};
+  render();
+  const field = root.querySelector("#account-name");
+  field?.select();
+  (field || root.querySelector("[data-act=cancel-account]"))?.focus();
+}
+
+async function updateAccounts() {
+  prefs = await invoke("get_preferences");
+  display = prefs.display;
+  historyKey = "";
+  await refresh();
+}
+
+// Signing in can take minutes. Keep navigation, settings and other checks usable.
+async function signIn(id) {
+  if (signingIn || !extraAccount(id)) return;
+  signingIn = id;
+  signInErrors.delete(id);
+  render();
+  try {
+    await invoke("login_account", {provider:id});
+    const next = await invoke("get_preferences");
+    const app = appInfo(id);
+    if (app) app.signed_in = next.apps.find(a => a.id === id)?.signed_in;
+  } catch (error) {
+    signInErrors.set(id, String(error));
+  } finally {
+    signingIn = null;
+    await refresh();
+  }
+}
+
+async function saveAccount() {
+  const {id, value} = accountEditor;
+  const label = value.trim();
+  if ((!label && id !== accountProvider) || (label && !/[a-z0-9]/i.test(label)) || /[^a-z0-9 ._-]/i.test(label)) {
+    accountEditor.error = "Use 1–24 letters, digits, spaces, periods, hyphens or underscores.";
+  } else if ((id !== accountProvider && label.toLowerCase() === "default") || accountsFor(accountProvider).some(a => a.id !== id &&
+    (a.label || "Default").toLowerCase() === (label || "Default").toLowerCase())) {
+    accountEditor.error = "Choose a different name for this account.";
+  } else {
+    if (id) await invoke("rename_account", {provider:id, label});
+    const created = !id && await invoke("add_account", {provider:accountProvider,label});
+    accountEditor = null;
+    await updateAccounts();
+    if (created) signIn(created).catch(report);
+    return;
+  }
+  render();
+  root.querySelector("#account-name")?.focus();
+}
+
+async function removeAccount() {
+  const id = accountEditor?.id;
+  if (!extraAccount(id) || !accountEditor.remove || signingIn === id) return;
+  await invoke("remove_account", {provider:id});
+  signInErrors.delete(id);
+  accountEditor = null;
+  await updateAccounts();
+}
+
 function settings() {
   return heading("Settings") + `<section class="panel appearance">
     <h2>Appearance</h2>
@@ -749,7 +944,8 @@ function settings() {
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
       <small>Meter style, app order and tray percentage</small></span>${icon("next")}</button>
   </section>
-  <section class="panel"><h2>Apps to track</h2>
+  <section class="panel"><h2 class="line tracked-heading">Apps to track
+    <button class="link" data-act="accounts" data-focus="accounts">Accounts ${icon("next")}</button></h2>
     ${ordered(prefs.apps,"id").map(a => `<label class="setting">${icon(a.id)}<span><b>${esc(a.name)}</b>
       <small>${esc(a.cli)}${a.installed ? "" : " · Not installed"}</small></span>
       <input type="checkbox" role="switch" data-app="${a.id}" data-focus="app-${a.id}" ${checked(a.tracked)}></label>`).join("")}
@@ -809,7 +1005,7 @@ function render() {
   }
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.finish = display.solid ? "solid" : "glass";
-  const html = ({ overview, widget: widgetView, mini: miniView, settings, customize, resets,
+  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -874,6 +1070,15 @@ function collapse() {
 }
 
 function back() {
+  if (page === "accounts") {
+    if (accountEditor) { accountEditor = null; return; }
+    if (accountProvider && !accountFrom) { accountProvider = null; return go("accounts"); }
+    if (!accountFrom || !provider(accountFrom)) return go("settings");
+    const parent = previous;
+    go("detail", accountFrom);
+    previous = parent;
+    return;
+  }
   if (page === "widget" || (page === "overview" && !dock)) return invoke("hide");
   if (page === "mini") return minimize();
   if (page === "overview") return collapse();
@@ -953,6 +1158,22 @@ function act(d) {
     if (!same) o.widget_balance = null;
   });
   switch (d.act) {
+    case "accounts":
+      accountFrom = page === "detail" ? current : null;
+      accountProvider = accountFrom ? brand(accountFrom) : null;
+      accountEditor = null;
+      return go("accounts");
+    case "manage-provider":
+      accountProvider = d.provider;
+      return go("accounts");
+    case "add-account": return editAccount();
+    case "rename-account": return editAccount(d.provider);
+    case "remove-account": return editAccount(d.provider, true);
+    case "cancel-account": accountEditor = null; return;
+    case "save-account": return saveAccount();
+    case "confirm-remove": return removeAccount();
+    case "login-account": signIn(d.provider).catch(report); return;
+    case "refresh-account": return invoke("check_now", {provider:d.provider});
     case "toggle-strip": return changeDisplay(o => o.widget_strip = !o.widget_strip);
     case "focus-quotas": return changeDisplay(o => o.focus_quotas = !o.focus_quotas);
     case "time-mode": return changeDisplay(o => o.reset_clock = !o.reset_clock);
@@ -1019,12 +1240,21 @@ root.addEventListener("click", e => {
   const target = e.target.closest("button");
   if (target && !target.disabled) dispatch(() => act(target.dataset));
 });
-root.addEventListener("change", e => dispatch(() => change(e.target)));
+root.addEventListener("input", e => {
+  if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
+});
+root.addEventListener("change", e => {
+  if (e.target.id !== "account-name") dispatch(() => change(e.target));
+});
 root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);
 });
 document.addEventListener("keydown", e => {
   if (!view) return;
+  if (e.target.id === "account-name" && e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    dispatch(saveAccount);
+  }
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) {
     e.preventDefault();

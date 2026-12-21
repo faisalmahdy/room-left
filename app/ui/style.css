@@ -158,7 +158,9 @@ img.ico { object-fit: contain }
 .line { gap: 8px }
 .line > .ico:first-child, h1 > .ico { width: 19px; height: 19px }
 .provider .line { margin-bottom: 3px; min-height: 23px; gap: 7px; white-space: nowrap }
-.provider .line b { font-size: 14.5px; font-weight: 660; letter-spacing: -.25px; flex-shrink: 0 }
+.provider .line b { font-size: 14.5px; font-weight: 660; letter-spacing: -.25px; flex-shrink: 0; max-width: 54%; overflow: hidden; text-overflow: ellipsis }
+.provider .line:has(.balance-summary) b { flex-shrink: 1 }
+.provider .line:has(.balance-summary) .plan { flex-shrink: 4 }
 .plan, .status { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .plan { max-width: 75px }
 .status { margin-right: auto; font-weight: 550 }
@@ -244,9 +246,12 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .restore .ico { width: 19px; height: 19px; margin: 0 }
 .restore strong { font-size: 12px; font-weight: 620; color: var(--figure) }
 .widget-logos { display: flex; gap: 6px; align-items: center }
-.restore:is(.balance-pin, :has(.ico + .ico, .widget-credits)) { flex-direction: column; gap: 2px; line-height: 14px; height: 38px }
-.restore:is(.balance-pin, :has(.ico + .ico, .widget-credits)) .widget-logos .ico { width: 16px; height: 16px }
-.balance-pin .widget-logos { color: var(--muted); font-size: 11px; text-transform: capitalize }
+.restore:is(.balance-pin, .named-pin, :has(.ico + .ico, .widget-credits)) { flex-direction: column; gap: 2px; line-height: 14px; height: 38px }
+.restore:is(.balance-pin, .named-pin, :has(.ico + .ico, .widget-credits)) .widget-logos .ico { width: 16px; height: 16px }
+.restore:is(.balance-pin, .named-pin) .widget-logos { max-width: 100%; color: var(--muted); font-size: 11px }
+.balance-pin:not(.named-pin) .widget-logos { text-transform: capitalize }
+.widget-logos > span, .mini-item small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100% }
+.widget-reading { max-width: 100% }
 .balance-pin strong { text-overflow: ellipsis; overflow: hidden }
 .widget-reading, .widget-credits { display: flex; align-items: center; gap: 5px }
 .widget-reading:has(.widget-credits) strong { font-size: 11px }
@@ -266,12 +271,16 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .widget-api .clock { width: 12px; height: 12px; color: var(--amber) }
 .widget-api.saved strong { color: var(--muted) }
 .strip { height: 48px; padding: 0 5px 0 0 }
+.strip.two-rows { height: 88px }
+.strip-items { flex: 1; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); row-gap: 6px; margin-right: 4px }
 .grip { display: grid; place-items: center; align-self: stretch; flex: none; width: 23px; color: var(--muted); cursor: move }
 .grip:hover { color: var(--text) }
 .mini-item { flex: 1; display: flex; gap: 5px; align-items: center; justify-content: center }
 .mini-item.unavailable { --figure: var(--muted) }
 .strip .mini-item { height: 32px; border-right: 1px solid var(--line) }
-.strip .mini-item + .icon { margin-left: 4px }
+.strip .mini-item:has(small) { display: grid; grid-template-columns: auto auto; gap: 0 4px; padding: 0 2px }
+.strip .mini-item:has(small) > .ico { width: 14px; height: 14px }
+.strip small { grid-column: 1/-1; font-size: 10px; line-height: 12px; text-align: center }
 .strip .icon { width: 26px }
 .strip .mini-item strong { font-size: 13px }
 .strip .mini-item.critical strong { font-size: 12px; line-height: 1.1 }
@@ -300,6 +309,18 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .unavailable .dial .ico { opacity: .62 }
 .dial-card .critical .ring { stroke: color-mix(in srgb, var(--red) 24%, transparent) }
 .dial-card .healthy .ring { --meter: light-dark(#008f77, #4ddab5) }
+.dials.two-rows { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)) }
+.two-rows .mini-item strong { font-size: 13px; white-space: nowrap }
+.two-rows .clock { display: none }
+.dials.two-rows .mini-item {
+  display: grid; grid-template-columns: 38px 1fr; grid-template-rows: 1fr 1fr;
+  gap: 0 5px; padding-inline: 3px;
+}
+.two-rows .dial { grid-row: 1/3; margin: 0 }
+.two-rows .dial .ring { width: 38px; height: 38px }
+.two-rows .dial .ico { width: 18px; height: 18px }
+.dials.two-rows strong { align-self: end; line-height: 18px }
+.dials.two-rows small { align-self: start; font-size: 10.5px }
 
 .panel { padding: 0 14px; margin-bottom: 9px }
 .panel > h2 { margin: 12px 0 3px }
@@ -385,6 +406,35 @@ select:hover { border-color: var(--subtle) }
 button.setting { margin-inline: -14px; width: calc(100% + 28px); padding-inline: 14px }
 .setting > :last-child { margin-left: auto; flex-shrink: 0 }
 .setting small { max-width: 265px }
+.tracked-heading .link { margin-left: auto; padding: 4px 0 }
+.provider-list .setting { gap: 12px; padding-block: 12px }
+.provider-list .setting > span:first-of-type { flex: 1 }
+.provider-list .setting > .next { margin-left: 0 }
+.provider-list small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.account-count { flex: none; font-size: 12px; color: var(--muted) }
+.account, .account-editor { padding-block: 12px }
+.account > .line:first-child { gap: 10px }
+.account > .line:first-child > span { flex: 1 }
+.account b { font-size: 14px }
+.account small { margin-top: 2px }
+.account-controls { border-top: 1px solid var(--line); margin: 10px 0 -4px; padding-top: 5px; gap: 15px }
+.account-controls small { margin-right: auto }
+.account-controls .link { padding-block: 5px }
+.account-editor label { font-weight: 600 }
+.account-editor input {
+  width: 100%; height: 36px; border-radius: 8px; margin: 7px 0 5px; padding: 0 9px;
+  border: 1px solid var(--line); background: var(--bg); cursor: text; user-select: text;
+}
+.account-editor p { margin: 4px 0 10px }
+.account-editor .line { justify-content: flex-end; gap: 14px }
+.account-editor .primary { color: var(--bg); background: var(--accent) }
+.account-editor .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)) }
+.account .remove, .account-editor .remove, [data-page=accounts] [role=alert] { color: var(--red) }
+.add-account {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; padding: 11px; border: 1px dashed var(--line); border-radius: 12px;
+  font-weight: 600; color: var(--accent); margin-bottom: 12px;
+}
 input { accent-color: var(--accent); width: 16px; height: 16px }
 input[role=switch] { appearance: none; width: 34px; height: 19px; border-radius: 15px; background: var(--muted); padding: 3px }
 input[role=switch]::after { content: ""; width: 13px; height: 13px; display: block; border-radius: 50%; background: var(--bg) }

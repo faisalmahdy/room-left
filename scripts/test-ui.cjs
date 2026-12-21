@@ -47,9 +47,11 @@ function setup() {
   const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
     claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
-    autostart:false, interval_secs:300, version:"0.5.2", console_balance:null, claude_resets:null,
+    autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
   const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
+  const brands = new Map(providers.map(p => [p.provider, p.name]));
+  let nextAccount = 100;
   window.__TAURI__ = {
     event:{listen:(name,fn) => state.events[name] = fn},
     core:{invoke:async (cmd,args) => {
@@ -71,7 +73,58 @@ function setup() {
         case "set_interval": prefs.interval_secs = args.secs; return;
         case "set_autostart": return prefs.autostart = args.enabled;
         case "fit": state.size = args; state.fits = (state.fits || 0) + 1; return;
-        case "check_now": state.check = args; return;
+        case "check_now": {
+          state.check = args;
+          const extra = providers.find(p => p.provider===args.provider && p.provider.includes("-"));
+          if (extra) {
+            const base = extra.provider.split("-")[0];
+            const source = providers.find(p => p.provider === base);
+            Object.assign(extra, {
+              availability:"ready", status:"Just now", observed_at:iso(0),
+              limits:structuredClone(source.limits),
+            });
+            if (base === "codex") Object.assign(extra, {
+              plan:"Plus", limits:[limit("weekly","Weekly","weekly",62,840)],
+              balance:{label:"Usage credits left",unit:"credits",value:"45.50",exact:"45.50"},
+              reset_credits:{count:1,undated:1,expiries:[]},
+            });
+            if (base === "grok") extra.balance = {...source.balance,value:"$3.00",exact:"$3.00"};
+            await state.events["roomleft://changed"]();
+          }
+          return;
+        }
+        case "add_account": {
+          const id = args.provider + "-" + nextAccount++;
+          const base = brands.get(args.provider);
+          const name = base + " · " + args.label;
+          const i = prefs.apps.findIndex(a => a.id === args.provider);
+          if (!prefs.apps[i].label) prefs.apps[i].name = providers[i].name = base + " · Default";
+          prefs.apps.push({id, name, label:args.label, cli:prefs.apps[i].cli, tracked:true, installed:true, signed_in:false});
+          providers.push(app(id,name,[],{availability:"unknown",observed_at:null,status:""}));
+          return id;
+        }
+        case "login_account": {
+          (state.logins ||= []).push(args.provider);
+          if (state.holdLogin) await new Promise(resolve => state.resumeLogin = resolve);
+          if (state.loginError) throw state.loginError;
+          prefs.apps.find(a => a.id === args.provider).signed_in = true;
+          providers.find(p => p.provider === args.provider).failure = null;
+          return;
+        }
+        case "rename_account": {
+          const base = brands.get(args.provider.split("-")[0]);
+          const name = args.label ? base + " · " + args.label : base;
+          Object.assign(prefs.apps.find(a => a.id === args.provider), {label:args.label,name});
+          providers.find(p => p.provider === args.provider).name = name;
+          return;
+        }
+        case "remove_account": {
+          prefs.apps.splice(prefs.apps.findIndex(a => a.id === args.provider), 1);
+          providers.splice(providers.findIndex(p => p.provider === args.provider), 1);
+          if (prefs.display.tray?.provider === args.provider) prefs.display.tray = null;
+          if (prefs.display.widget_balance === args.provider) prefs.display.widget_balance = null;
+          return;
+        }
         case "open_claude_console":
           (state.opened ||= []).push(args.page);
           if (args.page === "plan_usage" && prefs.console_sync.enabled) {
@@ -835,6 +888,202 @@ async function run() {
     await action("minimize");
     await compact("widget-claude-disabled");
     assert.equal(await page.evaluate(() => fixture.syncs),undefined);
+
+    // Use only synthetic logins. Browser sign-in can outlast the flyout.
+    await page.setViewportSize({width:416,height:680});
+    await page.reload();
+    await page.waitForSelector(".provider");
+    await action("settings");
+    await page.selectOption("#interval","0");
+    await action("accounts");
+    const chooseAccounts = provider => page.locator(`[data-act=manage-provider][data-provider=${provider}]`).press("Enter");
+    await checkLogos(".provider-list",allLogos);
+    await assertCount(".account-count",4);
+    await chooseAccounts("codex");
+    await assertCount("[data-account=codex] [data-act=remove-account]",0);
+    await assertCount("[data-account=codex] [data-act=login-account]",0);
+    await action("rename-account");
+    const nickname = page.locator("#account-name");
+    await nickname.fill("Personal");
+    await nickname.press("Enter");
+    await page.getByText("Personal",{exact:true}).waitFor();
+    await action("add-account");
+    await nickname.fill("personal");
+    await action("save-account");
+    await page.getByRole("alert").filter({hasText:"different name"}).waitFor();
+    await nickname.fill("name@example.test");
+    await action("save-account");
+    await page.getByRole("alert").filter({hasText:"digits"}).waitFor();
+    assert.equal(await page.evaluate(() => fixture.logins), undefined);
+    await page.evaluate(() => fixture.holdLogin = true);
+    await nickname.fill("Work");
+    await action("save-account");
+    const profile = page.locator("[data-account=codex-100]");
+    await profile.getByText("Continue in your browser").waitFor();
+    await assertCount("[data-act=login-account]:disabled",1);
+    await action("back");
+    await page.getByText("2 accounts").waitFor();
+    await action("back");
+    await action("back");
+    const workRow = page.locator(".provider[data-open=codex-100]");
+    await workRow.getByText("Signing in…").waitFor();
+    await page.evaluate(() => fixture.events["roomleft://hidden"]());
+    await show("overview");
+    await page.evaluate(() => {
+      fixture.holdLogin = false;
+      fixture.loginError = "Timed out.";
+      fixture.resumeLogin();
+    });
+    await workRow.getByText("Sign in").waitFor();
+    await workRow.click();
+    await page.getByText("Timed out.").waitFor();
+    await page.evaluate(() => fixture.loginError = null);
+    await action("login-account");
+    await page.getByText("Refresh for usage").waitFor();
+    assert.deepEqual(await page.evaluate(() => fixture.logins), ["codex-100","codex-100"]);
+    assert.equal(await page.evaluate(() => fixture.check), undefined, "manual mode waits after sign-in");
+    await page.evaluate(() => {
+      fixture.view.providers.find(p => p.provider === "codex-100").failure = {
+        title:"Sign in to Codex CLI",hint:"Sign in with Codex CLI"
+      };
+      return fixture.events["roomleft://changed"]();
+    });
+    await page.getByText("Sign in to ChatGPT").waitFor();
+    await action("login-account");
+    await page.getByText("Refresh for usage").waitFor();
+    await action("check-one");
+    assert.deepEqual(await page.evaluate(() => fixture.check),{provider:"codex-100"});
+    await page.getByText("Each credit restores",{exact:false}).waitFor();
+    await click("[data-pin=weekly]");
+    assert.deepEqual((await pref()).tray, {provider:"codex-100",limit:"weekly"});
+    await action("minimize");
+    await compact("subscription-pin");
+    assert.equal(await page.locator(".restore strong").innerText(),"62% left");
+    assert.equal(await page.locator(".widget-logos").innerText(),"Work");
+    await action("restore");
+    await expanded();
+    await click("[data-balance=codex-100]");
+    await action("minimize");
+    await compact("subscription-balance");
+    assert.equal(await page.locator(".restore strong").innerText(),"45.50");
+    await action("restore");
+    await expanded();
+    await action("back");
+    await checkLogos(".provider",["claude.svg","codex.png","codex.png","grok.png","antigravity.svg"]);
+    assert.match(await workRow.innerText(),/Codex · Work/);
+    assert.match(await workRow.innerText(),/45.50 credits/);
+    assert.match(await page.locator(".provider[data-open=codex]").innerText(),/Codex · Personal/);
+    await action("resets");
+    await assertCount(".credits[data-open=codex-100]",1);
+    await assertCount(".balance-row[data-open=codex-100]",1);
+    await action("back");
+    await action("mini");
+    await mini(148);
+    assert.equal(await page.locator(".mini-item[data-open=codex-100] small").innerText(),"Work");
+    await action("toggle-strip");
+    await mini(88);
+    await page.locator(".strip [data-open=codex-100]").click();
+    await expanded();
+    await action("accounts");
+    await assertCount("[data-account=codex-100]",1);
+    await action("back");
+    await assertCount("[data-balance=codex-100]",1);
+    await show("overview");
+    await action("settings");
+    await action("accounts");
+    await page.evaluate(() => {
+      fixture.prefs.claude_resets = {count:2,synced_at:new Date().toISOString(),grants:[{kind:"weekly",count:2}]};
+    });
+    await consoleUpdate("ready",null,fresh);
+    // Other providers may reuse nicknames, while sharing a four-account cap.
+    for (const [id,label] of [["claude-101","Work"],["grok-102","Work"],["antigravity-103","Twenty four letter label"]]) {
+      const base = id.split("-")[0];
+      await chooseAccounts(base);
+      if (base === "antigravity") await page.getByText(/agy 1\.5\.16/).waitFor();
+      await action("add-account");
+      await nickname.fill(label);
+      const before = await page.evaluate(() => fixture.check);
+      await nickname.press("Enter");
+      const row = page.locator(`[data-account=${id}]`);
+      await row.getByText("Signed in").waitFor();
+      assert.deepEqual(await page.evaluate(() => fixture.check),before);
+      await row.getByText("Refresh").click();
+      assert.deepEqual(await page.evaluate(() => fixture.check),{provider:id});
+      if (base === "antigravity") {
+        await assertCount("[data-act=add-account]",0);
+        await page.getByText(/All four extra accounts/).waitFor();
+      }
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(await page.locator(".account-count").allInnerTexts(),Array(4).fill("2 accounts"));
+    await screenshot("accounts");
+    await chooseAccounts("grok");
+    await assertCount("[data-act=add-account]",0);
+    await show("overview");
+    await assertCount(".provider",8);
+    await checkLogos(".provider",allLogos.flatMap(f => [f,f]));
+    await assertCount(".provider[data-open=claude] .balance-summary",1);
+    await assertCount(".provider[data-open=claude] .credit-summary",1);
+    await assertCount(".provider[data-open=claude-101] :is(.balance-summary,.credit-summary)",0);
+    assert.match(await page.locator(".provider[data-open=grok-102] .balance-summary").innerText(),/\$3\.00/);
+    await assertCount(".provider[data-open=antigravity-103] .quota",4);
+    await screenshot("subscriptions");
+    await action("resets");
+    await page.getByText("Claude API credits · Default").waitFor();
+    await page.getByText("Claude limit resets · Default").waitFor();
+    await action("back");
+    await click(".provider[data-open=claude-101]");
+    await assertCount("[data-console],.claude-resets",0);
+    await action("accounts");
+    await assertCount("[data-account=claude-101]",1);
+    await action("back");
+    await action("back");
+    await page.setViewportSize({width:340,height:680});
+    assert.ok(await page.locator(".provider > .line").evaluateAll(rows =>
+      rows.every(row => row.scrollWidth <= row.clientWidth + 4)), "account balances fit beside the nicknames");
+    await page.setViewportSize({width:416,height:680});
+    await action("mini");
+    await mini(88);
+    await assertCount(".strip .mini-item",8);
+    await action("toggle-strip");
+    await mini(148);
+    await assertCount(".dial-card .mini-item",8);
+    assert.equal(await page.locator(".mini-item[data-open=claude-101] strong").innerText(),"43%");
+    const allFit = await page.locator(".mini-item").evaluateAll(rows =>
+      rows.every(row=>row.scrollHeight<=row.clientHeight && row.scrollWidth<=row.clientWidth));
+    assert.ok(allFit,"all eight subscriptions fit on the desktop quota card");
+    await action("expand");
+    await expanded();
+    await action("settings");
+    await action("accounts");
+    await chooseAccounts("codex");
+    await profile.getByText("Remove").click();
+    await page.keyboard.press("Escape");
+    await profile.getByText("Remove").click();
+    await page.evaluate(() => {
+      for (const app of fixture.prefs.apps) if (app.id.startsWith("grok")) app.installed = false;
+    });
+    await action("confirm-remove");
+    await assertCount("[data-account=codex-100]",0);
+    assert.equal((await pref()).tray,null);
+    assert.equal((await pref()).widget_balance,null);
+    await assertCount("[data-act=add-account]",1);
+    await action("back");
+    await page.setViewportSize({width:340,height:680});
+    await page.getByText("Grok CLI not installed").waitFor();
+    await chooseAccounts("grok");
+    await assertCount("[data-act=add-account]:disabled",1);
+    await assertCount("[data-account=grok-102] [data-act=remove-account]",1);
+    await screenshot("accounts-missing-cli");
+    await action("back");
+    await page.setViewportSize({width:416,height:680});
+    await action("back");
+    await action("back");
+    await assertCount(".provider[data-open=codex-100]",0);
+    await assertCount(".provider[data-open=codex]",1);
+    await action("minimize");
+    await compact("subscriptions-minimized");
+    await checkLogos(".restore", allLogos);
     assert.deepEqual(errors,[]);
     console.log("Flyout smoke tests passed.");
   } finally { await browser.close(); }

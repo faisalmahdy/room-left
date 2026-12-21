@@ -3,6 +3,7 @@
     <string name="widget_description">Remaining quota for each app. Make the widget taller to see reset times.</string>
     <string name="widget_connect">Connect your server</string>
     <string name="widget_start">Open Room Left to sync</string>
+    <string name="widget_setup">Check setup</string>
     <string name="widget_expired">Awaiting reset update</string>
     <string name="widget_missing">No quota reported</string>
     <string name="widget_no_week">Weekly unavailable</string>
