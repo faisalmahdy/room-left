@@ -25,5 +25,5 @@ ROOM_LEFT_BUNDLE
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("Pass the output path for RoomLeft-Server-0.2.1.sh")
+        sys.exit("Pass the output path for RoomLeft-Server-0.3.0.sh")
     Path(sys.argv[1]).write_text(build(), encoding="utf-8", newline="\n")

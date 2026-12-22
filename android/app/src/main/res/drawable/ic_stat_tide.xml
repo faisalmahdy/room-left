@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- The Tide frame and wave separated by a transparent crest at status-bar sizes. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M3,5 Q3,2 6,2 H18 Q21,2 21,5 V10 C14,9 10,18 3,14 Z
+            M6,6 Q6,5 7,5 H17 Q18,5 18,6 V8 C15,8 14,10 12,10 C10,10 9,8 6,9 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M3,16 C10,20 14,10 21,12 V15 Q21,22 14,22 H10 Q4,22 3,16 Z" />
+</vector>

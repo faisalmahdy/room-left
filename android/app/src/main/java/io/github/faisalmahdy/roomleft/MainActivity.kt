@@ -3,6 +3,8 @@ package io.github.faisalmahdy.roomleft
 import android.app.Activity
 import android.app.AlertDialog
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
@@ -10,12 +12,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
-import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
-import java.util.Date
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private val busy get() = syncingHost != null && syncingHost == Store.host(this)
     private var widgetView = false
     private var clock = false
+    private var expanded: String? = null
+    private var limitId: String? = null
     private var dialog: AlertDialog? = null
     private var pendingAccount: String? = null
     private val demo get() = demoAt > 0
@@ -61,6 +63,8 @@ class MainActivity : Activity() {
         widgetView = ui.getBoolean("lowest", false) // Preserve the condensed view across updates.
         clock = ui.getBoolean("clock", false)
         demoAt = state?.getLong("preview") ?: 0
+        expanded = state?.getString("expanded")
+        limitId = state?.getString("limit")
         if (state == null) openAccount(intent)
         SyncJob.schedule(this)
     }
@@ -76,16 +80,25 @@ class MainActivity : Activity() {
         if (providerOf(id) !in providers) return
         demoAt = 0
         widgetView = false
+        expanded = null
         pendingAccount = id
     }
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putLong("preview", demoAt)
+        state.putString("expanded", expanded)
+        state.putString("limit", limitId)
         super.onSaveInstanceState(state)
     }
 
     override fun onResume() {
         super.onResume()
+        scroll.setBackgroundColor(night)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (palette.dark) 0 else bars, bars)
+        }
         if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
             System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
         handler.postDelayed(tick, MINUTE)
@@ -115,15 +128,26 @@ class MainActivity : Activity() {
 
     private fun preview(): List<Reading> {
         fun at(minutes: Int) = demoAt + minutes * MINUTE
-        fun q(label: String, left: Int, minutes: Int) = Quota(label, left, at(minutes))
+        fun q(label: String, left: Int, minutes: Int): Quota {
+            val week = minutes > 300
+            val duration = if (week) 10080 else 300
+            val start = at(minutes - duration)
+            val samples = listOf(0, 6, 18, 20, 39, 57, 74, 83, 91, 94, 100).mapIndexed { i, used ->
+                Sample(start + (demoAt - start) * i / 10, 100 - used * (100 - left) / 100)
+            }
+            return Quota(label, left, at(minutes), startAt = start, tick = minutes * 100.0 / duration,
+                history = samples, account = !label.contains("Fable") && !label.contains("Gemini") &&
+                    !label.contains("GPT"))
+        }
         return listOf(
             Reading("claude", "Claude", demoAt, listOf(q("5-hour", 68, 112),
-                q("Weekly · All models", 43, 3900).copy(accountWeek = true), q("Weekly · Fable", 9, 3780)),
-                null, null, null, "Max", "ready"),
+                q("Weekly · All models", 43, 3900).copy(accountWeek = true, pace = "7h 26m to spare", budget = "About 15% a day until reset"),
+                q("Weekly · Fable", 9, 3780)), null, null, null, "Max", "ready"),
             Reading("codex", "Codex", demoAt, listOf(q("5-hour", 0, 48), q("Weekly", 74, 5040)),
-                "218 credits", 2, at(195), "Plus", "blocked", listOf(at(195), at(4300))),
+                "218 credits", 2, at(195), "Plus", "blocked", listOf(at(195), at(4300)), blockedUntil = at(48)),
             Reading("grok", "Grok Build", demoAt, listOf(q("Weekly", 9, 1760)),
-                "$12.50 prepaid", null, null, "SuperGrok", "ready"),
+                "$12.50 prepaid", null, null, "SuperGrok", "ready",
+                spend = listOf(Spend("Additional usage", "$2.50 spent", listOf("$7.50 remaining on a $10 cap"), true))),
             Reading("antigravity", "Antigravity", demoAt, listOf(q("Gemini · 5h", 87, 230),
                 q("Claude + GPT · 7d", 61, 6360)), null, null, null, null, "ready")
         )
@@ -131,14 +155,19 @@ class MainActivity : Activity() {
 
     private fun render() {
         val y = scroll.scrollY
-        val now = System.currentTimeMillis()
+        val now = if (demo) demoAt else System.currentTimeMillis()
         val host = Store.host(this)
         val connected = host.isNotEmpty() || demo
         val list = if (demo) preview() else Store.load(this)
         val error = if (demo) null else Store.error(this)
         val content = column()
+        val toolbar = content.put(row()).apply { pad(16, 5) }
+        toolbar.put(logo("tide"), dp(30), dp(30))
+        toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
+        toolbar.put(action("Style") { style() }, WRAP)
+        if (connected && !demo) toolbar.put(action("Settings") { settings() }, WRAP)
         content.put(hero(connected, list, now))
-        val body = content.put(column()).apply { pad(16) }
+        val body = content.put(column()).apply { pad(16, 6) }
         if (!connected) {
             body.put(text("Your quotas, anywhere", 23, ink, true), top = 8)
             body.put(text("Connect your always-on server through Tailscale. Your phone can keep checking when your laptop is off.", 15, dim)
@@ -154,7 +183,7 @@ class MainActivity : Activity() {
             body.put(button("Explore sample readings") { demoAt = now; render() }, top = 10)
         } else {
             if (demo) {
-                body.put(button("Sample readings   ·   Exit preview") { demoAt = 0; render() })
+                body.put(button("Sample readings   ·   Exit preview") { demoAt = 0; expanded = null; render() })
             } else {
                 val status = body.put(row())
                 val stamp = Store.synced(this)
@@ -169,23 +198,26 @@ class MainActivity : Activity() {
                 status.put(button(if (busy) "Syncing…" else "Sync now") { sync() }, WRAP, start = 8)
                 if (error != null) {
                     body.put(text(explanation(error), 14, low).apply {
-                        background = shape(0xFF382E28.toInt(), 14); pad(14)
+                        background = shape(palette.soft, 14); pad(14)
                     }, top = 12)
                 } else if (list.isEmpty()) body.put(text("Waiting for the first reading…", 15, dim), top = 22)
             }
             if (list.isNotEmpty()) {
-                val controls = body.put(row(), top = 8)
-                controls.put(selector(if (widgetView) "Widget view" else "All quotas") { widgetView = !widgetView }, 0, WRAP, 1f)
+                val controls = body.put(row())
+                controls.put(selector(if (widgetView) "Widget view" else "All quotas") {
+                    widgetView = !widgetView
+                    expanded = null
+                }, 0, WRAP, 1f)
                 controls.put(selector(if (clock) "Resets at" else "Resets in") { clock = !clock }, WRAP)
-                for (reading in list) body.put(card(reading, now), top = 10).tag = reading.id
+                controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
+                for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
             }
-            if (!demo) {
-                val widgets = body.put(row(), top = 18)
-                widgets.put(button("Add widget") { addWidget() }, 0, WRAP, 1f)
-                widgets.put(button(getString(R.string.widget_style)) {
-                    startActivity(Intent(this, WidgetStyleActivity::class.java))
-                }, 0, WRAP, 1f, start = 10)
-            }
+            if (!demo) body.put(button("Add widget") { addWidget() }, top = 18)
+            val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
+            body.put(text("Room Left  ${BuildConfig.VERSION_NAME}$version", 12, dim).apply {
+                gravity = Gravity.CENTER
+                pad(0, 12)
+            }, top = 8)
         }
         scroll.removeAllViews()
         scroll.addView(content, FULL, WRAP)
@@ -199,47 +231,66 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun go(id: String) {
+        pendingAccount = id
+        render()
+    }
+
+    private fun style() = startActivity(Intent(this, WidgetStyleActivity::class.java))
+
+    private fun action(title: String, click: () -> Unit) = text(title, 14, mint, true).apply {
+        minimumHeight = dp(48)
+        pad(8, 5)
+        gravity = Gravity.CENTER
+        tap(click)
+    }
+
     private fun hero(connected: Boolean, list: List<Reading>, now: Long): View {
         val hero = FrameLayout(this)
-        hero.addView(Coast(this), FULL, FULL)
-        val overlay = column().apply { pad(20, 10); minimumHeight = dp(156) }
-        val top = overlay.put(row())
-        top.put(logo("tide"), dp(31), dp(31))
-        top.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 9)
-        if (connected && !demo) {
-            top.put(text("Settings", 14, ink, true).apply {
-                background = shape(0x9920333E.toInt(), 16)
-                pad(12, 8)
-                minimumHeight = dp(48)
-                tap { settings() }
-            }, WRAP)
+        hero.addView(Harbor(this, list, now), FULL, FULL)
+        val overlay = column().apply {
+            setPadding(dp(20), dp(10), dp(8), dp(12))
+            minimumHeight = dp(146)
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val fresh = list.filter { it.fresh(now) }
+        val live = list.count { it.fresh(now) }
         val count = list.count { it.ready(now) }
         val title = when {
             !connected -> "On your phone"
             list.isEmpty() && !busy && Store.error(this) != null -> "Offline"
             list.isEmpty() -> "Connecting"
-            fresh.isEmpty() -> "No live data"
+            live == 0 -> "No live data"
             else -> "$count of ${list.size} ready"
         }
-        overlay.put(text(title, 28, ink, true).apply { setShadowLayer(5f, 0f, 1f, night) }, top = 14)
-        val next = fresh.filter { it.availability == "blocked" }.mapNotNull { r ->
-            r.limits.filter { it.left == 0 && it.active(now) }.mapNotNull { it.resetAt }.maxOrNull()?.let { r to it }
-        }.minByOrNull { it.second }
-        val subtitle = when {
-            !connected -> "Private sync via Tailscale"
-            demo -> "Preview  ·  Sample data"
-            next != null -> "${next.first.name} reset in ${remaining(next.second, now)}"
-            fresh.isEmpty() -> "Waiting for updates"
-            else -> "${fresh.size} recently checked"
+        val width = (resources.configuration.screenWidthDp * .62).toInt()
+        overlay.put(text(title, 27, ink, true).apply { maxWidth = dp(width) }, WRAP)
+        val tips = notices(list, now, Store.claudeWeekly(this))
+        if (connected && live > 0 && tips.isNotEmpty()) {
+            for (tip in tips.take(2)) {
+                val color = when (tip.priority) {
+                    0 -> coral
+                    1, 2 -> low
+                    else -> dim
+                }
+                overlay.put(text("${tip.caption}  ›", 14, color, true).apply {
+                    minimumHeight = dp(48)
+                    maxWidth = dp(width)
+                    tap { go(tip.row.id) }
+                }, WRAP)
+            }
+        } else {
+            val caption = when {
+                !connected -> "Private sync via Tailscale"
+                live == 0 -> "Waiting for updates"
+                else -> "$live recently checked"
+            }
+            overlay.put(text(caption, 14, mint, true).apply { maxWidth = dp(width) }, WRAP, top = 9)
         }
-        overlay.put(text(subtitle, 14, mint, true).apply { setShadowLayer(5f, 0f, 1f, night) }, top = 5)
         hero.addView(overlay, FULL, WRAP)
         return hero
     }
 
-    private fun selector(title: String, action: () -> Unit) = text("$title  ⇄", 14, dim, true).apply {
+    private fun selector(title: String, action: () -> Unit) = text("$title  ▾", 13, dim, true).apply {
         minimumHeight = dp(48)
         pad(5, 4)
         tap {
@@ -250,62 +301,109 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun card(reading: Reading, now: Long): View {
-        val card = column().apply { background = shape(panel, 19, border); pad(16, 15) }
-        val header = card.put(row())
-        header.put(logo(reading.id), dp(30), dp(30))
-        header.put(text(reading.name, 18, ink, true), 0, WRAP, 1f, start = 9)
-        val fresh = reading.fresh(now)
-        val status = when {
-            reading.issue != null && reading.checkedAt == 0L -> "Check setup"
-            !fresh -> "Saved"
-            reading.limits.any { !it.active(now) } || reading.limits.isEmpty() -> "Reset due"
-            reading.availability == "blocked" -> "At limit"
-            reading.availability == "partial" -> "Partial"
-            reading.ready(now) -> "Ready"
-            else -> "Unknown"
-        }
-        header.put(text(status, 13, if (status == "Ready") mint else low, true), WRAP, start = 6)
-        val details = listOfNotNull(reading.plan, reading.checkedAt.takeIf { it > 0 }
-            ?.let { "Checked ${shortTime(it)}" }).joinToString("  ·  ")
-        if (details.isNotEmpty()) card.put(text(details, 12, dim), top = 9)
-        val weekly = Store.claudeWeekly(this)
-        val selected = when {
-            widgetView -> listOfNotNull(reading.featured(now, weekly))
-            reading.usesWeekly(weekly) -> reading.limits.sortedByDescending { it.accountWeek }
-            else -> reading.limits
-        }
-        if (widgetView && selected.isEmpty() && reading.usesWeekly(weekly) && reading.checkedAt > 0)
-            card.put(text(getString(R.string.widget_no_week), 14, dim), top = 15)
-        for (quota in selected) {
-            val active = quota.active(now)
-            val label = card.put(row(), top = 15)
-            label.put(text(quota.label, 14), 0, WRAP, 1f)
-            val color = if (!fresh || !active) dim else shade(quota.left)
-            val number = if (active) "${quota.left}% left" else "Awaiting update"
-            label.put(text(number, 14, color, true), WRAP, start = 4)
-            if (active) {
-                val reset = quota.resetAt?.let { if (clock) shortTime(it) else remaining(it, now) }
-                if (reset != null) label.put(text(reset, 13, dim), WRAP, start = 12)
-                card.put(Meter(this, quota.left, color), FULL, dp(7), top = 7)
+    private fun alert() = AlertDialog.Builder(this, if (palette.dark) android.R.style.Theme_Material_Dialog_Alert
+        else android.R.style.Theme_Material_Light_Dialog_Alert)
+
+    private fun schedule(list: List<Reading>, now: Long) {
+        val day = column().apply { pad(20, 12); setBackgroundColor(night) }
+        day.put(text("Next 24 hours", 21, ink, true))
+        day.put(text("Local time  ·  Fresh readings only", 13, dim), top = 5)
+        val events = agenda(list, now)
+        if (events.isEmpty()) day.put(text("No confirmed resets or expiries in the next 24 hours.", 15, dim), top = 18)
+        for (e in events) {
+            val event = day.put(row(), top = 12).apply {
+                minimumHeight = dp(56)
+                tap { dialog?.dismiss(); go(e.row.id) }
             }
+            event.put(logo(e.row.id), dp(26), dp(26))
+            val detail = event.put(column(), 0, WRAP, 1f, start = 10)
+            detail.put(text("${shortTime(e.at)}  ·  ${e.row.shortName()}", 14, if (e.expiry) low else mint, true))
+            detail.put(text(e.action, 13, ink), top = 3)
         }
+        val status = statusLine(list, now, Store.claudeWeekly(this))
+        day.put(text(status, 13, dim), top = 20)
+        day.put(button("Copy status") {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Room Left", status))
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Status copied", Toast.LENGTH_SHORT).show()
+        }, top = 10)
+        dialog = alert().setView(ScrollView(this).apply { addView(day) }).setNegativeButton("Close", null).show()
+    }
+
+    private fun card(reading: Reading, list: List<Reading>, now: Long): View {
+        val box = column().apply { background = shape(panel, 19, border); pad(15, 11) }
+        val header = box.put(row()).apply { minimumHeight = dp(48) }
+        val weekly = Store.claudeWeekly(this)
+        val fresh = reading.fresh(now)
+        val status = reading.condition(now, weekly)
+        val statusColor = when (status) {
+            "Ready" -> mint
+            "At limit", "Nearly out" -> coral
+            "Saved", "Unknown" -> dim
+            else -> low
+        }
+        header.put(logo(reading.id), dp(30), dp(30))
+        val name = header.put(column(), 0, WRAP, 1f, start = 10)
+        name.put(text(reading.name, 17, ink, true))
+        val subtitle = listOfNotNull(reading.plan, reading.checkedAt.takeIf { it > 0 }
+            ?.let { "Checked ${shortTime(it)}" }).joinToString("  ·  ")
+        if (subtitle.isNotEmpty()) name.put(text(subtitle, 12, dim), top = 3)
+        header.put(text(status, 12, statusColor, true).apply {
+            pad(8, 5)
+            background = shape((statusColor and 0xffffff) or 0x18000000, 12)
+        }, WRAP, start = 6)
         val credits = reading.resets(now)
         val expiry = reading.expiries.firstOrNull { it > now }
         val extra = listOfNotNull(reading.balance, credits?.let {
             "$it reset" + if (it == 1) "" else "s"
         }).joinToString("  ·  ")
-        if (extra.isNotEmpty()) card.put(text(extra, 14, if (fresh) mint else dim, true), top = 15)
-        if (expiry != null) card.put(text("Next credit expires ${shortTime(expiry)}", 13, dim), top = 5)
-        if (reading.issue != null && reading.issue != Store.error(this))
-            card.put(text(explanation(reading.issue), 14, low), top = 12)
-        return card
-    }
+        if (extra.isNotEmpty()) box.put(text(extra, 14, if (fresh) mint else dim, true), top = 7)
+        if (expiry != null) box.put(text("Next credit expires ${shortTime(expiry)}", 13, dim), top = 4)
+        for (item in reading.spend.filter { it.notable }) {
+            box.put(text("${item.label}  ·  ${item.value}", 14, if (fresh) low else dim, true), top = 7)
+        }
 
-    private fun shortTime(at: Long): String {
-        val date = Date(at)
-        val time = DateFormat.getTimeFormat(this).format(date)
-        return if (android.text.format.DateUtils.isToday(at)) time else "${DateFormat.format("MMM d", date)} · $time"
+        val open = expanded == reading.id
+        val featured = reading.featured(now, weekly)
+        val quotas = when {
+            widgetView -> listOfNotNull(featured)
+            reading.usesWeekly(weekly) -> reading.limits.sortedByDescending { it.accountWeek }
+            else -> reading.limits
+        }
+        val selected = quotas.firstOrNull { open && it.id == limitId } ?: featured ?: quotas.firstOrNull()
+        fun expand(q: Quota?) {
+            expanded = if (open && selected == q) null else reading.id
+            limitId = q?.id
+            go(reading.id)
+        }
+        if (widgetView && quotas.isEmpty() && reading.usesWeekly(weekly) && reading.checkedAt > 0)
+            box.put(text(getString(R.string.widget_no_week), 14, dim), top = 12)
+        val hidden = if (widgetView || open) emptyList() else
+            quotas.filter { it.left == 100 && it.resetAt == null && it != selected }
+        for (q in quotas) {
+            if (q !in hidden) box.put(quotaRow(q, now, fresh, clock) { expand(q) }, top = 3)
+        }
+        if (reading.issue != null && reading.issue != Store.error(this))
+            box.put(text(explanation(reading.issue), 14, low), top = 10)
+        if (!demo) Places.controls(this, reading, now, { dialog = it }) { render() }?.let { box.put(it, top = 10) }
+        if (status == "At limit") {
+            val alternative = list.filter { it.ready(now) }
+                .maxByOrNull { it.featured(now, weekly)?.left ?: 0 }
+            if (alternative != null) box.put(action("Try ${alternative.shortName()}  ›") { go(alternative.id) })
+        }
+        if (quotas.isNotEmpty() || reading.spend.isNotEmpty()) {
+            header.tap { expand(selected) }
+            if (open) showDetails(box, reading, selected, now)
+            val label = when {
+                open -> "Close details  ⌃"
+                hidden.isNotEmpty() -> "${hidden.size} full  ·  History  ›"
+                else -> "History  ›"
+            }
+            val foot = box.put(row())
+            val pace = selected?.pace?.takeIf { fresh && !open && selected.active(now) }
+            foot.put(text(pace ?: "", 12, dim), 0, WRAP, 1f)
+            foot.put(action(label) { expand(selected) }, WRAP)
+        }
+        return box
     }
 
     private fun settings() {
@@ -318,16 +416,20 @@ class MainActivity : Activity() {
             hint = "machine.network.ts.net:8443"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextSize(15f)
+            setTextColor(ink)
+            setHintTextColor(dim)
             minimumHeight = dp(52)
         }, top = 10)
         val automatic = form.put(Switch(this).apply {
             setText(R.string.automatic_sync)
+            setTextColor(ink)
             isChecked = Store.automatic(this@MainActivity)
             minimumHeight = dp(48)
         })
         form.put(text("Every 15 minutes when Android allows. Opening the app also checks for updates.", 13, dim))
         val weekly = form.put(Switch(this).apply {
             setText(R.string.claude_weekly)
+            setTextColor(ink)
             isChecked = Store.claudeWeekly(this@MainActivity)
             minimumHeight = dp(48)
         }, top = 8)
@@ -339,6 +441,7 @@ class MainActivity : Activity() {
             if (host == null) {
                 field.error = "Enter a full .ts.net hostname with an optional port."
             } else {
+                if (host != original) expanded = null
                 Store.connect(this, host)
                 Store.setAutomatic(this, automatic.isChecked)
                 Store.setClaudeWeekly(this, weekly.isChecked)
@@ -347,15 +450,16 @@ class MainActivity : Activity() {
             }
         }, top = 20)
         if (original.isNotEmpty()) form.put(button("Disconnect and clear readings") {
-            AlertDialog.Builder(this).setTitle("Disconnect this phone?")
+            alert().setTitle("Disconnect this phone?")
                 .setMessage("This clears saved quotas and stops phone sync. Your server keeps running.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
+                    expanded = null
                     Store.connect(this, "")
                     dialog?.dismiss()
                     render()
                 }.show()
         }, top = 8)
-        dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(form) })
+        dialog = alert().setView(ScrollView(this).apply { setBackgroundColor(night); addView(form) })
             .setNegativeButton("Cancel", null).show()
     }
 

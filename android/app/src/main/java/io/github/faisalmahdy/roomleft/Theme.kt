@@ -2,10 +2,8 @@ package io.github.faisalmahdy.roomleft
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -18,14 +16,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal val ink = 0xFFF2FAF9.toInt()
-internal val dim = 0xFFA8BDC6.toInt()
-internal val mint = 0xFF6BE1C1.toInt()
-internal val low = 0xFFFFBC71.toInt()
-internal val coral = 0xFFFF9395.toInt()
-internal val night = 0xFF0D181F.toInt()
-internal val panel = 0xFF18272F.toInt()
-internal val border = 0xFF2A404A.toInt()
+internal val Context.ink get() = palette.ink
+internal val Context.dim get() = palette.dim
+internal val Context.mint get() = palette.mint
+internal val Context.low get() = palette.low
+internal val Context.coral get() = palette.coral
+internal val Context.night get() = palette.night
+internal val Context.panel get() = palette.panel
+internal val Context.border get() = palette.border
 internal const val FULL = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -38,7 +36,7 @@ internal fun Context.shape(color: Int, corner: Int, outline: Int? = null) = Grad
 }
 internal fun View.tap(action: () -> Unit) {
     val mask = context.shape(Color.WHITE, 14)
-    background = RippleDrawable(ColorStateList.valueOf(0x336BE1C1), background, mask)
+    background = RippleDrawable(ColorStateList.valueOf(context.palette.track), background, mask)
     isFocusable = true
     setOnClickListener { action() }
 }
@@ -57,7 +55,9 @@ internal fun Context.text(value: String, size: Int = 14, color: Int = ink, bold:
         text = value
         setTextColor(color)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size.toFloat())
-        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val face = context.currentPalette.font
+        if (face != null) typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        else if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         includeFontPadding = false
         gravity = Gravity.CENTER_VERTICAL
     }
@@ -72,31 +72,12 @@ internal fun Context.logo(id: String) = ImageView(this).apply { setImageResource
 internal fun Context.button(title: String, primary: Boolean = false, action: () -> Unit) =
     text(title, 15, if (primary) night else mint, true).apply {
         minimumHeight = dp(48)
-        background = shape(if (primary) mint else 0xFF1C373B.toInt(), 15)
+        background = shape(if (primary) mint else palette.soft, 15)
         pad(13, 10)
         gravity = Gravity.CENTER
         tap(action)
     }
-internal fun shade(left: Int) = when {
-    left <= 10 -> coral
-    left <= 30 -> low
-    else -> mint
-}
-
-/** Paint against the actual measured bounds on the first frame, including after rotation. */
-internal class Meter(context: Context, private val percent: Int, private val fill: Int) : View(context) {
-    constructor(context: Context) : this(context, 0, mint)
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onDraw(canvas: Canvas) {
-        val radius = height / 2f
-        brush.color = 0xFF344953.toInt()
-        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, brush)
-        if (percent > 0) {
-            brush.color = fill
-            canvas.drawRoundRect(0f, 0f, width * percent / 100f, height.toFloat(), radius, radius, brush)
-        }
-    }
-}
+internal fun Context.shade(left: Int) = palette.shade(left)
 
 /** Keep the lighthouse at the right edge without stretching the moon on narrow screens. */
 internal class Coast(context: Context) : ImageView(context) {

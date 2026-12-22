@@ -275,11 +275,11 @@ class RoomLeftTest {
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstFrameShowsTheActualPercentage() {
         for (left in listOf(0, 9, 43, 68, 100)) {
-            val meter = Meter(app, left, mint)
+            val meter = PaceBar(app, left, app.palette.healthy)
             meter.layout(0, 0, 1000, 12)
             val bitmap = Bitmap.createBitmap(1000, 12, Bitmap.Config.ARGB_8888)
             meter.draw(Canvas(bitmap))
-            val pixels = (0 until 1000).count { bitmap.getPixel(it, 6) == mint }
+            val pixels = (0 until 1000).count { bitmap.getPixel(it, 6) == app.palette.healthy }
             assertEquals(left * 10.0, pixels.toDouble(), 2.0)
             bitmap.recycle()
         }

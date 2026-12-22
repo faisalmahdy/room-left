@@ -6,10 +6,15 @@ const NOW: i64 = 1_700_000_000_000;
 fn grok_build_prepaid_funds_and_quota_are_independent() {
     let report = json!({"id": 2, "result": {
         "subscriptionTier": "Example",
+        "onDemandEnabled": true,
         "config": {
             "currentPeriod": {"type":"WEEKLY", "end":"2023-11-14T23:13:20Z"},
             "creditUsagePercent": 100,
-            "prepaidBalance": {"val": "1234"}
+            "prepaidBalance": {"val": "1234"},
+            "onDemandCap": {"val": 5000},
+            "additionalUsageLimit": {"spent": {"val": "320"}, "state": "STATE_ACTIVE"},
+            "topUpMethod": "TOP_UP_METHOD_SAVED_PAYMENT_METHOD",
+            "paymentMethod": "omit-this-detail"
         }
     }});
     let got = snapshot("grok", &report.to_string(), NOW, 0).unwrap();
@@ -18,6 +23,16 @@ fn grok_build_prepaid_funds_and_quota_are_independent() {
     assert_eq!(got["plan"], "Example");
     assert_eq!(got["balance"], "$12.34 prepaid");
     assert_eq!(got["availability"], "blocked");
+    assert_eq!(got["blockedUntil"], NOW + 3_600_000);
+    assert_eq!(
+        got["spend"][0],
+        json!({
+            "label": "Additional usage", "value":"$3.20 spent", "notable":true,
+            "lines":["Status · Active", "Cap · $50.00", "Top-ups use a saved payment method"]
+        })
+    );
+    assert!(!got.to_string().contains("omit-this-detail"));
+    assert_eq!(got["limits"][0]["reached"], true);
     assert_eq!(got["limits"][0]["label"], "Weekly");
     assert_eq!(got["limits"][0]["resetAt"], NOW + 3_600_000);
     assert_eq!(got["limits"][0]["left"], 0);
@@ -81,19 +96,71 @@ fn codex_keeps_usage_money_and_expiring_resets_distinct() {
         }
     });
     let got = snapshot("codex", &report.to_string(), NOW, 0).unwrap();
+    let tick = got["limits"][0]["tick"].as_f64().unwrap();
+    assert!((tick - 20.0).abs() < 1e-9);
     assert_eq!(
         got,
         json!({
             "id": "codex", "name": "Codex", "plan": "Plus", "checkedAt": NOW,
-            "availability": "ready",
+            "availability": "ready", "status": "just now", "blockedUntil": null, "spend": [],
             "balance": "501.55 credits", "credits": 3, "expiry": NOW + 60_000,
             "expiries": [NOW + 60_000, NOW + 60_000, NOW + 250_000],
             "limits": [{
+                "id": "session", "startAt": NOW - 14_400_000,
+                "pace": "2h 44m to spare", "budget": null, "tick": tick, "reached": false,
                 "label": "5-hour session", "left": 74, "resetAt": NOW + 3_600_000,
                 "state": "live", "scope": "account", "kind": "session"
             }]
         })
     );
+}
+
+#[test]
+fn workspace_block_is_not_a_quota_reset() {
+    let report = json!({"result": {
+        "ordinaryUsageAllowed": false,
+        "rateLimits": {
+            "primary": {"usedPercent": 2, "windowDurationMins": 300, "resetsAt": 1700003600},
+            "individualLimit": {"remainingPercent": 55},
+            "rateLimitReachedType": "workspace_member_credits_depleted"
+        }
+    }});
+    let got = snapshot("codex", &report.to_string(), NOW, 0).unwrap();
+    assert_eq!(got["availability"], "blocked");
+    assert!(got["blockedUntil"].is_null());
+    assert_eq!(got["spend"][0]["value"], "55% left");
+    assert_eq!(got["spend"][1]["value"], "Credits used up");
+    assert_eq!(got["spend"][1]["notable"], true);
+}
+
+#[test]
+fn forecasts_use_only_the_current_window_and_convert_times_to_millis() {
+    const HOUR: i64 = 3_600_000;
+    let start = NOW - 120 * HOUR;
+    let end = NOW + 48 * HOUR;
+    let past = NOW - 24 * HOUR;
+    let outlook = |rows: Value| forecast_json(&rows.to_string(), start, end, NOW, 0);
+    let range = outlook(json!([[past, 80], [NOW, 60]])).unwrap();
+    assert_eq!(range["low"], 20.0);
+    assert_eq!(range["high"], 44.0);
+    assert!(range["outFirst"].is_null() && range["outLast"].is_null());
+    assert!(range["text"].as_str().unwrap().contains("20% to 44%"));
+    let runs_out = outlook(json!([[past, 25], [NOW, 5]])).unwrap();
+    assert_eq!(runs_out["outFirst"], NOW + 6 * HOUR);
+    assert!(runs_out["outLast"].as_i64().unwrap() > NOW + 6 * HOUR);
+    for invalid in [
+        json!([]),
+        json!([[NOW, 55]]),
+        json!([[past, 80], [NOW - 1, 60]]),
+        json!([[start - 1, 80], [NOW, 60]]),
+        json!([[past, 101], [NOW, 60]]),
+        json!([[past, 80], [past, 79], [NOW, 60]]),
+        json!([[NOW - 1000, 80], [NOW, 60]]),
+        json!([[past, 80], [NOW, 0]]),
+        json!("malformed"),
+    ] {
+        assert_eq!(outlook(invalid), None);
+    }
 }
 
 #[test]
@@ -115,9 +182,15 @@ fn expired_quota_has_neither_value_nor_availability() {
 fn claude_distinguishes_account_week_from_fable_and_session() {
     let report = json!({
         "num_turns": 0, "usage": {},
-        "result": "Current week (Fable): 95% used\nCurrent week (all models): 24% used\nCurrent session: 88% used"
+        "result": "Current week (Fable): 95% used\nCurrent week (all models): 24% used\nCurrent session: 88% used\nYou are currently using your subscription to power your Claude Code usage."
     });
     let got = snapshot("claude", &report.to_string(), NOW, 0).unwrap();
+    assert_eq!(
+        got["spend"][0],
+        json!({
+            "label": "Usage runs on", "value": "Your subscription", "notable": false, "lines": []
+        })
+    );
     let limits = got["limits"].as_array().unwrap();
     let weeks: Vec<_> = limits
         .iter()

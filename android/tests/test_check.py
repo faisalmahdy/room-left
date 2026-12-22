@@ -42,9 +42,11 @@ print('Starting up', flush=True)
 print('{"id":9,"result":{"accountId":"private"}}', flush=True)
 print('{"id":1,"result":{}}', flush=True)
 if "jsonrpc" in init:
+    assert init["params"]["_meta"]["clientVersion"] == "0.3.0"
     assert not init["params"]["clientCapabilities"]["terminal"]
     assert json.loads(input()) == {"id":2,"jsonrpc":"2.0","method":"_x.ai/billing","params":{}}
 else:
+    assert init["params"]["clientInfo"]["version"] == "0.3.0"
     assert json.loads(input()) == {"method":"initialized"}
     assert json.loads(input()) == {"id":2,"method":"account/rateLimits/read"}
 print('{"method":"notification","params":{"private":true}}', flush=True)
@@ -69,6 +71,58 @@ print(""" + repr(json.dumps({"id": 2, **response})) + ", flush=True)\ninput()")
         rows = data["rateLimitResetCredits"]["credits"]
         self.assertEqual(rows[0]["id"], rows[1]["id"])
         self.assertEqual(rows[0]["expiresAt"], 1950000000)
+
+    def test_codex_workspace_controls_only(self):
+        data = self.rpc("codex", {"result": {
+            "ordinaryUsageAllowed": False,
+            "rateLimits": {
+                "individualLimit": {"remainingPercent": 33.2, "userId": "private"},
+                "spendControlReached": False,
+                "rateLimitReachedType": "workspace_member_credits_depleted",
+                "organization": "private",
+            },
+            "rateLimitsByLimitId": {"extra": {
+                "individualLimit": {"remainingPercent": "private"},
+                "spendControlReached": "private", "rateLimitReachedType": "private"
+            }}
+        }})["result"]
+        self.assertIs(data["ordinaryUsageAllowed"], False)
+        self.assertEqual(data["rateLimits"], {
+            "individualLimit": {"remainingPercent": 33.2}, "spendControlReached": False,
+            "rateLimitReachedType": "workspace_member_credits_depleted"})
+        self.assertEqual(data["rateLimitsByLimitId"]["extra"], {"individualLimit": {}})
+        self.assertNotIn("private", json.dumps(data))
+
+    def test_grok_extra_usage_redacts_payment_details(self):
+        data = self.rpc("grok", {"result": {
+            "on_demand_enabled": False,
+            "config": {
+                "topUpMethod": "TOP_UP_METHOD_SAVED_PAYMENT_METHOD",
+                "paymentMethod": {"card": "private"},
+                "onDemandUsed": {}, "onDemandCap": {"val": 5000, "account": "private"},
+                "additionalUsageLimit": {
+                    "state": "STATE_ACTIVE", "spent": {"val": "320", "card": "private"},
+                    "resetsAt": "2030-01-02T03:04:05.123Z", "method": "private"
+                }
+            }
+        }})["result"]
+        self.assertEqual(data, {"onDemandEnabled": False, "config": {
+            "topUpMethod": "TOP_UP_METHOD_SAVED_PAYMENT_METHOD",
+            "onDemandUsed": {}, "onDemandCap": {"val": 5000},
+            "additionalUsageLimit": {
+                "state": "STATE_ACTIVE", "spent": {"val": "320"},
+                "resetsAt": "2030-01-02T03:04:05.123Z"
+            }
+        }})
+        for bad in ("private", -1, True, {}, "18446744073709551616"):
+            self.assertEqual(check._grok({
+                "onDemandEnabled": "private", "config": {
+                    "onDemandCap": {"val": bad}, "onDemandUsed": {"id": "private"},
+                    "topUpMethod": "private", "prepaidBalance": {"val": bad},
+                    "additionalUsageLimit": {"spent": {"val": bad}, "state": "STATE_PRIVATE",
+                                             "resetsAt": "private"}
+                }
+            }), {"config": {}})
 
     def test_grok_period_and_confirmed_zero(self):
         config = {"currentPeriod": {"end": "2030-01-01T01:02:03+00:00"}, "prepaidBalance": {}}
@@ -101,6 +155,15 @@ print('{"id":3,"result":{"config":{},"subscriptionTier":"Example"}}', flush=True
                                            "1pm (Asia/Bangkok)\nClaude Max 5x")
         self.assertNotIn("private", json.dumps(answer).lower())
         self.assertEqual(answer["num_turns"], 0)
+
+    def test_claude_known_billing_sources_without_account_text(self):
+        quota = "Current week: 7% used"
+        for source in ("your subscription", "extra usage", "your API credits"):
+            line = f"You are currently using {source} to power "
+            report = check._claude(quota + "\n" + line + "private")
+            self.assertEqual(report["result"], quota + "\n" + line + "your Claude Code usage.")
+        self.assertEqual(check._claude(quota + "\nYou are currently using private to power usage"),
+                         {"result": quota})
 
     def test_antigravity_group(self):
         bucket = {"window": "5h", "remaining_fraction": 0.6, "private": "private"}

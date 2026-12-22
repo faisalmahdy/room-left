@@ -61,10 +61,11 @@ object Sync {
         active[host] = mutableListOf(done)
         executor.execute {
             var error: String? = null
+            var version: String? = null
             var result: Map<String, JSONObject>? = null
             try {
                 val body = fetch(host)
-                result = Store.decode(body, System.currentTimeMillis(), Native::read)
+                result = Store.decode(body, System.currentTimeMillis(), { version = it }, Native::read)
             } catch (_: Rejected) {
                 error = "denied"
             } catch (_: SSLException) {
@@ -77,7 +78,7 @@ object Sync {
                 error = "unsupported"
             }
             main.post {
-                Store.finish(app, host, result, error)
+                Store.finish(app, host, result, error, version)
                 active.remove(host)?.forEach { it() }
             }
         }

@@ -8,11 +8,16 @@
     <string name="widget_missing">No quota reported</string>
     <string name="widget_no_week">Weekly unavailable</string>
     <string name="widget_dash">—</string>
-    <string name="widget_percent">%1$d%%</string>
     <string name="widget_saved">Saved %1$s</string>
     <string name="widget_updated">Updated %1$s</string>
     <string name="widget_reset">Resets %1$s</string>
     <string name="widget_summary">%1$s, %2$s left</string>
+    <string name="appearance_title">App and widgets</string>
+    <string name="palette_shared">Palette · %1$s</string>
+    <string name="palette_light">Light palette · %1$s</string>
+    <string name="palette_dark">Dark palette · %1$s</string>
+    <string name="palette_split">Separate light and dark palettes</string>
+    <string name="palette_split_hint">Select Light or Dark above to edit each palette. Return to System to switch automatically.</string>
     <string name="widget_style">Widget style</string>
     <string name="widget_apply">Apply to all widgets</string>
     <style name="WidgetStyleTheme" parent="android:style/Theme.Material.Dialog.NoActionBar">

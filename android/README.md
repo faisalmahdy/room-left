@@ -2,7 +2,7 @@
 
 This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
 
-**[Download the Android 0.2.1 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Android-0.2.1-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.0 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -11,13 +11,27 @@ This preview pairs a native Android dashboard and home screen widget with a smal
 
 ## Install on your phone
 
-Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. Use the 0.2.1 preview and server for multiple subscriptions across all four providers.
+Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. The dashboard footer shows the app version and, after a successful sync with a compatible host, the server version.
 
 Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. If you already have a server, see [Multiple subscriptions](#multiple-subscriptions) to upgrade it in place.
 
+## What to look for
+
+<p align="center">
+  <img src="../docs/android-030.png" width="320" alt="Android dashboard in the Tide palette with four sample accounts and the next reset">
+</p>
+
+- **Overview** counts accounts with usable quotas. Tap a warning to jump to that subscription. The boats represent accounts and the tide rises with the average remaining allowance. Greyed-out readings may have changed since the last check.
+- **Next 24h** lists upcoming resets and expiring reset credits in the phone’s local time. Tap an event to open the account or **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
+- **History** opens the selected quota. The mark on each bar and the dashed line in the chart show an even pace. For exhausted quotas the bar shows how much of the quota window has passed. Tap another quota to compare.
+- **Forecasts** compare your recent usage with your average across the current window. The shaded area shows the range between those two projections. Room Left needs fresh readings spanning at least 15 minutes for a five-hour session, or six hours for a week. It also waits for the first 5% of the window to pass. A missing window, a reset or too little history can leave the chart without a forecast.
+- **Hold my place** lets you leave a short private note on a blocked subscription. Select **Notify me** to request a generic alert after a fresh sync confirms the account is usable again. Android may delay background sync. Notes stay off the widget, server and notification. A returned note expires after a day.
+
+The phone keeps up to 145 numeric samples per quota in its current reset window. A different host, a different slot or nickname, removal or a confirmed sign-out starts fresh. Use a new slot for a different subscription. The phone cannot distinguish a silent account swap under the same slot and nickname. Disconnecting clears local notes and readings.
+
 ## Install on Omarchy or another Linux host
 
-The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
+The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
 
 Use a trusted, single-user Linux machine running Python 3.10+, systemd user services and Tailscale. The server and phone must be untagged devices owned by the same Tailscale user. Enable MagicDNS and HTTPS in your tailnet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) adds the caller identity. [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record the machine’s DNS name in public certificate logs. The quota feed stays private.
 
@@ -25,30 +39,30 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 2. Open a terminal in the folder containing the downloaded installer. Run the following as your regular user, without `sudo`. Remove any providers you do not want to check.
 
 ```sh
-sh ./RoomLeft-Server-0.2.1.sh --providers codex,claude,grok,antigravity
+sh ./RoomLeft-Server-0.3.0.sh --providers codex,claude,grok,antigravity
 ```
 
-   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To build the installer from source, run `python3 -I android/server/bundle.py RoomLeft-Server-0.2.1.sh`.
+   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To build the installer from source, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.0.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
 
 ## Multiple subscriptions
 
-The 0.2.1 Android preview and Linux reader support **four extra subscriptions
+The Android preview and Linux reader support **four extra subscriptions
 in total** across Codex, Claude, Grok and Antigravity, in addition to the
 primary sign-in for each enabled provider. Windows and Linux each use their
 own sign-ins. Choose the same nicknames on both to make accounts easy to recognize.
 
 For an existing service, run the upgrade as the same Linux user, without sudo.
-This keeps the owner, enabled providers, Tailscale route and existing Codex
+This keeps the owner, enabled providers, Tailscale route and existing
 accounts. When the reader changes, the installer backs up its previous Python
 files under `~/.local/share/room-left/before-upgrade-*`. Check any local
-customizations before upgrading. For a new server, use the 0.2.1 installer
+customizations before upgrading. For a new server, use the 0.3.0 installer
 with `--providers` as described above.
 
 ```sh
-sh RoomLeft-Server-0.2.1.sh --upgrade
+sh RoomLeft-Server-0.3.0.sh --upgrade
 ```
 
 Run **only the commands for the subscriptions you want to add** on Linux.
@@ -91,9 +105,9 @@ new slot for a different subscription.
 
 | Account | Server command | Information |
 |---|---|---|
-| Codex | `codex app-server` | Limits, usage credits, available reset credits and reported expiry times |
-| Claude | `claude -p "/usage"` | Session and weekly limits where reported |
-| Grok Build | `grok agent stdio` | Billing period quota and reported prepaid balance through `_x.ai/billing` or legacy `x.ai/billing` |
+| Codex | `codex app-server` | Limits, usage credits, reset credits, expiry times and reported workspace spending restrictions |
+| Claude | `claude -p "/usage"` | Session and weekly limits plus the billing source when reported |
+| Grok Build | `grok agent stdio` | Billing period quota, prepaid balance and reported extra spending through `_x.ai/billing` or legacy `x.ai/billing` |
 | Antigravity | `agy -p "/usage" --output-format json` | Model group quotas. Enabling this check can start MCP servers configured in the CLI |
 
 The server uses one private working directory at `~/.local/state/room-left/claude-work` for Claude checks to avoid creating a new project on every check. Existing Claude project records are left alone.
@@ -106,7 +120,7 @@ Only enable tools you trust and have tested. On Linux, the Claude Console balanc
 
 ## Home screen widget
 
-Tap **Widget style** at the bottom of the dashboard or open the widget’s settings from a supported launcher. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save on this phone. The translucent finish lets wallpaper show through without reading or blurring it.
+Tap **Style** at the top of the dashboard or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 
 Long-press the widget and drag its edges to change the layout. A short strip or narrow square shows each logo and the percentage remaining. A wider card adds the update time. Make it taller to see names and then the limiting quotas and reset times. Tap the widget to open Room Left.
 

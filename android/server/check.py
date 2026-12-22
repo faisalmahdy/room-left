@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 
+VERSION = "0.3.0"
 TIMEOUT = 42
 MAX_INPUT = 512 * 1024
 MAX_OUTPUT = 48 * 1024
@@ -45,6 +46,18 @@ def _fields(obj, *keys):
 
 def _limits(src):
     out = _fields(src, "limitId", "limitName", "planType")
+    if type(src.get("spendControlReached")) is bool:
+        out["spendControlReached"] = src["spendControlReached"]
+    refusal = src.get("rateLimitReachedType")
+    if refusal in ("workspace_owner_credits_depleted", "workspace_member_credits_depleted",
+                   "workspace_owner_usage_limit_reached", "workspace_member_usage_limit_reached"):
+        out["rateLimitReachedType"] = refusal
+    cap = src.get("individualLimit")
+    if isinstance(cap, dict):
+        # A cap can be present even when Codex withholds the remaining percentage.
+        left = cap.get("remainingPercent")
+        out["individualLimit"] = ({"remainingPercent": left}
+                                  if type(left) in (int, float) and 0 <= left <= 100 else {})
     for key in ("primary", "secondary"):
         if src.get(key):
             out[key] = _fields(src[key], "usedPercent", "windowDurationMins", "resetsAt")
@@ -54,7 +67,9 @@ def _limits(src):
 
 
 def _codex(result):
-    data = _fields(result, "ordinaryUsageAllowed")
+    data = {}
+    if type(result.get("ordinaryUsageAllowed")) is bool:
+        data["ordinaryUsageAllowed"] = result["ordinaryUsageAllowed"]
     data["rateLimits"] = _limits(result["rateLimits"])
     if result.get("rateLimitsByLimitId"):
         data["rateLimitsByLimitId"] = {
@@ -77,18 +92,52 @@ def _codex(result):
     return data
 
 
+def _copy_cents(src, out, key):
+    # Only a genuinely empty Cent message denotes a proto3 zero. Redacting
+    # private fields from an unknown object must never turn it into a zero.
+    amount = src.get(key)
+    if not isinstance(amount, dict):
+        return
+    if not amount:
+        out[key] = {}
+        return
+    val = amount.get("val")
+    if type(val) is int or isinstance(val, str) and re.fullmatch(r"[0-9]{1,20}", val):
+        if 0 <= int(val) < 2**64:
+            out[key] = {"val": val}
+
+
 def _grok(result):
     src = result["config"]
     config = _fields(src, "billingPeriodStart", "billingPeriodEnd", "creditUsagePercent")
     if src.get("currentPeriod"):
         config["currentPeriod"] = _fields(src["currentPeriod"], "type", "start", "end")
-    balance = src.get("prepaidBalance")
-    # An empty Cent object means zero. Never turn an invalid object into an empty one.
-    if balance == {} or isinstance(balance, dict) and _fields(balance, "val"):
-        config["prepaidBalance"] = _fields(balance, "val")
+    for key in ("prepaidBalance", "onDemandCap", "onDemandUsed"):
+        _copy_cents(src, config, key)
+    if src.get("topUpMethod") == "TOP_UP_METHOD_SAVED_PAYMENT_METHOD":
+        config["topUpMethod"] = src["topUpMethod"]
+    extra = src.get("additionalUsageLimit")
+    if isinstance(extra, dict):
+        details = {}
+        _copy_cents(extra, details, "spent")
+        if extra.get("state") in ("STATE_ACTIVE", "STATE_LIMIT_REACHED", "STATE_DISABLED",
+                                  "STATE_ENABLED", "STATE_INACTIVE", "STATE_EXHAUSTED"):
+            details["state"] = extra["state"]
+        reset = extra.get("resetsAt")
+        if isinstance(reset, str) and re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                r"(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})",
+                reset):
+            details["resetsAt"] = reset
+        if details:
+            config["additionalUsageLimit"] = details
     # Newer Grok builds use snake_case. Keep the existing phone payload.
     tier = result.get("subscriptionTier", result.get("subscription_tier"))
-    return {**_fields({"subscriptionTier": tier}, "subscriptionTier"), "config": config}
+    data = {**_fields({"subscriptionTier": tier}, "subscriptionTier"), "config": config}
+    enabled = result.get("onDemandEnabled", result.get("on_demand_enabled"))
+    if type(enabled) is bool:
+        data["onDemandEnabled"] = enabled
+    return data
 
 
 def _rpc(provider, proc):
@@ -119,13 +168,13 @@ def _rpc(provider, proc):
         raise ValueError("No reply")
 
     if provider == "codex":
-        params = {"clientInfo": {"name": "roomleft", "title": "Room Left", "version": "0.2.1"}}
+        params = {"clientInfo": {"name": "roomleft", "title": "Room Left", "version": VERSION}}
     else:
         params = {
             "protocolVersion": 1,
             "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False},
                                    "terminal": False},
-            "_meta": {"clientType": "roomleft", "clientVersion": "0.2.1",
+            "_meta": {"clientType": "roomleft", "clientVersion": VERSION,
                       "startupHints": {"nonInteractive": True, "skipGitStatus": True,
                                        "skipProjectLayout": True}},
         }
@@ -166,6 +215,13 @@ def _claude(text):
     tier = re.search(r"\bClaude (?:Max|Pro|Team|Enterprise)(?: \d+x)?\b", text, re.I)
     if tier:
         rows.append(tier[0])
+    # The surrounding prose can include account or organization names.
+    # Reconstruct just the known billing source for the shared parser.
+    source = re.search(
+        r"^[ \t]*You are currently using ((?:your )?(?:(?:Claude )?subscription|"
+        r"extra usage|API (?:credits|key|usage)|prepaid credits)) to power ", text, re.M)
+    if source:
+        rows.append(f"You are currently using {source[1]} to power your Claude Code usage.")
     return {"result": "\n".join(rows)}
 
 

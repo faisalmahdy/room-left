@@ -7,7 +7,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
@@ -41,7 +40,7 @@ class RoomWidget : AppWidgetProvider() {
     }
 
     private data class Entry(
-        val reading: Reading, val quota: Quota?, val stale: Boolean, val dial: Bitmap,
+        val reading: Reading, val quota: Quota?, val stale: Boolean, val dial: (RemoteViews) -> Unit,
         val time: String, val reset: String?, val weekly: Boolean
     )
 
@@ -95,21 +94,27 @@ class RoomWidget : AppWidgetProvider() {
             sizes.filterKeys { it.width <= width && it.height <= height }
                 .maxByOrNull { it.key.width * it.key.height }?.value ?: sizes.values.first()
 
-        private fun snapshot(context: Context, readings: List<Reading>, now: Long, weekly: Boolean) =
+        private fun snapshot(context: Context, readings: List<Reading>, now: Long, weekly: Boolean, palette: WidgetPalette) =
             readings.filter { it.checkedAt > 0 || it.accountNumber != null }.map { reading ->
                 val quota = reading.featured(now, weekly)
                 val stale = !reading.fresh(now)
                 val reset = quota?.resetAt?.let { context.getString(R.string.widget_reset, stamp(context, it, now)) }
                 val time = if (reading.checkedAt > 0) stamp(context, reading.checkedAt, now) else ""
                 Entry(reading, quota, stale,
-                    context.widgetDial(reading.id, quota?.left, stale, reading.accountNumber),
+                    palette.dial(reading, quota?.left, stale),
                     time, reset, reading.usesWeekly(weekly))
             }
 
-        // Switching finishes in the editor only repaints one layout. Reuse the same quota dials.
         internal fun stylePreview(context: Context): (WidgetAppearance) -> RemoteViews {
-            val entries = snapshot(context, Store.load(context), System.currentTimeMillis(), Store.claudeWeekly(context))
-            return { style -> layout(context, entries, Style.COMPACT, false, WidgetPalette(context, style), preview = true) }
+            val readings = Store.load(context)
+            val weekly = Store.claudeWeekly(context)
+            val now = System.currentTimeMillis()
+            return { style ->
+                val palette = WidgetPalette(context, style)
+                val entries = snapshot(context, readings, now, weekly, palette)
+                val size = if (entries.size > 4) Style.GRID else Style.COMPACT
+                layout(context, entries, size, false, palette, preview = true)
+            }
         }
 
         internal fun layouts(
@@ -117,7 +122,7 @@ class RoomWidget : AppWidgetProvider() {
             weekly: Boolean = Store.claudeWeekly(context)
         ): Map<SizeF, RemoteViews> {
             val palette = WidgetPalette(context, Store.widgetAppearance(context))
-            val entries = snapshot(context, readings, now, weekly)
+            val entries = snapshot(context, readings, now, weekly, palette)
             // Only the coordinates change with size. Keep the same provider order and bitmaps.
             return buildMap {
                 fun add(width: Float, height: Int, style: Style) {
@@ -152,7 +157,7 @@ class RoomWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_root,
                     PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
             }
-            setInt(R.id.widget_root, "setBackgroundResource", palette.background)
+            palette.surface(this)
             palette.text(this, R.id.widget_title, R.color.widget_text)
             palette.text(this, R.id.widget_subtitle, R.color.widget_muted)
             palette.text(this, R.id.widget_empty, R.color.widget_mint)
@@ -205,8 +210,7 @@ class RoomWidget : AppWidgetProvider() {
         ): RemoteViews {
             val (reading, quota, stale, dial, time, reset) = item
             val rows = style == Style.DETAILS
-            val value = if (quota != null) context.getString(R.string.widget_percent, quota.left)
-                else context.getString(R.string.widget_dash)
+            val value = quota?.percentText() ?: context.getString(R.string.widget_dash)
             val color = when {
                 quota == null || stale -> R.color.widget_muted
                 quota.left <= 10 -> R.color.widget_critical
@@ -237,7 +241,7 @@ class RoomWidget : AppWidgetProvider() {
                     setOnClickPendingIntent(R.id.widget_entry,
                         PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
                 }
-                setImageViewBitmap(R.id.widget_logo, dial)
+                dial(this)
                 setTextViewText(R.id.widget_value, value)
                 palette.text(this, R.id.widget_value, color)
                 setContentDescription(R.id.widget_entry,

@@ -2,7 +2,7 @@
 
 **[Download Room Left 0.6.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/RoomLeft_0.6.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Android 0.2.1 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Android-0.2.1-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/RoomLeft-Server-0.2.1.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.2.1-preview/SHA256SUMS.txt)
+**[Download Android 0.3.0 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Windows tray or a
@@ -19,7 +19,11 @@ have left before a limit and when that allowance resets.
 The [Android app and home screen widget](android/README.md) can track Claude,
 Codex, Grok Build and Antigravity while your Windows laptop is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
-tools. Android and Windows share the Rust quota readers.
+tools. Android and Windows share the Rust quota readers and forecasting logic.
+
+The 0.3.0 preview adds a harbor overview, 15 palettes, a 24-hour reset
+schedule and per-account history. Tap a quota to see its pace or **Hold my
+place** on a blocked account to save a private reminder on your phone.
 
 Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)

@@ -81,7 +81,8 @@ class Readings:
         with self.lock:
             providers = {name: {**row, "label": self.labels[name]} if name in self.labels else row
                          for name, row in self.rows.items()}
-            return json.dumps({"version": 1, "providers": providers},
+            # Keep the wire schema independent of the installed reader version.
+            return json.dumps({"version": 1, "serverVersion": check.VERSION, "providers": providers},
                               allow_nan=False, separators=(",", ":")).encode()
 
 
@@ -118,6 +119,7 @@ class Usage(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"Room Left server {check.VERSION}")
     parser.add_argument("--owner", required=True, help="Exact Tailscale account login for the phone")
     parser.add_argument("--providers", required=True, help="Comma-separated list of enabled CLI checks")
     args = parser.parse_args()

@@ -35,7 +35,15 @@ private fun JSONObject.nickname(): String? = (opt("label") as? String)?.trim()?.
         s.codePoints().anyMatch { Character.isLetterOrDigit(it) }
 }
 
-data class Quota(val label: String, val left: Int, val resetAt: Long?, val accountWeek: Boolean = false) {
+data class Spend(val label: String, val value: String, val lines: List<String>, val notable: Boolean)
+data class Sample(val at: Long, val left: Int)
+data class Quota(
+    val label: String, val left: Int, val resetAt: Long?, val accountWeek: Boolean = false,
+    val id: String = label, val startAt: Long? = null, val pace: String? = null,
+    val tick: Double? = null, val budget: String? = null, val reached: Boolean = left == 0,
+    val history: List<Sample> = emptyList(), val account: Boolean = accountWeek
+) {
+    fun percentText() = if (left == 0 && !reached) "<1%" else "$left%"
     fun active(now: Long) = resetAt == null || resetAt > now
 }
 
@@ -44,7 +52,8 @@ data class Reading(
     val balance: String?, val credits: Int?, val expiry: Long?,
     val plan: String? = null, val availability: String = "unknown",
     val expiries: List<Long> = emptyList(), val issue: String? = null,
-    val accountNumber: Int? = null, val nickname: String? = null
+    val accountNumber: Int? = null, val nickname: String? = null,
+    val blockedUntil: Long? = null, val spend: List<Spend> = emptyList()
 ) {
     fun fresh(now: Long) = issue == null && now - checkedAt in -MINUTE..FRESH
     fun usesWeekly(claudeWeekly: Boolean) = claudeWeekly && providerOf(id) == "claude"
@@ -63,6 +72,7 @@ data class Reading(
 
 object Native {
     init { System.loadLibrary("roomleft_android") }
+    external fun forecast(samples: String, startMs: Long, endMs: Long, nowMs: Long, offsetSecs: Int): String
     external fun read(id: String, report: String, nowMs: Long, offsetSecs: Int): String
 }
 
@@ -76,6 +86,7 @@ object Store {
 
     fun host(context: Context) = prefs(context).getString("host", "").orEmpty()
     fun error(context: Context) = prefs(context).getString("error", null)
+    fun serverVersion(context: Context) = prefs(context).getString("serverVersion", null)
     fun synced(context: Context) = prefs(context).getLong("synced", 0)
     private fun appearance(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
@@ -83,13 +94,13 @@ object Store {
         val prefs = appearance(context)
         val saved = prefs.getString("widgetMode", null)
         val mode = WidgetMode.entries.firstOrNull { it.name == saved } ?: WidgetMode.SYSTEM
-        return WidgetAppearance(mode, prefs.getBoolean("widgetGlass", true))
+        return WidgetAppearance(mode, prefs.getBoolean("widgetGlass", true), PaletteChoice.read(prefs))
     }
 
     internal fun setWidgetAppearance(context: Context, style: WidgetAppearance) {
         // A launcher may also call this while adding a widget with the default settings.
         appearance(context).edit().putString("widgetMode", style.mode.name)
-            .putBoolean("widgetGlass", style.glass).apply()
+            .putBoolean("widgetGlass", style.glass).also { style.palette.write(it) }.apply()
         RoomWidget.refresh(context)
     }
 
@@ -119,6 +130,7 @@ object Store {
     fun connect(context: Context, host: String) {
         require(host.isEmpty() || normalize(host) == host)
         if (host != host(context)) {
+            Places.clear(context)
             prefs(context).edit().clear().putString("host", host).apply()
             RoomWidget.refresh(context)
         }
@@ -154,21 +166,33 @@ object Store {
                         val week = q.optString("scope") == "account" && if (q.has("kind"))
                             q.optString("kind") == "weekly"
                         else label == "Weekly" || label == "Weekly · All models"
-                        add(Quota(label, left, q.positive("resetAt"), week))
+                        add(Quota(label, left, q.positive("resetAt"), week,
+                            q.stringOrNull("id") ?: label, q.positive("startAt"), q.stringOrNull("pace"),
+                            q.optDouble("tick").takeIf { it in 0.0..100.0 }, q.stringOrNull("budget"),
+                            q.optBoolean("reached", left == 0), q.samples(), q.optString("scope") == "account"))
                     }
                 }
                 val dates = row.optJSONArray("expiries") ?: JSONArray()
                 val expiries = List(dates.length()) { dates.getLong(it) }.sorted()
+                val details = row.optJSONArray("spend") ?: JSONArray()
+                val spend = List(details.length()) { i ->
+                    val item = details.getJSONObject(i)
+                    val lines = item.optJSONArray("lines") ?: JSONArray()
+                    Spend(item.getString("label"), item.getString("value"),
+                        List(lines.length()) { lines.getString(it) }, item.optBoolean("notable"))
+                }
                 Reading(id, name, row.optLong("checkedAt"), quotas, row.stringOrNull("balance"),
                     row.optInt("credits", -1).takeIf { it >= 0 }, row.positive("expiry"),
                     row.stringOrNull("plan"), row.optString("availability", "unknown"),
-                    expiries, row.stringOrNull("error") ?: error, number, label)
+                    expiries, row.stringOrNull("error") ?: error, number, label,
+                    row.positive("blockedUntil"), spend)
             }.getOrNull()
         }
     }
 
     // Only normalized, displayable values leave the reader. Never persist provider payloads.
-    internal fun decode(body: String, now: Long, read: (String, String, Long, Int) -> String): Map<String, JSONObject> {
+    internal fun decode(body: String, now: Long, version: (String?) -> Unit = {},
+                        read: (String, String, Long, Int) -> String): Map<String, JSONObject> {
         val packet = JSONObject(body)
         require(packet.getInt("version") == 1)
         val data = packet.getJSONObject("providers")
@@ -193,15 +217,17 @@ object Store {
             rows[id] = row.put("id", id)
         }
         require(rows.isNotEmpty())
+        version(packet.optString("serverVersion").takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) })
         return rows
     }
 
-    internal fun finish(context: Context, target: String, rows: Map<String, JSONObject>?, issue: String?) {
+    internal fun finish(context: Context, target: String, rows: Map<String, JSONObject>?,
+                        issue: String?, version: String? = null) {
         if (target != host(context) || target.isBlank()) return
         val saved = prefs(context)
         val edit = saved.edit().putString("error", issue)
         if (rows != null) {
-            edit.putLong("synced", System.currentTimeMillis())
+            edit.putLong("synced", System.currentTimeMillis()).putString("serverVersion", version)
             val keys = accountKeys(rows.keys)
             for (id in saved.all.keys) {
                 if (providerOf(id) in providers && id !in keys) edit.remove(id)
@@ -210,15 +236,18 @@ object Store {
                 val next = rows.getValue(id)
                 val error = next.stringOrNull("error")
                 // Keep a transient failure's last reading only within the same slot and label.
-                val old = saved.getString(id, null)
-                val result = if (error != null && error !in setOf("signed_out", "missing") && old != null)
-                    runCatching {
-                        JSONObject(old).takeIf { it.nickname() == next.nickname() }?.put("error", error)
-                    }.getOrNull() ?: next else next
+                val old = saved.getString(id, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?.takeIf { it.nickname() == next.nickname() }
+                val result = when (error) {
+                    null -> next.also { it.recordHistory(old) }
+                    "signed_out", "missing" -> next
+                    else -> old?.put("error", error) ?: next
+                }
                 edit.putString(id, result.toString())
             }
         }
         edit.apply()
+        if (rows != null) Places.settle(context, load(context))
         RoomWidget.refresh(context)
     }
 }

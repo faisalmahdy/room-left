@@ -1,13 +1,14 @@
 //! Convert provider reports into a compact, account-free snapshot for Android.
 
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
 use jni::{
     objects::{JObject, JString},
     sys::{jint, jlong, jstring},
     JNIEnv,
 };
 use roomleft_core::{
-    antigravity, claude, codex, grok, view, ProviderId, ProviderState, ReadError, Scope, Snapshot,
+    antigravity, claude, codex, forecast, grok, view, ProviderId, ProviderState, ReadError, Scope,
+    Snapshot,
 };
 use serde_json::{json, Value};
 
@@ -156,23 +157,38 @@ fn snapshot(id: &str, report: &str, now_ms: i64, offset_secs: i32) -> Result<Val
     };
     let page = view::present(&snapshot, now, offset);
     let app = page.providers.first().ok_or(INVALID)?;
+    let windows = &snapshot.providers[0]
+        .reading
+        .as_ref()
+        .ok_or(INVALID)?
+        .windows;
     // Project only the fields that the app stores. The full desktop view can
     // contain activity details, names of projects and other private text.
     let limits: Vec<_> = app
         .limits
         .iter()
         .map(|limit| {
+            let start = windows.iter().find(|w| w.id == limit.id).and_then(|w| {
+                let span = TimeDelta::try_seconds(w.length_secs.filter(|s| *s > 0)?)?;
+                w.resets_at?.checked_sub_signed(span)
+            });
             let scope = match limit.scope {
                 Scope::Account => "account",
                 Scope::Model(_) => "model",
                 Scope::Pool(_) => "pool",
             };
             json!({
+                "id": limit.id,
                 "label": limit.label,
                 "kind": limit.kind,
                 // The Antigravity fraction can lose a few ulps in 100 - (1 - f) * 100.
                 "left": limit.left.map(|n| (n + 1e-12).floor() as u8),
                 "resetAt": limit.resets_at.map(|date| date.timestamp_millis()),
+                "startAt": start.map(|date| date.timestamp_millis()),
+                "pace": limit.pace.as_deref().and_then(|p| p.split(" · ").next()),
+                "tick": limit.tick,
+                "budget": limit.budget,
+                "reached": limit.reached,
                 "state": limit.state,
                 "scope": scope,
             })
@@ -198,7 +214,70 @@ fn snapshot(id: &str, report: &str, now_ms: i64, offset_secs: i32) -> Result<Val
         "balance": balance, "credits": resets.map(|r| r.count),
         "expiry": expiries.first(), "expiries": expiries,
         "availability": app.availability, "plan": app.plan,
+        "status": app.status, "spend": app.spend,
+        "blockedUntil": app.blocked_until.map(|date| date.timestamp_millis()),
     }))
+}
+
+// Only compare samples from the same reset window. The final sample is the
+// current reading, so a cached or malformed history cannot predict a new one.
+fn forecast_json(
+    samples: &str,
+    start_ms: i64,
+    end_ms: i64,
+    now_ms: i64,
+    offset_secs: i32,
+) -> Option<Value> {
+    if samples.len() > 128 * 1024 || !(start_ms..end_ms).contains(&now_ms) {
+        return None;
+    }
+    let start = DateTime::from_timestamp_millis(start_ms)?;
+    let end = DateTime::from_timestamp_millis(end_ms)?;
+    let now = DateTime::from_timestamp_millis(now_ms)?;
+    let offset = FixedOffset::east_opt(offset_secs)?;
+    let rows: Vec<(i64, f64)> = serde_json::from_str(samples).ok()?;
+    if rows.len() < 2 || rows.last()?.0 != now_ms {
+        return None;
+    }
+    let mut history = Vec::with_capacity(rows.len());
+    for (ms, left) in rows {
+        let at = DateTime::from_timestamp_millis(ms)?;
+        if at < start
+            || history.last().is_some_and(|&(prev, _)| prev >= at)
+            || !(0.0..=100.0).contains(&left)
+        {
+            return None;
+        }
+        history.push((at, left));
+    }
+    let out = forecast::outlook(&history, start, end, now, offset)?;
+    Some(json!({
+        "low": out.low, "high": out.high, "text": out.text,
+        "outFirst": out.out_first.map(|date| date.timestamp_millis()),
+        "outLast": out.out_last.map(|date| date.timestamp_millis()),
+    }))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_faisalmahdy_roomleft_Native_forecast(
+    mut env: JNIEnv,
+    _receiver: JObject,
+    samples: JString,
+    start_ms: jlong,
+    end_ms: jlong,
+    now_ms: jlong,
+    offset_secs: jint,
+) -> jstring {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let samples: String = env.get_string(&samples).ok()?.into();
+        forecast_json(&samples, start_ms, end_ms, now_ms, offset_secs)
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| json!({}));
+    env.new_string(result.to_string())
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
