@@ -40,6 +40,16 @@ const MISSING_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// Give the provider a moment to roll over the limit before asking again.
 const RESET_GRACE: chrono::TimeDelta = chrono::TimeDelta::seconds(5);
 
+fn check_elapsed(monotonic: Duration, wall: chrono::TimeDelta) -> Duration {
+    // Instant can stop while a Mac sleeps. Keep the monotonic lower bound
+    // so turning the clock back never postpones a scheduled check.
+    if cfg!(target_os = "macos") {
+        monotonic.max(wall.to_std().unwrap_or_default())
+    } else {
+        monotonic
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     /// Zero disables automatic checks, including the initial read on startup.
@@ -224,6 +234,13 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Recalculate deadlines after system sleep. Unlike Refresh all, this
+    /// never queues requests or bypasses Manual, pauses or retry backoff.
+    #[cfg(target_os = "macos")]
+    pub fn resumed(&self) {
+        self.wake.send_replace(());
+    }
+
     #[cfg(test)]
     pub fn load(data_dir: PathBuf) -> Arc<Self> {
         Self::load_with_accounts(data_dir.clone(), data_dir.join("test-codex"))
@@ -409,7 +426,7 @@ impl Engine {
     }
 
     async fn watch(&self, id: ProviderId, changed: &(dyn Fn() + Send + Sync)) {
-        let mut last_check: Option<Instant> = None;
+        let mut last_check: Option<(Instant, DateTime<Utc>)> = None;
         let mut events = self.wake.subscribe();
         loop {
             let (delay, manual) = {
@@ -417,7 +434,9 @@ impl Engine {
                 if !inner.snapshot.providers.iter().any(|row| row.provider == id) {
                     return;
                 }
-                let delay = inner.delay(id, last_check.map(|at| at.elapsed()), Utc::now());
+                let now = Utc::now();
+                let elapsed = last_check.map(|(at, wall)| check_elapsed(at.elapsed(), now - wall));
+                let delay = inner.delay(id, elapsed, now);
                 let manual = inner.manual_request(id);
                 if delay == Some(Duration::ZERO) {
                     inner.requested.remove(&id);
@@ -431,8 +450,8 @@ impl Engine {
                 None => { let _ = wake.await; }
                 Some(Duration::ZERO) => {
                     changed();
-                    // Dropping the read closes its Windows job and ends the
-                    // CLI's process tree when tracking or automatic checks stop.
+                    // Dropping the read ends the CLI's process tree when
+                    // tracking or automatic checks stop.
                     tokio::select! {
                         biased;
                         _ = self.cancelled(id, manual) => {
@@ -441,7 +460,7 @@ impl Engine {
                         }
                         result = self.read(id) => {
                             self.finish(id, result);
-                            last_check = Some(Instant::now());
+                            last_check = Some((Instant::now(), Utc::now()));
                         }
                     }
                     changed();
@@ -890,6 +909,32 @@ mod tests {
             _ = engine.cancelled(ID, true) => panic!("Manual reads should remain enabled"),
             _ = std::future::ready(()) => {}
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sleep_counts_toward_refresh_without_overriding_manual_or_paused_checks() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let mut wake = engine.wake.subscribe();
+        let awake = Duration::from_secs(4);
+        let slept = Some(check_elapsed(awake, TimeDelta::hours(2)));
+        assert_eq!(check_elapsed(awake, TimeDelta::minutes(-1)), awake);
+        engine.resumed();
+        assert!(wake.has_changed().unwrap());
+        wake.borrow_and_update();
+        let now = Utc::now();
+        {
+            let mut inner = engine.inner.lock().unwrap();
+            assert!(inner.requested.is_empty());
+            assert_eq!(inner.delay(ID, slept, now), Some(Duration::ZERO));
+            inner.snapshot.provider_mut(ID).paused = true;
+            assert_eq!(inner.delay(ID, slept, now), None);
+            inner.snapshot.provider_mut(ID).paused = false;
+        }
+        engine.set_interval(0).unwrap();
+        engine.resumed();
+        assert_eq!(engine.inner.lock().unwrap().delay(ID, slept, now), None);
     }
 
     #[test]

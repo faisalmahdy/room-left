@@ -1,6 +1,6 @@
 [package]
 name = "roomleft"
-description = "What's left of your AI subscription limits, from the Windows system tray."
+description = "What's left of your AI subscription limits, from the Windows tray or macOS menu bar."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 roomleft-core = { path = "../../crates/core" }
-tauri = { version = "2", features = ["tray-icon"] }
+dirs = "7"
+# Transparent WKWebView backgrounds require Tauri's macOS private API feature.
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = { version = "2", default-features = false }
 tauri-plugin-single-instance = "2"
@@ -21,6 +23,13 @@ chrono.workspace = true
 regex = { version = "1", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["process", "time", "sync", "io-util", "macros", "rt"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWorkspace", "NSStatusItem", "NSStatusBarButton", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSNotification", "NSOperation", "NSString", "block2"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

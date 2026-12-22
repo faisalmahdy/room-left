@@ -10,6 +10,9 @@ const palettes = { tide: "Tide", cockpit: "Cockpit", ledger: "Ledger", phosphor:
   aurora: "Aurora", blueprint: "Blueprint", "t3-code": "T3 Code", "t3-chat": "T3 Chat", grove: "Grove",
   ocean: "Ocean", ember: "Ember", iris: "Iris", motel: "Motel", butter: "Butter" };
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+// WebKit may not recognize the transparency query. Honor an explicit request
+// to reduce transparency without making glass depend on "no-preference".
+const solidQuery = matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)");
 const isDark = () => display.theme === "dark" || (display.theme !== "light" && darkQuery.matches);
 const known = id => Object.hasOwn(palettes, id) ? id : "tide";
 const paletteNow = () => known((!isDark() && display.palette_light) || display.palette);
@@ -90,6 +93,9 @@ const claudeTitle = title => {
 const details = p => `data-open="${p.provider}" data-focus="open-${p.provider}"`;
 
 let view, prefs, display;
+const onMac = () => prefs?.platform === "macos";
+const localDevice = () => onMac() ? "this Mac" : "this PC";
+const customizeHint = () => onMac() ? "Meters, app order and menu bar percentage" : "Meter style, app order and tray percentage";
 let page = "overview", current = null, previous = "overview";
 // An expanded widget returns to its compact layout on blur. The regular tray
 // flyout still disappears when it loses focus.
@@ -104,7 +110,7 @@ const noteFor = p => view.notes?.[p?.provider];
 const usable = p => ["ready", "partial"].includes(p.availability);
 const minimizeButton = () => button("minimize", "Minimize to desktop widget");
 const grip = () => `<span class="grip" title="Drag to move">${icon("drag")}</span>`;
-const hideButton = () => button("hide", "Hide in system tray", "close");
+const hideButton = () => button("hide", onMac() ? "Hide in menu bar (⌘W)" : "Hide in system tray", "close");
 
 function heading(title, subtitle = "", actions = "") {
   return `<header>${button("back", "Go back")}<div class="head"><h1>${title}</h1>
@@ -286,6 +292,19 @@ function creditPanel(p) {
   </section>`;
 }
 
+// The Mac version imports only the rows a person explicitly pastes. The
+// browser stays separate, and only the parsed reading comes back from Rust.
+function pasteField(kind, busy) {
+  const credits = kind === "credits";
+  const label = credits ? "Paste credit balances" : "Paste limit resets";
+  const hint = credits ? "Copy the Credit balance and Promotional credits rows from Billing."
+    : "Copy the Limit resets heading and the rows below it from Usage.";
+  return `<label class="paste-field"><small id="help-${kind}">${hint}</small>
+    <input type="text" data-import="${kind}" data-focus="paste-${kind}" aria-label="${label}"
+      aria-describedby="help-${kind}" autocomplete="off" autocorrect="off" spellcheck="false" ${disabled(busy)}
+      placeholder="${busy ? "Checking…" : label + " (⌘V)"}"></label>`;
+}
+
 let resetBusy = false, resetError = "";
 function claudeResets() {
   const sync = prefs.console_sync;
@@ -303,10 +322,11 @@ function claudeResets() {
       ${saved ? `<strong>${saved.count} saved</strong>` : ""}
     </div>
     ${rows}
-    ${saved ? `<div class="line reset-stamp"><small>${older ? "Last saved" : "Checked"} · <time datetime="${esc(saved.synced_at)}">${creditDate.format(Date.parse(saved.synced_at))}</time></small>
+    ${saved ? `<div class="line reset-stamp"><small>${older || onMac() ? "Last saved" : "Checked"} · <time datetime="${esc(saved.synced_at)}">${creditDate.format(Date.parse(saved.synced_at))}</time></small>
       <button class="link" data-act="clear-resets" data-focus="clear-resets" ${disabled(resetBusy)}
         title="Remove this saved reading from Room Left">Clear</button></div>` : ""}
     ${resetError ? `<p role="alert" class="reset-error">${esc(resetError)}</p>`
+      : onMac() ? (older ? "<p>Paste a fresh reading to update the widget.</p>" : "")
       : sync.usage_open ? "<p>Keep Limit resets visible in the separate Comet window. Sync here before closing it.</p>"
       : needsWindow && (!saved || older) ? "<p>Open Usage in Room Left’s Comet window and sign in if needed. Syncing won’t use a reset.</p>"
       : !saved ? "<p>Open Usage and keep Limit resets in view. Syncing won’t use a reset.</p>"
@@ -314,20 +334,22 @@ function claudeResets() {
     <div class="line reset-actions">
       <button class="link" data-console="plan_usage" data-focus="plan-usage" ${disabled(resetBusy || openingBlocked)}
         title="${dedicated ? "Open Claude Settings → Usage in Room Left’s separate Comet window" : "Open Claude Settings → Usage in your browser"}">${sync.usage_open ? "Show Comet" : "Open Usage"} ${icon("external")}</button>
-      <button class="action" data-act="sync-resets" data-focus="sync-resets" ${disabled(resetBusy || needsWindow)}
+      ${onMac() ? "" : `<button class="action" data-act="sync-resets" data-focus="sync-resets" ${disabled(resetBusy || needsWindow)}
         title="${needsWindow ? "Open Usage in Room Left’s Comet window first" : "Read Limit resets from the visible Claude Usage page"}">
-        ${icon("check")}${resetBusy ? "Checking…" : "Sync resets"}</button>
+        ${icon("check")}${resetBusy ? "Checking…" : "Sync resets"}</button>`}
     </div>
+    ${onMac() ? pasteField("resets", resetBusy) : ""}
   </section>`;
 }
 
-async function updateResets(clear) {
+async function updateResets(clear, text) {
   if (resetBusy) return;
   resetBusy = true;
   resetError = "";
   render();
   try {
-    prefs.claude_resets = await invoke(clear ? "clear_claude_resets" : "sync_claude_resets");
+    prefs.claude_resets = text !== undefined ? await invoke("import_claude_resets", {text})
+      : await invoke(clear ? "clear_claude_resets" : "sync_claude_resets");
   } catch (error) {
     resetError = String(error);
   } finally {
@@ -352,7 +374,7 @@ function consoleReading() {
     || Date.now() - at >= 30 * 60 * 1000;
   const hint = [saved && "Saved reading", "Credit balance " + exactUsd(credit),
     "Promotional credits " + exactUsd(promo) + (includesPromo(credit, promo) ? " (included)" : ""),
-    "Last sync " + creditDate.format(at), sync.message].filter(Boolean).join(" · ");
+    (onMac() ? "Saved at " : "Last sync ") + creditDate.format(at), sync.message].filter(Boolean).join(" · ");
   return {credit, promo, saved, hint};
 }
 
@@ -468,7 +490,7 @@ function claudeConsole() {
   })[sync.phase];
   const warning = creditError || sync.phase === "error" || sync.phase === "signin";
   const contents = balance ? consoleAmounts(balance)
-    : `<div><b>API credits left</b>${!sync.enabled && !notice
+    : onMac() ? "" : `<div><b>API credits left</b>${!sync.enabled && !notice
         ? "<p>Keep Billing visible for a one-time sync.</p>" : ""}</div>`;
   return `<section class="panel console-links" aria-label="Claude Console">
     <div class="line">${icon("claude")}<h2>Claude Console</h2>
@@ -478,19 +500,19 @@ function claudeConsole() {
         title="Open Billing for credit balances and expiry dates">Billing ${icon("external")}</button>
       ${balance && page === "detail" ? button("manage-api","Collapse API credits","up") : ""}
     </div>
-    <div class="console-balance" aria-live="polite">
+    ${onMac() && !balance ? "" : `<div class="console-balance" aria-live="polite">
       ${contents}
-      ${setup || sync.phase === "signin" ? "" : `<button class="action" data-act="sync-credits" data-focus="sync-credits"
+      ${onMac() || setup || sync.phase === "signin" ? "" : `<button class="action" data-act="sync-credits" data-focus="sync-credits"
         title="${sync.enabled ? "Check credits in the background with Comet" : "Read visible API balances from your open Claude Billing tab"}"
         ${disabled(creditAction || checking || sync.phase === "paused")}>
         ${icon("check")}${checking ? "Syncing…" : "Sync"}</button>`}
-    </div>
-    ${balance ? `<div class="line sync-stamp"><small>Last sync · <time datetime="${esc(balance.synced_at)}">${creditDate.format(Date.parse(balance.synced_at))}</time></small>
+    </div>`}
+    ${balance ? `<div class="line sync-stamp"><small>${onMac() ? "Saved" : "Last sync"} · <time datetime="${esc(balance.synced_at)}">${creditDate.format(Date.parse(balance.synced_at))}</time></small>
       <button class="link" data-act="clear-credits" data-focus="clear-credits"
-        title="${sync.enabled ? "Stop automatic checks and remove this saved balance" : "Remove the saved API balance from this PC"}"
+        title="${sync.enabled ? "Stop automatic checks and remove this saved balance" : "Remove the saved API balance from " + localDevice()}"
         ${disabled(creditAction)}>${sync.enabled ? "Clear &amp; stop" : "Clear"}</button></div>` : ""}
     ${balance || display.claude_widget !== "off" ? consoleWidgetSetting() : ""}
-    ${cometControls(sync)}
+    ${onMac() ? pasteField("credits", creditAction) : cometControls(sync)}
     ${notice ? `<p class="${warning ? "sync-error" : "sync-note"}" role="${warning ? "alert" : "status"}">${esc(notice)}</p>` : ""}
   </section>`;
 }
@@ -502,7 +524,7 @@ function applyConsole({sync, balance}) {
 }
 
 // Navigation and quota checks remain available while Comet is working.
-async function updateCredits(action) {
+async function updateCredits(action, text) {
   if (creditAction) return;
   apiExpanded = true;
   creditAction = action;
@@ -512,6 +534,8 @@ async function updateCredits(action) {
     if (action === "clear-credits") {
       await invoke("clear_claude_credits");
       applyConsole({balance:null, sync:{available:prefs.console_sync.available, enabled:false, phase:"off"}});
+    } else if (action === "import-credits") {
+      prefs.console_balance = await invoke("import_claude_credits", {text});
     } else if (action === "sync-credits") {
       prefs.console_balance = await invoke("sync_claude_credits");
     } else {
@@ -733,6 +757,17 @@ function scene(apps) {
   </svg>`;
 }
 
+function macSetup() {
+  const apps = prefs.apps.filter(a => !extraAccount(a.id) && prefs.apps.some(b => b.tracked && brand(b.id) === a.id));
+  return `<section class="mac-setup"><h2>Set up Room Left on your Mac</h2>
+    <p>Install a command-line app below and run its sign-in command in Terminal. Then choose Check again.</p>
+    <ul class="panel">${apps.map(a => `<li class="line">${icon(a.id)}<b>${esc(a.cli)}</b>
+      <code title="Select, then press ⌘C to copy">${esc(a.sign_in)}</code></li>`).join("")}</ul>
+    <footer><button class="link" data-act="settings">Manage apps</button>
+      <button class="action" data-act="check">${icon("check")}Check again</button></footer>
+  </section>`;
+}
+
 function overview() {
   const apps = view.providers;
   const checking = apps.some(p => p.checking);
@@ -749,9 +784,9 @@ function overview() {
     ${scene(apps)}
     <header>
       ${icon("logo")}<h1>Room Left</h1>
-      ${button("check", "Refresh all (F5)", "check", disabled(checking))}
+      ${button("check", onMac() ? "Refresh all (⌘R)" : "Refresh all (F5)", "check", disabled(checking))}
       ${button("mini", "Show floating widget", "mini", disabled(!apps.length))}
-      ${button("settings", "Settings")}
+      ${button("settings", onMac() ? "Settings (⌘,)" : "Settings")}
       ${minimizeButton()}
     </header>
     ${apps.length ? `<div class="tally" aria-live="polite">${esc(headline)}</div>
@@ -771,8 +806,8 @@ function overview() {
     <footer>
       <button class="link" data-act="resets" data-focus="resets" title="View balances, saved resets and scheduled resets">${icon("ticket")}Credits &amp; resets</button>
       <span class="fresh" title="When the oldest reading on this page was taken">${esc(freshness(apps))}</span>
-      <button class="link" data-act="customize" data-focus="customize" title="Meter style, app order and tray percentage">${icon("sliders")}Customize</button>
-    </footer>` :
+      <button class="link" data-act="customize" data-focus="customize" title="${customizeHint()}">${icon("sliders")}Customize</button>
+    </footer>` : onMac() && uninstalled ? macSetup() :
     `<section class="empty"><h2>Choose apps to track</h2><p>${uninstalled ? esc("Install and sign in to a command-line app for " + uninstalled + ".") : "Turn on an app to see its quotas here."}</p>
     <button class="action" data-act="settings">Manage apps</button>
     <button class="action" data-act="check">Check again</button></section>`}`;
@@ -871,7 +906,8 @@ function widgetView() {
 
 function pinButton(p, l) {
   const pinned = matches(display.tray, p, l);
-  const label = pinned ? "Show app availability instead" : "Show this percentage in the tray and widget";
+  const label = pinned ? "Show app availability instead"
+    : onMac() ? "Show this percentage in the menu bar and widget" : "Show this percentage in the tray and widget";
   return `<button class="icon" data-pin="${esc(l.id)}" data-provider="${p.provider}" data-focus="pin-${p.provider}-${esc(l.id)}"
     title="${label}" aria-label="${label} · ${esc(l.label)}" aria-pressed="${pinned}">${icon("pin")}</button>`;
 }
@@ -899,7 +935,7 @@ function detail(p) {
     ${f.lines.map(line => `<p>${esc(line)}</p>`).join("")}</div>`).join("");
   return heading(`${icon(p.provider)}<span>${esc(p.name)} <small>${esc(p.plan)}</small></span>`, accountStatus(p) || checked,
       button("accounts", "Manage " + providerName(p.provider) + " accounts")
-      + button("check-one", "Check " + p.name + " now","check",disabled(p.checking || login)))
+      + button("check-one", "Check " + p.name + (onMac() ? " now (⌘R)" : " now"),"check",disabled(p.checking || login)))
     + trouble + lead + waysPanel(p) + placePanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
     + balancePanel(p) + spendPanel(p) + creditPanel(p) + (p.provider === "claude" ? claudeConsole() : "")
     + (facts ? `<section class="panel">${facts}</section>` : "") + chartCard(p) + activity(p);
@@ -1050,7 +1086,7 @@ function activity(p) {
   const tops = current.tops.map(t => `<li>${esc(t.label)} · ${t.entries.map(e =>
     esc(e.text) + " " + Math.round(e.share) + "%").join(", ")}</li>`).join("");
   return `<section class="panel activity">
-    <button class="line" data-act="fold" data-focus="fold" aria-expanded="${activityOpen}"><b>Activity on this PC</b>${icon("next")}</button>
+    <button class="line" data-act="fold" data-focus="fold" aria-expanded="${activityOpen}"><b>Activity on ${localDevice()}</b>${icon("next")}</button>
     ${activityOpen ? `<div><div class="line">${esc(counts)}<select aria-label="Activity period" data-focus="period" id="period">
     ${p.activity.map((a,i) => `<option value="${i}" ${selected(i === period)}>${esc(a.label)}</option>`).join("")}</select></div>
     <ul>${stats}${tops}</ul><p>${esc(p.activity_note)}</p></div>` : ""}</section>`;
@@ -1166,7 +1202,7 @@ function accountForm() {
   const cancel = `<button class="link" data-act="cancel-account" data-focus="cancel-account">Cancel</button>`;
   if (remove) return `<div class="account-editor">
     <h2>Remove ${esc(appInfo(id).name)}?</h2>
-    <p>This removes its Room Left login on this PC. Your subscription and phone stay active.</p>
+    <p>This removes its Room Left login on ${localDevice()}. Your subscription and phone stay active.</p>
     <div class="line">${cancel}<button class="action remove" data-act="confirm-remove" data-focus="confirm-remove">Remove account</button></div>
   </div>`;
   return `<div class="account-editor">
@@ -1219,14 +1255,14 @@ function accounts() {
         ${icon(a.id)}<span><b>${esc(providerName(a.id))}</b><small title="${esc(status)}">${esc(status)}</small></span>
         <span class="account-count">${group.length} ${group.length === 1 ? "account" : "accounts"}</span>${icon("next")}</button>`;
     }).join("");
-    return heading("Accounts", `${extras} of 4 extra accounts on this PC`)
+    return heading("Accounts", `${extras} of 4 extra accounts on ${localDevice()}`)
       + `<section class="panel provider-list">${rows}</section>` + phone;
   }
   const apps = accountsFor(accountProvider);
   const primary = appInfo(accountProvider);
   const note = accountProvider === "antigravity" ? "Use agy 1.5.16 or newer to keep logins separate."
     : accountProvider === "claude" ? "Claude Console credits and saved limit resets appear on the default account only." : "";
-  return heading(`${icon(accountProvider)} ${esc(providerName(accountProvider))} accounts`, primary.cli + " on this PC")
+  return heading(`${icon(accountProvider)} ${esc(providerName(accountProvider))} accounts`, primary.cli + " on " + localDevice())
     + apps.map(accountCard).join("")
     + (accountEditor?.id === "" ? `<section class="panel">${accountForm()}</section>`
       : extras < 4 ? `<button class="add-account" data-act="add-account" data-focus="add-account"
@@ -1302,6 +1338,9 @@ async function removeAccount() {
 const alertChoice = () => display.alerts_off ? "off" : String(display.alerts || "limits");
 
 function settings() {
+  const alertHint = onMac()
+    ? "Allow Room Left in System Settings → Notifications. Higher thresholds also warn at 10%."
+    : "A limit reached, and the moment it is back. Add a warning at a level you choose and at 10% left. Requires the installed Windows app.";
   return heading("Settings") + `<section class="panel appearance">
     <h2>Appearance</h2>
     <div class="switcher" role="group" aria-label="Theme">
@@ -1317,14 +1356,14 @@ function settings() {
     <label class="setting"><span>Separate palette for light mode<small>${display.palette_light
       ? "Choosing for " + (isDark() ? "dark" : "light") + " mode now" : "One palette for light and dark"}</small></span>
       <input type="checkbox" role="switch" id="split-palette" data-focus="split-palette" ${checked(!!display.palette_light)}></label>
-    <label class="setting">Glass background
-      <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid)}></label>
+    <label class="setting"><span>Glass background${solidQuery.matches ? "<small>Using a solid background for accessibility.</small>" : ""}</span>
+      <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid && !solidQuery.matches)} ${disabled(solidQuery.matches)}></label>
     <label class="setting">Floating widget<select id="widget-layout" data-focus="widget-layout">
       <option value="card" ${selected(!display.widget_strip)}>Quota card</option>
       <option value="strip" ${selected(display.widget_strip)}>Slim strip</option>
     </select></label>
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
-      <small>Meter style, app order and tray percentage</small></span>${icon("next")}</button>
+      <small>${customizeHint()}</small></span>${icon("next")}</button>
   </section>
   <section class="panel"><h2 class="line tracked-heading">Apps to track
     <button class="link" data-act="accounts" data-focus="accounts">Accounts ${icon("next")}</button></h2>
@@ -1334,15 +1373,15 @@ function settings() {
   </section>
   <section class="panel">
     <label class="setting"><span>Refresh${prefs.interval_secs === 0
-      ? "<small>Press F5 to check quotas. Use Sync for Claude API credits.</small>" : ""}</span>
+      ? onMac() ? "<small>Press ⌘R to check quotas.</small>" : "<small>Press F5 to check quotas. Use Sync for Claude API credits.</small>" : ""}</span>
       <select id="interval" data-focus="interval" aria-label="Refresh">
       <option value="0" ${selected(prefs.interval_secs===0)}>Manual</option>
       ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>Every ${n} minutes</option>`).join("")}
     </select></label>
-    <label class="setting"><span>Quota alerts<small>A limit reached, and the moment it is back. Add a warning at a level you choose and at 10% left. Requires the installed Windows app.</small></span>
+    <label class="setting"><span>Quota alerts<small>${alertHint}</small></span>
       <select id="alerts" data-focus="alerts">${[["off","Off"],["limits","Reached and back"],[10,"Also at 10% left"],[20,"Also at 20% left"],[30,"Also at 30% left"]].map(([value, label]) =>
         `<option value="${value}" ${selected(String(value) === alertChoice())}>${label}</option>`).join("")}</select></label>
-    <label class="setting">Start with Windows<input type="checkbox" role="switch" id="autostart" data-focus="autostart" ${checked(prefs.autostart)}></label>
+    <label class="setting">${onMac() ? "Open at login" : "Start with Windows"}<input type="checkbox" role="switch" id="autostart" data-focus="autostart" ${checked(prefs.autostart)}></label>
   </section>
   <footer><span>Room Left ${esc(prefs.version)} · GPL-3.0</span><button class="link" data-act="quit" data-focus="quit">Quit Room Left</button></footer>`;
 }
@@ -1353,7 +1392,7 @@ function customize() {
   const apps = ordered(view.providers,"provider");
   const pinned = pin && provider(pin.provider)?.limits.find(l => matches(pin,provider(pin.provider),l));
   return heading("Customize quotas") + switcher() + `<section class="panel">
-    <div class="setting"><span><b>${balanceName ? "Tray" : "Tray and widget"}</b><small>${pin ?
+    <div class="setting"><span><b>${onMac() ? "Menu bar" : "Tray"}${balanceName ? "" : " and widget"}</b><small>${pin ?
       esc((prefs.apps.find(a => a.id === pin.provider)?.name || "") + " · " + (pinned?.label || "Quota unavailable")) :
       "Shows how many apps are ready. Pin a quota to show its percentage."}</small></span>
     ${pin ? '<button class="action" data-act="unpin" data-focus="unpin">Unpin</button>' : ""}</div>
@@ -1386,9 +1425,10 @@ function render() {
     page = dock = "widget";
     suspended = null;
   }
+  document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
-  document.documentElement.dataset.finish = display.solid ? "solid" : "glass";
+  document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
   const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
@@ -1418,6 +1458,17 @@ function fit() {
   invoke("fit", { height, mode, api }).catch(report);
 }
 
+// A CLI installed from Terminal while Room Left stays in the menu bar can
+// now be used to add an account without restarting Room Left.
+async function refreshInstalled() {
+  const {apps} = await invoke("get_preferences");
+  for (const {id, installed} of apps) {
+    const app = appInfo(id);
+    if (app) app.installed = installed;
+  }
+  if (visible) render();
+}
+
 function go(next, id = null) {
   apiExpanded = false;
   if (next === "mini") dock = "mini";
@@ -1434,6 +1485,7 @@ function go(next, id = null) {
   document.scrollingElement.scrollTop = 0;
   render();
   if (next === "detail") loadHistory().catch(report);
+  if (onMac() && (next === "settings" || next === "accounts")) refreshInstalled().catch(report);
 }
 
 function minimize() {
@@ -1525,9 +1577,25 @@ async function changeDisplay(change) {
   display = next;
 }
 
+// Opening the browser dismisses the flyout. A quick return via the menu
+// bar should go straight to the right paste field, even for a saved balance.
+let pendingPaste = null;
+async function openConsole(target) {
+  if (target === "plan_usage") resetError = "";
+  if (onMac() && target !== "usage") {
+    pendingPaste = {kind:target === "billing" ? "credits" : "resets", until:Date.now() + 120_000};
+  }
+  try {
+    await invoke("open_claude_console", {page:target});
+  } catch (error) {
+    pendingPaste = null;
+    throw error;
+  }
+}
+
 function act(d) {
-  if (d.console === "plan_usage") resetError = "";
-  if (d.console) return invoke("open_claude_console", {page: d.console});
+  pendingPaste = null;
+  if (d.console) return openConsole(d.console);
   if (d.act === "sync-resets" || d.act === "clear-resets") {
     updateResets(d.act === "clear-resets").catch(report);
     return;
@@ -1659,7 +1727,24 @@ root.addEventListener("click", e => {
   const target = e.target.closest("button");
   if (target && !target.disabled) dispatch(() => act(target.dataset));
 });
+// Consume only an explicit plain-text paste into one of the two controls.
+// Never insert the original rows into the DOM or retain them in a draft.
+root.addEventListener("paste", e => {
+  const kind = e.target.dataset.import;
+  if (!onMac() || !kind) return;
+  e.preventDefault();
+  pendingPaste = null;
+  const text = e.clipboardData?.getData("text/plain");
+  if (!text) return report("Copy the labelled rows first, then paste them here.");
+  if (text.length > 8192) return report("Copy just the totals or the Limit resets section and paste again.");
+  if (kind === "credits") updateCredits("import-credits", text).catch(report);
+  if (kind === "resets") updateResets(false, text).catch(report);
+});
+root.addEventListener("beforeinput", e => {
+  if (e.target.dataset.import) e.preventDefault();
+});
 root.addEventListener("input", e => {
+  if (e.target.dataset.import) e.target.value = "";
   if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
   if (e.target.id === "place-note") noteDraft = {id:current, value:e.target.value};
 });
@@ -1670,22 +1755,31 @@ root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);
 });
 document.addEventListener("keydown", e => {
-  if (!view) return;
-  if (e.target.id === "account-name" && e.key === "Enter" && !e.isComposing) {
+  if (!view || !visible || e.isComposing) return;
+  const command = onMac() && e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey;
+  const key = e.key.toLowerCase();
+  if (command && (key === "," || key === "w")) {
+    e.preventDefault();
+    if (!e.repeat) dispatch(() => act({act:key === "," ? "settings" : "hide"}));
+    return;
+  }
+  if (e.target.id === "account-name" && e.key === "Enter") {
     e.preventDefault();
     dispatch(saveAccount);
   }
-  if (e.target.id === "place-note" && e.key === "Enter" && !e.isComposing) {
+  if (e.target.id === "place-note" && e.key === "Enter") {
     e.preventDefault();
     dispatch(() => act({act:"save-note"}));
   }
   if (e.key === "Escape") dispatch(back);
-  if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) {
+  if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    dispatch(() => act({act: page === "detail" ? "check-one" : "check"}));
+    if (!e.repeat) dispatch(() => act({act: page === "detail" ? "check-one" : "check"}));
   }
 });
-document.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("contextmenu", e => {
+  if (!onMac() || !e.target.closest('input[type="text"], .note, .mac-setup code')) e.preventDefault();
+});
 
 // Windows can discard a resize sent while the whole window is minimized.
 // Reapply the compact layout once it is back on screen.
@@ -1702,15 +1796,23 @@ function openPage(target) {
     minimize();
     return refresh();
   }
+  const paste = target === "overview" && pendingPaste?.until > Date.now() ? pendingPaste.kind : null;
+  pendingPaste = null;
   if (!visible) dock = null;
   visible = true;
   if (target === "widget") dock = "widget";
-  page = target;
-  apiExpanded = false;
+  page = paste ? "resets" : target;
+  apiExpanded = paste === "credits";
   suspended = null;
   historyKey = "";
   document.scrollingElement.scrollTop = 0;
-  return refresh();
+  if (onMac() && page === "settings") refreshInstalled().catch(report);
+  return refresh().then(() => {
+    if (!paste || !visible || page !== "resets") return;
+    const input = root.querySelector(`[data-import="${paste}"]`);
+    input?.focus({preventScroll:true});
+    input?.scrollIntoView({block:"center"});
+  });
 }
 
 async function start() {
@@ -1731,8 +1833,9 @@ async function start() {
   display = prefs.display;
   if (prefs.opening || visible) await openPage(prefs.opening || page);
   new ResizeObserver(fit).observe(root);
-  // Following Windows can change which palette applies.
+  // Following the system appearance can change which palette applies.
   darkQuery.addEventListener("change", () => { lastDraw = ""; render(); });
+  solidQuery.addEventListener("change", render);
   setInterval(refresh, 30000);
 }
 start().catch(report);

@@ -2972,7 +2972,13 @@ dependencies = [
 name = "roomleft"
 version = "0.6.1"
 dependencies = [
+ "block2",
  "chrono",
+ "dirs 7.0.0",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "regex",
  "reqwest",
  "roomleft-core",

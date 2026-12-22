@@ -1,6 +1,6 @@
 /* Small desktop surface. Color carries severity, never the only signal. */
-/* WebView2 sits above a single Windows acrylic backdrop. Paint the finish on
-   the app itself so the browser never fills the window with an opaque canvas. */
+/* Paint the finish on the app itself so the native acrylic or vibrancy layer
+   stays visible behind the web view. */
 body, [data-swatch=tide] {
   /* Tide, the default palette, keeps its hand-tuned values. Every other
      palette sets a few seeds and derives the rest (see "Palettes" below). */
@@ -42,7 +42,7 @@ body, [data-swatch=tide] {
   --meter: var(--fill);
   --figure: var(--text);
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   /* 1 keeps Segoe's tight display tracking. Wider faces set it to 0. */
   --tight: 1;
   --caps: none;
@@ -75,12 +75,12 @@ body {
   font: 13px/1.4 var(--font);
   font-variant-numeric: lining-nums tabular-nums;
   text-rendering: optimizeLegibility;
-  user-select: none;
+  -webkit-user-select: none; user-select: none;
 }
 :root { scrollbar-width: thin; scrollbar-color: #88888866 transparent }
 :root[data-theme="light"] body { color-scheme: light }
 :root[data-theme="dark"] body { color-scheme: dark }
-@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+@media (forced-colors: none) {
   [data-finish=glass] body {
     --finish: linear-gradient(137deg, light-dark(#ffffffec,#202024e2) 0%,
       light-dark(#fcfcfcd5,#0a0a0ad6) 55%, light-dark(#f1f3f7e0,#101014e2));
@@ -169,8 +169,8 @@ body {
   --bg: light-dark(#f2eee1, #050806); --text: light-dark(#13241a, #c5f7d0);
   --seed: light-dark(#0c6b2e, #5cf08a); --action: light-dark(#8f5600, #ffc247); --accent-ink: 0%;
   --radius: 0px; --r2: 0px; --meter-h: 10px; --meter-r: 0px;
-  --font: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
-  --display: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --font: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --display: var(--font);
   --display-w: 700; --tight: .9; --caps: uppercase; --caps-gap: .02em;
 }
 :root[data-palette=sumi] body, [data-swatch=sumi] {
@@ -199,8 +199,8 @@ body {
   --seed: light-dark(#1a5fb4, #9dd2ff); --action: light-dark(#9a5b00, #ffd98a);
   --fill: light-dark(#12305a, #dcebff); --accent-ink: 4%;
   --radius: 1px; --r2: 1px; --meter-h: 6px; --meter-r: 0px;
-  --font: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", sans-serif;
-  --display: "Bahnschrift", "Segoe UI Variable Display", sans-serif;
+  --font: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", "DIN Alternate", system-ui, sans-serif;
+  --display: "Bahnschrift", "Segoe UI Variable Display", "DIN Alternate", system-ui, sans-serif;
   --display-w: 500; --tight: 0; --caps: uppercase; --caps-gap: .09em;
 }
 /* Six matched to T3 Code's built-in themes. */
@@ -245,7 +245,7 @@ body {
   --bg: light-dark(oklch(0.905 0.036 28), oklch(0.232 0.034 356)); --text: light-dark(oklch(0.27 0.045 350), oklch(0.965 0.016 40));
   --seed: light-dark(oklch(0.44 0.078 205), oklch(0.83 0.115 195)); --action: light-dark(oklch(0.47 0.15 358), oklch(0.85 0.085 12));
   --accent-ink: 6%; --radius: 16px; --r2: 10px; --meter-h: 8px; --meter-r: 8px;
-  --display: "Franklin Gothic Medium", "Franklin Gothic", "Segoe UI Variable Display", sans-serif;
+  --display: "Franklin Gothic Medium", "Franklin Gothic", "Segoe UI Variable Display", "Avenir Next", system-ui, sans-serif;
   --display-w: 500; --tight: .2;
 }
 :root[data-palette=butter] body, [data-swatch=butter] {
@@ -253,7 +253,7 @@ body {
   --bg: light-dark(oklch(0.935 0.068 98), oklch(0.228 0.024 92)); --text: light-dark(oklch(0.25 0.032 150), oklch(0.958 0.026 96));
   --seed: light-dark(oklch(0.42 0.085 158), oklch(0.8 0.1 158)); --action: light-dark(oklch(0.44 0.12 40), oklch(0.92 0.095 100));
   --accent-ink: 10%; --radius: 5px; --r2: 3px; --meter-h: 8px; --meter-r: 2px;
-  --font: "Candara", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font: "Candara", "Segoe UI Variable Text", "Segoe UI", "Optima", system-ui, sans-serif;
   --display: "Constantia", "Sitka Heading", Georgia, serif;
   --display-w: 700; --tight: .5;
 }
@@ -265,6 +265,23 @@ body { overflow-wrap: anywhere }
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 #app:empty { padding: 0 }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  /* Switch the canvas immediately, before the settings control redraws. */
+  #app { background: var(--bg) }
+}
+/* Keep the popover still at the ends of a trackpad scroll. WebKit needs
+   explicit selection on editable fields inside an unselectable surface. */
+:root[data-platform=macos] { overscroll-behavior: none }
+:root[data-platform=macos] #app { border-radius: 14px; overflow: clip }
+:root[data-platform=macos] .grip { cursor: grab }
+:root[data-platform=macos] .grip:active { cursor: grabbing }
+:root[data-platform=macos] :is(input[type=text], .note) { -webkit-user-select: text; user-select: text }
+@media (prefers-contrast: more) {
+  :root[data-platform=macos] body {
+    --line: color-mix(in srgb, var(--text) 40%, transparent);
+    --muted: var(--text); --subtle: var(--text); --finish: var(--bg);
+  }
+}
 #message:not(:empty) {
   position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 12px; z-index: 10;
   border-radius: calc(var(--r2) + 2px); background: var(--text); color: var(--bg);
@@ -480,6 +497,13 @@ strong > :is(.low, .critical) { margin-right: 4px; vertical-align: -1px }
 .way.hold { border-style: dashed }
 .way.hold b { color: inherit }
 .way.held b { font-weight: 500 }
+/* Keep the action intact alongside a long wait. A custom account nickname
+   can still truncate before it crowds out the time or the action. */
+:root[data-platform=macos] .ways { gap: 3px }
+:root[data-platform=macos] .way { gap: 2px; padding-inline: 4px 5px }
+:root[data-platform=macos] .way, :root[data-platform=macos] .way b { font-size: 11px; letter-spacing: -.1px }
+:root[data-platform=macos] .way.hold { flex: none }
+:root[data-platform=macos] .ways:has(.hold) .way:not(.first, .hold) { flex-shrink: 1 }
 .meter, .track, .track span { display: block; height: var(--meter-h); border-radius: var(--meter-r) }
 .meter { grid-area: gauge; position: relative; width: 100% }
 .track { background: color-mix(in oklab, var(--meter) 19%, transparent); overflow: hidden }
@@ -509,7 +533,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .fresh { padding: 0; font-size: 11.5px; color: var(--subtle); white-space: nowrap }
 .missing { margin: 8px 4px 0 }
 #app:is([data-page=mini],[data-page=widget]) { padding: 0 }
-/* Measure the next page at its expanded width before WebView2 resizes. */
+/* Measure the next page at its expanded width before the web view resizes. */
 @media (max-width: 240px) {
   #app:not([data-page=widget]) { width: 416px }
 }
@@ -714,6 +738,14 @@ button.way-row { width: calc(100% + 28px); margin-inline: -14px; padding-inline:
 .comet-controls .connected::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--good); margin: 0 6px 2px 0 }
 .console-links .sync-error, .console-links .sync-note { margin-top: 8px }
 .console-links .sync-error { color: var(--amber) }
+.paste-field { display: block; margin-top: 6px }
+.paste-field input {
+  display: block; width: 100%; margin-top: 7px; height: 34px; padding: 0 10px;
+  background: var(--accent-soft); border-radius: var(--r2); cursor: text;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.paste-field input::placeholder { color: var(--accent); opacity: 1; font-weight: 550 }
+.paste-field input:focus { outline: 2px solid var(--accent); outline-offset: -2px }
 .panel.credits { padding-block: 12px }
 .credits .ticket, .credits .line b:last-of-type { color: var(--accent) }
 .credits .line b:last-of-type { margin-left: auto }
@@ -734,11 +766,24 @@ button.way-row { width: calc(100% + 28px); margin-inline: -14px; padding-inline:
 .empty { padding: 26px 12px 32px; text-align: center; color: var(--muted) }
 .empty h2 { color: var(--text); font-size: 16px }
 .empty p { margin: 6px 0 16px }
+.mac-setup { padding: 0 3px 5px }
+.mac-setup h2 { font-size: 18px; letter-spacing: -.35px }
+.mac-setup p { margin: 5px 0 12px; line-height: 1.5 }
+.mac-setup .panel { margin-bottom: 4px }
+.mac-setup li { min-height: 43px }
+.mac-setup li + li { border-top: 1px solid var(--line) }
+.mac-setup code {
+  margin-left: auto; font: 12px ui-monospace, monospace; padding: 4px 7px;
+  border-radius: 6px; color: var(--accent); background: var(--accent-soft);
+  -webkit-user-select: all; user-select: all; cursor: text;
+}
+.mac-setup .action { gap: 5px; align-items: center; color: var(--bg); background: var(--accent) }
+.mac-setup .action:hover:not(:disabled) { background: var(--accent-strong) }
 select { max-width: 60%; font-size: 12px; border-radius: calc(var(--r2) - 1px); padding: 4px 6px; background: var(--bg); border: 1px solid var(--line); text-overflow: ellipsis }
 select:hover { border-color: var(--subtle) }
 .setting { width: 100%; min-height: 48px; gap: 9px; padding-block: 9px; cursor: pointer }
 button.setting { margin-inline: -14px; width: calc(100% + 28px); padding-inline: 14px }
-.setting > :last-child { margin-left: auto; flex-shrink: 0 }
+.setting > :last-child:not(span:only-child) { margin-left: auto; flex-shrink: 0 }
 .setting small { max-width: 265px }
 .tracked-heading .link { margin-left: auto; padding: 4px 0 }
 .provider-list .setting { gap: 12px; padding-block: 12px }

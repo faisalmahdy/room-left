@@ -1,10 +1,11 @@
-// Run with playwright-core and a Chromium binary. No CLI, real settings or network.
-const { chromium } = require("playwright-core");
+// Chromium covers Windows and Mac. WEBKIT=1 runs the Mac flow in WebKit.
+// The fixtures use no CLIs, real settings, clipboard or network.
+const { chromium, webkit } = require("playwright-core");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-function setup() {
+function setup(platform = "windows") {
   const now = Date.parse("2026-11-09T08:00Z");
   const iso = minutes => new Date(now + minutes * 60000).toISOString();
   function limit(id, label, kind, left, minutes, scope = "account", name, tick = null) {
@@ -46,9 +47,10 @@ function setup() {
   const resets = providers.flatMap(p => p.limits.filter(l => l.resets_at).map(l => ({
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
-  const prefs = { opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
+  const prefs = { platform, opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
     claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
-    apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
+    apps:providers.map((p,i) => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true,
+      sign_in:["claude auth login", "codex login", "grok login", "agy"][i]})),
     autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
   const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, notes:{}, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
@@ -146,6 +148,14 @@ function setup() {
             state.events["roomleft://console"]({payload:{sync:prefs.console_sync, balance:prefs.console_balance}});
           }
           return;
+        case "import_claude_credits":
+          if (args.text !== "Credit balance: $12.50\nPromotional credits: $8.00") throw "Copy both balance rows.";
+          prefs.console_balance = {credit_micros:12500000,promotional_micros:8000000,synced_at:new Date().toISOString()};
+          return structuredClone(prefs.console_balance);
+        case "import_claude_resets":
+          if (args.text !== "Limit resets\n2 weekly resets") throw "Include the Limit resets heading.";
+          prefs.claude_resets = {count:2,grants:[{kind:"weekly",count:2}],synced_at:new Date().toISOString()};
+          return structuredClone(prefs.claude_resets);
         case "sync_claude_resets":
           if (state.resetError) throw state.resetError;
           prefs.claude_resets = structuredClone(state.nextResets);
@@ -168,7 +178,7 @@ function setup() {
           prefs.console_balance = null;
           prefs.console_sync = {available:true,enabled:false,phase:"off",message:null};
           return;
-        case "hide": return state.events["roomleft://hidden"]();
+        case "hide": state.hidden = true; return state.events["roomleft://hidden"]();
         case "quit": case "drag": return;
         default: throw Error("Unexpected IPC " + cmd);
       }
@@ -176,9 +186,142 @@ function setup() {
   };
 }
 
+async function testMac(browser) {
+  const page = await browser.newPage({viewport:{width:416,height:680}, colorScheme:"dark", reducedMotion:"reduce"});
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(setup, "macos");
+  await page.goto(pathToFileURL(path.resolve(__dirname, "../app/ui/index.html")).href);
+  const action = id => page.locator(`[data-act="${id}"]`).first().click();
+  const show = target => page.evaluate(payload => fixture.events["roomleft://shown"]({payload}), target);
+  const checkPage = async (name, mode = "tray") => {
+    await page.waitForSelector(`#app[data-page="${name}"]`);
+    assert.equal(await page.evaluate(() => fixture.size.mode), mode);
+    assert.equal(await page.locator("#message").innerText(), "");
+    assert.doesNotMatch(await page.locator("#app").innerHTML(), /Windows|this PC|Comet|system tray|F5|sync-credits|sync-resets/);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth), name + " overflow");
+    if (process.env.DOCS && process.env.WEBKIT) {
+      const capture = await page.evaluate(() => document.querySelector(".mac-setup") ? "setup"
+        : document.querySelector(".strip") ? "strip" : document.querySelector("#app").dataset.page);
+      await page.locator("#app").screenshot({omitBackground:true, path:path.join(process.env.DOCS,"mac-"+capture+".png")});
+    }
+  };
+  await checkPage("overview");
+  await page.getByRole("button", {name:"Refresh all (⌘R)"}).waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-platform"), "macos");
+  const finish = () => page.locator("#app").evaluate(app => getComputedStyle(app).backgroundImage);
+  assert.match(await finish(), /linear-gradient/, "WebKit paints the glass finish");
+  for (const wait of ["48m", "1h 17m", "10d 19h"]) {
+    await page.evaluate(wait => {
+      fixture.view.providers[1].limits[0].countdown = wait;
+      return fixture.events["roomleft://changed"]();
+    }, wait);
+    assert.ok(await page.locator(".ways, .way.hold b").evaluateAll(items =>
+      items.length === 2 && items.every(item => item.scrollWidth <= item.clientWidth)), "Hold my place fits at " + wait);
+  }
+  const ink = () => page.locator("body").evaluate(body => getComputedStyle(body).color);
+  const dark = await ink();
+  await page.emulateMedia({colorScheme:"light"});
+  assert.notEqual(await ink(), dark, "Tide follows system appearance");
+  await page.keyboard.press("Meta+r");
+  assert.deepEqual(await page.evaluate(() => fixture.check), {provider:null});
+  await page.evaluate(() => fixture.prefs.apps[0].installed = false);
+  await page.keyboard.press("Meta+,");
+  await checkPage("settings");
+  await page.getByText("Claude CLI · Not installed").waitFor();
+  await page.locator("#glass").uncheck();
+  assert.equal(await finish(), "none");
+  await page.getByRole("switch", {name:"Open at login"}).check();
+  assert.equal(await page.evaluate(() => fixture.prefs.autostart), true);
+  await page.locator("#interval").selectOption("0");
+  await page.getByText("Press ⌘R to check quotas.").waitFor();
+  await page.evaluate(() => fixture.prefs.apps[0].installed = true);
+  await action("accounts");
+  await checkPage("accounts");
+  await page.getByText("0 of 4 extra accounts on this Mac").waitFor();
+  await page.getByText("Claude CLI", {exact:true}).waitFor();
+  await page.keyboard.press("Meta+w");
+  assert.equal(await page.evaluate(() => fixture.hidden), true);
+  await show("settings");
+  await action("customize");
+  await checkPage("customize");
+  await page.getByText("Menu bar and widget").waitFor();
+  await page.locator('[data-pin="session"][data-provider="claude"]').click();
+  assert.deepEqual(await page.evaluate(() => fixture.prefs.display.tray), {provider:"claude",limit:"session"});
+  await action("done");
+  await page.locator(".provider[data-open=claude]").click();
+  await checkPage("detail");
+  await page.keyboard.press("Meta+r");
+  assert.deepEqual(await page.evaluate(() => fixture.check), {provider:"claude"});
+
+  // Dispatch only to the focused input. Keep the machine's clipboard untouched.
+  const paste = async (kind, text) => {
+    const input = page.locator(`[data-import="${kind}"]`);
+    assert.equal(await input.evaluate((el, rows) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", rows);
+      const event = new ClipboardEvent("paste", {bubbles:true, cancelable:true, clipboardData:data});
+      return el.dispatchEvent(event);
+    }, text), false, "paste should not insert raw rows");
+    assert.equal(await input.inputValue(), "");
+  };
+  const returnFrom = async (target, field) => {
+    await page.locator(`[data-console="${target}"]`).click();
+    await page.evaluate(() => fixture.events["roomleft://hidden"]());
+    await show("overview");
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.import), field);
+  };
+  await page.locator('[data-console="usage"]').click();
+  await returnFrom("billing", "credits");
+  await paste("credits", "Credit balance: $12.50\nPromotional credits: $8.00");
+  assert.deepEqual(await page.locator(".console-balance strong").allInnerTexts(), ["$12.50","$8.00"]);
+  await paste("credits", "private unrelated text");
+  await page.getByText("Copy both balance rows.").waitFor();
+  assert.doesNotMatch(await page.locator("#app").innerHTML(), /private unrelated text/);
+  assert.deepEqual(await page.locator(".console-balance strong").allInnerTexts(), ["$12.50","$8.00"]);
+  await returnFrom("plan_usage", "resets");
+  await paste("resets", "Limit resets\n2 weekly resets");
+  await page.getByText("2 saved").waitFor();
+  await checkPage("resets");
+  assert.deepEqual(await page.evaluate(() => fixture.opened), ["usage","billing","plan_usage"]);
+  assert.equal(await page.evaluate(() => fixture.syncs || fixture.autoRequests), undefined);
+  await action("clear-resets");
+  await action("manage-api");
+  await action("clear-credits");
+  assert.deepEqual(await page.evaluate(() => [fixture.prefs.claude_resets,fixture.prefs.console_balance]), [null,null]);
+  await action("back");
+  await action("mini");
+  for (const height of [148, 48]) {
+    if (height === 48) await action("toggle-strip");
+    await page.setViewportSize({width:416,height});
+    await checkPage("mini","mini");
+    assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), height);
+  }
+  await action("minimize");
+  await page.setViewportSize({width:144,height:40});
+  await checkPage("widget","widget");
+  assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
+  await action("hide");
+  await page.setViewportSize({width:416,height:680});
+  await page.evaluate(() => {
+    fixture.view.not_set_up = fixture.view.providers.map(p => p.name);
+    fixture.view.providers.length = 0;
+  });
+  await show("overview");
+  await checkPage("overview");
+  assert.deepEqual(await page.locator(".mac-setup code").allInnerTexts(), ["claude auth login","codex login","grok login","agy"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Mac flyout smoke tests passed.");
+}
+
 async function run() {
-  const browser = await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
+  const browser = process.env.WEBKIT ? await webkit.launch()
+    : await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
+    await testMac(browser);
+    if (process.env.WEBKIT) return;
     const page = await browser.newPage({ viewport:{width:416,height:680}, colorScheme:"dark", timezoneId:"UTC", locale:"en-US",
       deviceScaleFactor:process.env.DOCS ? 2 : 1, reducedMotion:"reduce" });
     page.setDefaultTimeout(4000);

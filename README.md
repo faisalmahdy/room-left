@@ -1,11 +1,13 @@
-# <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows and Android
+# <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
 **[Download Room Left 0.6.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/RoomLeft_0.6.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.6.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+
+**[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
 **[Download Android 0.3.0 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
-Claude, Codex, Grok and Antigravity from the Windows tray or a
+Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
@@ -17,9 +19,9 @@ have left before a limit and when that allowance resets.
 ## Android preview
 
 The [Android app and home screen widget](android/README.md) can track Claude,
-Codex, Grok Build and Antigravity while your Windows laptop is off. They
+Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
-tools. Android and Windows share the Rust quota readers and forecasting logic.
+tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
 The 0.3.0 preview adds a harbor overview, 15 palettes, a 24-hour reset
 schedule and per-account history. Tap a quota to see its pace or **Hold my
@@ -29,22 +31,65 @@ Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
 on an always-on Linux host. For multiple accounts, [upgrade the sync service in place](android/README.md#multiple-subscriptions).
 
+## Get started on macOS
+
+Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
+
+1. [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)
+   and drag **Room Left** into **Applications**. The app is ad hoc signed and
+   has no Apple notarization. macOS may block a downloaded copy. You can also
+   [build the app locally](#build-on-macos).
+2. In Terminal, install the official command-line tools for the providers
+   you use. Sign in with `claude auth login`, `codex login`, `grok login` or
+   `agy`. Room Left checks common install locations, including Homebrew,
+   `~/.local/bin` and nvm, even when opened from Finder.
+3. Open **Room Left** in Applications. Look for the meter in the menu bar.
+   The app runs without a Dock icon. Click the meter to view quotas, then
+   click a provider and pin a limit to see its percentage in the menu bar.
+4. Right-click the meter to check now, show the desktop widget, manage credits,
+   open Settings or quit. Enable **Open at login** to start quietly. To use
+   notification alerts, allow Room Left in **System Settings → Notifications**.
+
+With the dashboard open, **⌘,** opens Settings, **⌘R** refreshes the current
+view and **⌘W** hides the window. On wake, Room Left checks which providers
+are due. Manual mode and paused providers stay paused.
+
+<p align="center">
+  <img src="docs/mac-quota-card.png" width="416" alt="Mac quota card with sample readings for four providers"><br>
+  <img src="docs/mac-strip.png" width="416" alt="The same readings in the slim strip">
+</p>
+
+### Import Claude readings on macOS
+
+Open **Credits & resets** and choose the source for the default Claude account.
+
+- For API credits, click **Billing**. Copy the **Credit balance** row and,
+  if present, **Promotional credits** with their USD amounts. Paste into
+  **Paste credit balances** with **⌘V**.
+- For reset credits, click **Open Usage**. Copy the **Limit resets** heading
+  and its rows, including any expiry dates. Paste into **Paste limit resets**.
+
+Include the English labels. Room Left saves the parsed amounts, counts,
+expiries and time locally. It only receives text pasted into those fields.
+Repeat after spending credits or using a reset. Regular quota checks remain
+automatic unless you select Manual. Comet auto-sync is available on Windows.
+
 ## Get started on Windows
 
 1. Use Windows 10 or 11 x64 with the WebView2 runtime. Install and sign in to
    the official command-line tool for each app you want to track.
 2. Quit any portable copy from its tray menu, then run the installer from the
    [latest release](https://github.com/faisalmahdy/room-left/releases/latest)
-   or [build locally](#build-locally). The installer is unsigned, so Windows
+   or [build locally](#build-on-windows). The installer is unsigned, so Windows
    may show an unknown publisher warning.
 3. Look for the mint wave icon in Start. Click the tray icon to bring Room
    Left back. The tray still shows live availability or a pinned quota. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
 
-### Multiple subscriptions
+## Multiple subscriptions
 
-Windows 0.6.1 can track **four additional accounts** across Claude, Codex,
+On macOS and Windows, Room Left can track **four additional accounts** across Claude, Codex,
 Grok Build and Antigravity. For example, use one extra account per provider,
 or keep two work accounts and a personal account under Claude alone.
 Existing Codex sign-ins, names, pins and readings carry forward.
@@ -61,7 +106,7 @@ Existing Codex sign-ins, names, pins and readings carry forward.
 Each additional login uses a dedicated local CLI profile. Antigravity
 requires `agy` 1.5.16 or later with isolated file storage. If the app cannot
 confirm an empty profile, it stops before starting that login.
-Claude Console balances and browser-synced resets belong to the default
+Claude Console balances and imported resets belong to the default
 Claude account only. CLI checks use the account shown on the card.
 
 Renaming only changes the label. To switch to a different subscription,
@@ -70,7 +115,7 @@ and pins. Earlier readings can remain in the rotating history log until
 it expires. Sign-ins stay on the computer where you created them.
 For Android, [add the account on the Linux host](android/README.md#multiple-subscriptions).
 
-### Upgrading from Sisa 0.3.0
+### Upgrading from Sisa 0.3.0 on Windows
 
 Room Left is the new name for Sisa. Windows lists them separately, but they
 share the same local settings and history.
@@ -85,7 +130,7 @@ is still available.
 
 ## Desktop widget
 
-On Windows, open **Settings → Appearance** to follow Windows
+Open **Settings → Appearance** to follow the system appearance
 or choose **Light** or **Dark**. Turn off **Glass background** for a solid
 surface. The same finish applies to the dashboard, floating widget and button.
 
@@ -125,11 +170,11 @@ with Room Left and work offline.
 </p>
 
 - Click the reading to reopen the page you were using. Switch to another app
-  to collapse it again. The regular tray flyout still closes when you click away.
+  to collapse it again. The regular dashboard still closes when you click away.
 - Drag the dotted handle to move the button, card or strip. Room Left remembers
   its position and keeps expanded pages inside the monitor's work area.
 - Click **×** to hide the widget. To bring it back, right-click the Room Left
-  tray icon and choose **Show desktop widget**.
+  menu bar or tray icon and choose **Show desktop widget**.
 
 ## Credits & resets
 
@@ -173,7 +218,7 @@ or a cap stops you.
 <p align="center"><img src="docs/spend.png" width="416" alt="Grok details with a prepaid balance above additional usage of $3.20 spent, a restart date and a saved payment method"></p>
 
 Hover over the widget for Codex and Grok balances. To keep one visible, open the app's details
-and pin the balance. Your tray percentage stays the same. Unpin to restore
+and pin the balance. Your pinned percentage stays the same. Unpin to restore
 the previous widget reading, or pick a new quota to show on both surfaces.
 Missing or stale balances disappear, and an unavailable pin shows a dash.
 
@@ -191,13 +236,16 @@ as **$0.00**.
 
 After the first sync, choose **Credit balance** or **Promotional credits**
 under **Floating widget**. The amount sits beside the current widget reading
-and leaves tray and quota pins in place. Click it to open the breakdown.
+and leaves quota pins in place. Click it to open the breakdown.
 Hover for exact amounts and the last sync time. A small clock marks a saved
 reading when auto-sync is off, needs attention or last succeeded at least
 30 minutes ago. A dash means the chosen figure was missing. Choose **Off**
 to hide it and restore the narrower widget.
 
 <p align="center"><img src="docs/widget-claude.png" width="232" alt="Floating widget showing readiness, two reset credits and a sample Claude API balance"></p>
+
+On macOS, [paste the readings from Billing](#import-claude-readings-on-macos).
+The following sync options are for Windows.
 
 **Automatic sync with Comet** requires the Windows desktop version of Comet
 and Node.js in their standard install locations.
@@ -241,7 +289,8 @@ Open **Credits & resets** or **Codex** to see each expiry in local time, soonest
 Credits expiring together share a row.
 
 **Claude** lists saved [limit resets](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset)
-in subscription settings. To check them, open **Claude → Limit resets → Open Usage**
+in subscription settings. On macOS, [paste the Usage rows](#import-claude-readings-on-macos).
+On Windows, open **Claude → Limit resets → Open Usage**
 in Room Left. Keep the whole **Limit resets** section visible in one signed-in
 browser window, then select **Sync resets** in Room Left. The Windows reader
 checks visible English labels on [Claude Usage](https://claude.ai/settings/usage).
@@ -319,8 +368,9 @@ details the gap is given in time, such as **1h 33m to spare** or **Rest
   toward availability. New limits appear automatically. Reset layout restores
   the defaults without touching alerts, theme or tracking.
 - **Pin** one limit in Customize or in the app's details to put its remaining
-  percentage in the tray. Hover for the name and reset. Missing or stale pins
-  show a warning. Unpin to return to the icon showing the share of apps ready.
+  percentage in the menu bar or tray. Hover for the name and reset. A stale
+  pin shows a dash on macOS or a warning in the Windows tray. Unpin to return
+  to the icon showing the share of apps ready.
 - **Quota card** and **Slim strip** show each app’s visible pinned limit first.
   Without a pin, Claude shows the weekly limit for all models, or a dash if it
   is hidden or unavailable. Other apps show their lowest nonempty quota.
@@ -343,7 +393,7 @@ details the gap is given in time, such as **1h 33m to spare** or **Rest
   to add a warning on the way down, and another at 10%, the same level the
   filled triangle marks. The first reading is silent. A note you left with
   **Hold my place** leads the alert that says the app is back.
-- **F5** or **Ctrl+R** refreshes the selected provider or the overview.
+- **⌘R** on Mac or **F5** or **Ctrl+R** on Windows refreshes the current view.
   **Esc** goes back or hides Room Left. A provider paused after token use needs
   an individual retry.
 
@@ -363,7 +413,7 @@ the overview. Open the app and select **Copy** to take the note with you or
 
 Only a new reading returns a note. A countdown reaching zero never does. If
 the app stops again before you dismiss the note, it is held again. A returned
-note leaves by itself after 24 hours. Notes stay on this PC with your
+note leaves by itself after 24 hours. Notes stay on this computer with your
 preferences.
 
 ### Where a limit is heading
@@ -384,8 +434,13 @@ that is old.
 
 ## Status line
 
-`roomleft.exe --status` prints one line from the last saved readings and
-exits. Use it where output is captured, such as a shell prompt or a status bar.
+Use `--status` to print the last saved readings for a shell prompt or status
+bar. This exits without opening the dashboard or checking providers. Run
+`roomleft.exe --status` on Windows. On macOS, use the installed app's binary.
+
+```sh
+"/Applications/Room Left.app/Contents/MacOS/roomleft" --status
+```
 
 ```text
 Claude 43% | Codex back 19:58 | Grok 9%! | Antigravity 61%
@@ -409,7 +464,7 @@ $room = & "$env:LOCALAPPDATA\Room Left\roomleft.exe" --status | Out-String
 
 | App | Source |
 |---|---|
-| Claude | Claude Code's `claude -p "/usage"` report for quotas. Optional [Usage page sync](#reset-credits) for saved resets and [Comet or one-time sync](#sync-claude-api-credits) for Console balances. |
+| Claude | Claude Code's `claude -p "/usage"` report for quotas. Optional [Claude imports on macOS](#import-claude-readings-on-macos) or Windows sync for [saved resets](#reset-credits) and [Console balances](#sync-claude-api-credits). |
 | Codex / ChatGPT | `codex app-server` using `account/rateLimits/read` |
 | Grok | `grok agent stdio` using `_x.ai/billing` or the legacy `x.ai/billing` method. If unavailable, Room Left reads the Grok CLI's saved sign-in to contact its billing endpoint directly with redirects disabled. |
 | Antigravity | `agy -p "/usage" --output-format json`. This CLI may start configured MCP servers during a check. |
@@ -421,16 +476,17 @@ turn or token use, Room Left rejects that result and pauses automatic checks for
 that provider. Check your CLI version before retrying.
 
 The readings, preferences, held notes and history are stored under
-`%APPDATA%\io.github.faisalmahdy.sisa`. These files can include private usage
+`~/Library/Application Support/io.github.faisalmahdy.sisa` on macOS and
+`%APPDATA%\io.github.faisalmahdy.sisa` on Windows. These files can include private usage
 and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
-Choose **Settings → Refresh → Manual** to pause all Windows background checks,
-including startup, retries, checks after a reset and Claude Billing sync.
-Use **Refresh all** or **F5** on the dashboard, or **Check now** in the tray.
-On an app's details page, **F5** checks just that app. For Claude API credits,
-click **Sync** in Claude Console. Countdown timers keep using saved readings.
+Choose **Settings → Refresh → Manual** to pause all desktop background checks,
+including startup, retries, checks after a reset and Windows Claude Billing sync.
+Use **Refresh all** on the dashboard or **Check now** in the menu bar or tray.
+On an app's details page, **⌘R** on Mac or **F5** on Windows checks just that app.
+Countdown timers keep using saved readings.
 
 With a schedule, each provider checks independently, every five minutes by
 default and shortly after a known reset or credit expiry.
@@ -440,6 +496,34 @@ Unavailable apps do not count as ready. Apps with no installed CLI and no
 prior reading are listed separately.
 
 ## Build locally
+
+### Build on macOS
+
+Install the Xcode Command Line Tools and stable Rust with rustup. From the
+repository root, choose a native build or a universal disk image.
+
+```sh
+cargo test --workspace --locked
+./scripts/build-macos.sh          # native app
+./scripts/build-macos.sh bundle   # native app and disk image
+
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./scripts/build-macos.sh universal
+```
+
+The app is in `target/release/bundle/macos/Room Left.app`. The disk image
+and SHA-256 checksum are in `target/release/bundle/dmg/`. Use `--quiet` to
+start in the menu bar or `--widget` to open the desktop widget.
+
+To test the interface with sample data, install Node.js and run the WebKit suite.
+
+```sh
+npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
+node node_modules/playwright-core/cli.js install webkit
+WEBKIT=1 node scripts/test-ui.cjs
+```
+
+### Build on Windows
 
 Use a current stable Windows Rust toolchain and MSVC build tools with the
 Windows SDK, or MinGW with the GNU Rust toolchain. The helper script detects
@@ -478,12 +562,12 @@ Windows and run `node scripts/make-icons.cjs`. It writes the PNGs, a ten-size
 Windows icon and the two NSIS bitmaps to `app/src-tauri/icons`.
 
 The Rust workspace contains the provider readers and display rules in
-`crates/core` and the Windows host, scheduler, history and tray in
+`crates/core` and the desktop host, scheduler, history and menus in
 `app/src-tauri`. The interface is in `app/ui`. The tests do not poll providers.
 
 ## Credits and licence
 
-Room Left is an independent Windows project inspired by
+Room Left is an independent project inspired by
 [Headroom](https://github.com/kylezantos/headroom) by Kyle Zantos and its
 [interactive usage demo](https://headroom.day/). It has its own name and icon.
 The screenshots here use synthetic data.

@@ -1,4 +1,4 @@
-//! Local Windows toasts. The first confirmed reading of each quota sets a
+//! Local desktop notifications. The first confirmed reading of each quota sets a
 //! silent baseline. A timer reaching zero is never evidence of a refill.
 
 use std::collections::HashMap;
@@ -86,7 +86,7 @@ impl Alerts {
         mode: Mode,
         returned: &[(ProviderId, String)],
     ) {
-        if !cfg!(windows) {
+        if !cfg!(any(windows, target_os = "macos")) {
             return;
         }
         for (title, body) in self.changes(view, mode, returned) {

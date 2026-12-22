@@ -1,9 +1,8 @@
 //! Runs an official CLI as a child process with a hard deadline.
 //!
-//! A hung CLI must never stall the app or linger after it. On Windows the child
-//! goes into a job object that kills every process in it when the job closes, so
-//! the deadline takes down the whole tree (npm shims start node, which starts the
-//! real binary), not only the process we spawned.
+//! A hung CLI must never stall the app or linger after it. Use a Windows job
+//! object or a macOS process group to stop the whole tree on timeout, including
+//! the real binary started by an npm launcher.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -11,6 +10,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use roomleft_core::{Provider, ProviderId};
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as job;
 
 pub struct Output {
     pub stdout: String,
@@ -38,6 +42,8 @@ fn command(program: &Path, args: &[&str], cwd: &Path) -> tokio::process::Command
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    #[cfg(target_os = "macos")]
+    macos::prepare(&mut command, program);
     command
 }
 
@@ -60,6 +66,11 @@ fn profile_command(
     }
     // Also redirect home-directory fallback on older CLI builds.
     child.env("HOME", home).env("USERPROFILE", home);
+    #[cfg(target_os = "macos")]
+    child.env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"));
     match provider {
         Provider::Codex => {
             child.env("CODEX_HOME", home).args(["-c", "cli_auth_credentials_store=\"file\""]);
@@ -113,6 +124,8 @@ pub async fn check_agy(cli: &Path, cwd: &Path, home: &Path) -> Result<(), String
 async fn exit_code(mut cmd: tokio::process::Command, seconds: u64) -> Result<i32, String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = cmd.spawn().map_err(|_| "Couldn’t start the sign-in tool.")?;
+    #[cfg(target_os = "macos")]
+    let _job = job::Job::containing(&child);
     let status = tokio::time::timeout(Duration::from_secs(seconds), child.wait()).await
         .map_err(|_| "Sign-in timed out. Select Sign in to try again.")?
         .map_err(|_| "Couldn’t finish sign-in.")?;
@@ -153,6 +166,7 @@ pub async fn login(id: ProviderId, home: &Path, cwd: &Path) -> Result<(), String
 }
 
 /// Runs a command to completion and returns what it printed.
+#[cfg(any(windows, test))]
 pub async fn run(
     program: &Path,
     args: &[&str],
@@ -168,7 +182,7 @@ pub async fn run_profile(
     let mut command = profile_command(program, args, cwd, profile);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = command.spawn().map_err(|e| ExecError::Spawn(e.to_string()))?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let _job = job::Job::containing(&child);
 
     // On the deadline the future is dropped: `kill_on_drop` ends the child and
@@ -189,7 +203,7 @@ pub struct Session {
     stdin: tokio::process::ChildStdin,
     lines: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
     _child: tokio::process::Child,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     _job: Option<job::Job>,
 }
 
@@ -199,7 +213,7 @@ impl Session {
         let mut command = profile_command(program, args, cwd, profile);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = command.spawn().map_err(|e| ExecError::Spawn(e.to_string()))?;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let job = job::Job::containing(&child);
         let closed = || ExecError::Spawn("the CLI's input or output could not be opened".into());
         let stdin = child.stdin.take().ok_or_else(closed)?;
@@ -208,7 +222,7 @@ impl Session {
             stdin,
             lines: tokio::io::BufReader::new(stdout).lines(),
             _child: child,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             _job: job,
         })
     }
@@ -285,6 +299,9 @@ pub fn say(line: &str) {
 }
 
 pub fn home() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return std::env::home_dir().filter(|p| p.is_absolute());
+    #[cfg(not(target_os = "macos"))]
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
@@ -298,6 +315,14 @@ pub fn find_cli(provider: ProviderId) -> Option<PathBuf> {
         Provider::Grok => "grok",
         Provider::Antigravity => "agy",
     };
+    #[cfg(target_os = "macos")]
+    return macos::find_cli(name);
+    #[cfg(not(target_os = "macos"))]
+    find_desktop_cli(provider, name)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn find_desktop_cli(provider: ProviderId, name: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
         .unwrap_or_default();
@@ -431,14 +456,18 @@ mod job {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::fs;
 
     #[test]
     fn each_login_and_check_uses_its_own_profile() {
+        #[cfg(windows)]
         let dir = Path::new(r"C:\test data\Room Left\profile");
+        #[cfg(target_os = "macos")]
+        let dir = Path::new("/Users/test/Library/Application Support/Room Left/profile");
         for (brand, setting) in [
             (Provider::Codex, "CODEX_HOME"),
             (Provider::Claude, "CLAUDE_CONFIG_DIR"),
@@ -450,6 +479,14 @@ mod tests {
                 let env = command.as_std().get_envs().collect::<std::collections::HashMap<_, _>>();
                 assert_eq!(env.get(OsStr::new(setting)), Some(&Some(dir.as_os_str())));
                 assert_eq!(env.get(OsStr::new("HOME")), Some(&Some(dir.as_os_str())));
+                #[cfg(target_os = "macos")]
+                for key in ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+                    assert!(Path::new(env[OsStr::new(key)].unwrap()).starts_with(dir));
+                }
+                if brand == Provider::Codex {
+                    let args: Vec<_> = command.as_std().get_args().collect();
+                    assert_eq!(args, ["-c", "cli_auth_credentials_store=\"file\"", action]);
+                }
                 if brand == Provider::Antigravity {
                     assert_eq!(env.get(OsStr::new("AGY_CLI_FORCE_FILE_TOKEN_STORAGE")), Some(&Some(OsStr::new("1"))));
                 }
@@ -462,6 +499,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn npm_codex_uses_the_matching_native_package_or_falls_back_to_the_shim() {
         let dir = std::env::temp_dir().join(format!("roomleft npm {}", std::process::id()));
         fs::create_dir(&dir).unwrap();

@@ -1,11 +1,13 @@
 // No console window behind the tray app in release builds.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod alerts;
 mod console;
 mod display;
 mod engine;
 mod exec;
+#[cfg(target_os = "macos")]
+mod macos;
 mod place;
 mod tray;
 mod widget;
@@ -26,6 +28,7 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use engine::Engine;
+#[cfg(windows)]
 use console::comet;
 use widget::{Corner, Mode};
 
@@ -45,11 +48,15 @@ struct Flyout {
 
 #[derive(Serialize)]
 struct Preferences {
+    platform: &'static str,
     opening: Option<&'static str>,
     display: display::Display,
     console_balance: Option<console::Balance>,
     claude_resets: Option<console::resets::ResetSnapshot>,
+    #[cfg(windows)]
     console_sync: comet::SyncStatus,
+    #[cfg(not(windows))]
+    console_sync: serde_json::Value,
     interval_secs: u64,
     autostart: bool,
     version: String,
@@ -64,6 +71,7 @@ struct App {
     label: Option<String>,
     signed_in: Option<bool>,
     cli: &'static str,
+    sign_in: &'static str,
     tracked: bool,
     installed: bool,
 }
@@ -141,6 +149,7 @@ fn set_tracked(
     tracked: bool,
 ) -> Result<(), String> {
     engine.set_tracked(provider, tracked)?;
+    #[cfg(windows)]
     if provider == ProviderId::Claude {
         comet::tracking_changed(&app);
     }
@@ -183,6 +192,8 @@ fn remember_drag(app: &AppHandle, window: &WebviewWindow) {
         (window.inner_position(), window.inner_size(), window.current_monitor())
     {
         let corner = Corner::capture(origin, size, monitor.work_area());
+        #[cfg(target_os = "macos")]
+        let corner = corner.scaled(1.0 / monitor.scale_factor());
         let _ = app.state::<Arc<Engine>>().set_widget_position(corner);
     }
 }
@@ -201,16 +212,23 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         label: settings.accounts.label(id).map(str::to_owned),
         signed_in: engine.signed_in(id),
         cli: id.cli(),
+        sign_in: id.sign_in(),
         tracked: !settings.off.contains(&id),
         installed: exec::find_cli(id).is_some(),
     }).collect();
     Preferences {
+        platform: std::env::consts::OS,
         opening: *app.state::<Flyout>().opening.lock().unwrap(),
         interval_secs: settings.interval_secs,
         display: settings.display,
         console_balance: settings.console_balance,
         claude_resets: settings.claude_resets,
+        #[cfg(windows)]
         console_sync: comet::status(&app),
+        #[cfg(not(windows))]
+        console_sync: serde_json::json!({
+            "available": false, "enabled": false, "phase": "off", "usage_open": false
+        }),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: app.package_info().version.to_string(),
         apps,
@@ -218,9 +236,10 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
 }
 
 #[tauri::command]
-fn set_interval(app: AppHandle, engine: State<'_, Arc<Engine>>, secs: u64) -> Result<(), String> {
+fn set_interval(_app: AppHandle, engine: State<'_, Arc<Engine>>, secs: u64) -> Result<(), String> {
     engine.set_interval(secs)?;
-    comet::interval_changed(&app);
+    #[cfg(windows)]
+    comet::interval_changed(&_app);
     Ok(())
 }
 
@@ -237,7 +256,10 @@ fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode, api: bool
     let state = app.state::<Flyout>();
     remember_drag(&app, &window);
     *state.mode.lock().unwrap() = mode;
+    #[cfg(not(target_os = "macos"))]
     let anchor = *state.anchor.lock().unwrap();
+    #[cfg(target_os = "macos")]
+    let anchor = macos::menu_center(&app);
     let corner = if mode == Mode::Tray {
         None
     } else {
@@ -254,8 +276,22 @@ fn fit(app: AppHandle, window: WebviewWindow, height: f64, mode: Mode, api: bool
         let (width, height) = mode.size(height, room, api);
         let size =
             PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
-        place(&window, &monitor, anchor, corner, size);
-        let _ = window.set_size(size);
+        #[cfg(target_os = "macos")]
+        {
+            // AppKit resizes about the bottom edge. Size first and use points
+            // so moving from a Retina display to a 1× display keeps the width.
+            let (x, y) = match corner {
+                Some(c) => c.scaled(scale).place(size, monitor.work_area()),
+                None => macos::origin(monitor.work_area(), scale, anchor.map(|a| a.to_physical(scale)), size),
+            };
+            let _ = window.set_size(tauri::LogicalSize::new(width, height));
+            let _ = window.set_position(PhysicalPosition::new(x, y).to_logical::<f64>(scale));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            place(&window, &monitor, anchor, corner, size);
+            let _ = window.set_size(size);
+        }
     }
     let opening = state.opening.lock().unwrap().take();
     if opening.is_some() {
@@ -331,6 +367,7 @@ fn toggle_flyout(app: &AppHandle, at: PhysicalPosition<f64>) {
 /// Puts the flyout beside the tray: centred on the click, against the edge of the
 /// work area the taskbar is on, and always fully on screen. `size` is the size of
 /// what is visible, the window's client area.
+#[cfg(not(target_os = "macos"))]
 fn place(
     window: &WebviewWindow,
     monitor: &tauri::Monitor,
@@ -360,8 +397,14 @@ fn place(
 }
 
 fn tray_image(app: &AppHandle, tray: &Tray, number: Option<f64>) -> Image<'static> {
-    let scale = app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0);
-    let size = ((16.0 * scale).round() as u32).clamp(16, 64);
+    let size = if cfg!(target_os = "macos") {
+        // AppKit limits template images to 22 points. Always supply the
+        // Retina backing pixels, including when the primary display is 1×.
+        44
+    } else {
+        let scale = app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0);
+        ((16.0 * scale).round() as u32).clamp(16, 64)
+    };
     let light = tray::taskbar_is_light();
     let pixels = match number {
         Some(left) => tray::number(left, size, light),
@@ -382,7 +425,13 @@ fn refresh_tray(app: &AppHandle) {
         let _ = app.emit("roomleft://changed", ());
     }
     let (icon, number, tooltip) = display::tray_content(&view, display.tray.as_ref());
-    let _ = tray.set_icon(Some(tray_image(app, &icon, number)));
+    #[cfg(target_os = "macos")]
+    let (icon, number) = {
+        let (glyph, title) = macos::menu_reading(icon, display.tray.is_some(), number);
+        let _ = tray.set_title(title);
+        (glyph, None)
+    };
+    let _ = tray.set_icon_templated(Some(tray_image(app, &icon, number)));
     let _ = tray.set_tooltip(Some(tooltip));
 }
 
@@ -391,17 +440,22 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let widget = MenuItemBuilder::with_id("widget", "Show desktop widget").build(app)?;
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
     let exit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
-    let menu =
-        MenuBuilder::new(app).items(&[&open, &widget, &check]).separator().item(&exit).build()?;
+    let menu = MenuBuilder::new(app).items(&[&open, &widget, &check]);
+    #[cfg(target_os = "macos")]
+    let menu = menu.separator().text("resets", "Credits && Resets").text("settings", "Settings…");
+    let menu = menu.separator().item(&exit).build()?;
     let loading = Tray { state: TrayState::Loading, left: None, severity: None, unsure: false };
     TrayIconBuilder::with_id(TRAY)
-        .icon(tray_image(app, &loading, None))
+        .icon_templated(tray_image(app, &loading, None))
+        .autosave_name("io.github.faisalmahdy.sisa.menu")
         .tooltip("Room Left")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_flyout(app, None, "overview"),
             "widget" => show_flyout(app, None, "widget"),
+            "resets" => show_flyout(app, None, "resets"),
+            "settings" => show_flyout(app, None, "settings"),
             "check" => app.state::<Arc<Engine>>().check_now(None),
             "quit" => quit(app.clone()),
             _ => {}
@@ -425,7 +479,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn data_dir() -> Option<std::path::PathBuf> {
     let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
     let id = conf.get("identifier")?.as_str()?;
-    Some(std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(id))
+    // Use the same resolver as Tauri's app_data_dir, including Application
+    // Support on macOS. Do not initialize AppKit for a shell status query.
+    Some(dirs::data_dir()?.join(id))
 }
 
 /// `roomleft --status` prints one line from the last saved readings and exits.
@@ -446,10 +502,16 @@ fn main() {
     let widget = std::env::args().any(|a| a == "--widget");
     let show = widget || pinned || !std::env::args().any(|a| a == "--quiet");
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(show);
+    builder
         // A second launch opens the first one's flyout instead of starting twice.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let widget = args.iter().any(|a| a == "--widget");
+            if !widget && args.iter().any(|a| a == "--quiet") {
+                return;
+            }
             show_flyout(app, None, if widget { "widget" } else { "overview" });
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
@@ -465,10 +527,20 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             console::open_claude_console,
+            #[cfg(windows)]
             console::resets::sync_claude_resets,
+            #[cfg(target_os = "macos")]
+            console::paste::import_claude_resets,
+            #[cfg(target_os = "macos")]
+            console::paste::import_claude_credits,
+            #[cfg(target_os = "macos")]
+            console::paste::clear_claude_credits,
             console::resets::clear_claude_resets,
+            #[cfg(windows)]
             comet::sync_claude_credits,
+            #[cfg(windows)]
             comet::clear_claude_credits,
+            #[cfg(windows)]
             comet::set_console_auto,
             get_view,
             set_note,
@@ -489,14 +561,32 @@ fn main() {
             quit
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                use tauri_plugin_notification::NotificationExt;
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                let handle = app.handle().clone();
+                app.notification().on_action(move |_| show_flyout(&handle, None, "overview"))?;
+            }
             let engine = Engine::load_with_accounts(
                 app.path().app_data_dir()?,
                 app.path().app_local_data_dir()?,
             );
             app.manage(engine.clone());
+            #[cfg(windows)]
             comet::start(app.handle());
             build_tray(app.handle())?;
             refresh_tray(app.handle());
+
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                macos::on_wake(move || {
+                    handle.state::<Arc<Engine>>().resumed();
+                    refresh_tray(&handle);
+                    let _ = handle.emit("roomleft://changed", ());
+                });
+            }
 
             // The engine runs for the life of the app, window or no window.
             let handle = app.handle().clone();
@@ -536,6 +626,13 @@ fn main() {
                 _ => {}
             }
         })
-        .run(tauri::generate_context!())
-        .expect("Room Left could not start");
+        .build(tauri::generate_context!())
+        .expect("Room Left could not start")
+        .run(|_app, _event| {
+            // Finder sends a reopen event rather than launching a second process.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_flyout(_app, None, "overview");
+            }
+        });
 }

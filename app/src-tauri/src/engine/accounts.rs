@@ -176,7 +176,15 @@ impl Engine {
         {
             return Err("Couldn’t create a separate profile.".into());
         }
-        fs::create_dir(&home).map_err(|_| "Couldn’t create a fresh profile.")?;
+        // Some providers store credentials in files. The profile must already
+        // be private before the first login writes anything into it.
+        let mut profile = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            profile.mode(0o700);
+        }
+        profile.create(&home).map_err(|_| "Couldn’t create a fresh profile.")?;
         settings.accounts.extra.push(Account { id, label: label.to_owned() });
         if let Err(err) = self.save_accounts(&mut inner, settings) {
             let _ = fs::remove_dir(&home);
@@ -312,6 +320,12 @@ mod tests {
             assert!(engine.add_account(slot, "Nested").is_err());
             assert_eq!(engine.signed_in(slot), Some(false));
             assert!(engine.account_home(slot).unwrap().is_dir());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let metadata = fs::metadata(engine.account_home(slot).unwrap()).unwrap();
+                assert_eq!(metadata.permissions().mode() & 0o077, 0);
+            }
             added.push(slot);
         }
         assert!(engine.add_account(CODEX, "Fifth").is_err());

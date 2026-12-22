@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::engine::Engine;
+#[cfg(windows)]
 use roomleft_core::ProviderId;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,30 +31,26 @@ struct Grant {
 const UNCLEAR: &str =
     "Keep the whole Limit resets section visible on Claude’s Usage page, then sync again.";
 
+#[cfg(windows)]
 #[tauri::command]
 pub async fn sync_claude_resets(
     app: tauri::AppHandle,
     engine: State<'_, Arc<Engine>>,
 ) -> Result<ResetSnapshot, String> {
-    #[cfg(windows)]
-    {
-        let enabled = || !engine.settings().off.contains(&ProviderId::Claude);
-        if !enabled() {
-            return Err("Enable Claude in Settings first.".into());
-        }
-        let pid = super::comet::usage_pid(&app)?;
-        let snapshot = super::capture(move || super::reader::read_resets(pid)).await?;
-        if super::comet::usage_pid(&app)? != pid {
-            return Err("The Usage window changed. Sync again.".into());
-        }
-        if !enabled() {
-            return Err("Claude tracking is off.".into());
-        }
-        engine.set_claude_resets(Some(snapshot.clone()))?;
-        Ok(snapshot)
+    let enabled = || !engine.settings().off.contains(&ProviderId::Claude);
+    if !enabled() {
+        return Err("Enable Claude in Settings first.".into());
     }
-    #[cfg(not(windows))]
-    Err("Sync is available on Windows.".into())
+    let pid = super::comet::usage_pid(&app)?;
+    let snapshot = super::capture(move || super::reader::read_resets(pid)).await?;
+    if super::comet::usage_pid(&app)? != pid {
+        return Err("The Usage window changed. Sync again.".into());
+    }
+    if !enabled() {
+        return Err("Claude tracking is off.".into());
+    }
+    engine.set_claude_resets(Some(snapshot.clone()))?;
+    Ok(snapshot)
 }
 
 #[tauri::command]

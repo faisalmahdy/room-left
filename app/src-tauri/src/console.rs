@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 mod amounts;
+#[cfg(windows)]
 pub mod comet;
+#[cfg(target_os = "macos")]
+pub mod paste;
 #[cfg(windows)]
 mod reader;
 pub mod resets;
@@ -30,13 +33,9 @@ async fn capture<T: Send + 'static>(
         .map_err(String::from)
 }
 
+#[cfg(windows)]
 async fn read_visible() -> Result<Balance, String> {
-    #[cfg(windows)]
-    {
-        capture(reader::read).await
-    }
-    #[cfg(not(windows))]
-    Err("Sync is available on Windows.".into())
+    capture(reader::read).await
 }
 
 #[derive(Deserialize)]
@@ -58,8 +57,9 @@ impl ConsolePage {
 }
 
 #[tauri::command]
-pub async fn open_claude_console(app: tauri::AppHandle, page: ConsolePage) -> Result<(), String> {
-    if matches!(page, ConsolePage::PlanUsage) && comet::open_usage_if_connected(&app)? {
+pub async fn open_claude_console(_app: tauri::AppHandle, page: ConsolePage) -> Result<(), String> {
+    #[cfg(windows)]
+    if matches!(page, ConsolePage::PlanUsage) && comet::open_usage_if_connected(&_app)? {
         return Ok(());
     }
     let url = page.url();
@@ -77,6 +77,15 @@ pub async fn open_claude_console(app: tauri::AppHandle, page: ConsolePage) -> Re
         if result as isize > 32 {
             return Ok(());
         }
+    }
+    #[cfg(target_os = "macos")]
+    if tokio::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .await
+        .is_ok_and(|status| status.success())
+    {
+        return Ok(());
     }
     Err(format!("Couldn’t open your browser. Visit {url}"))
 }

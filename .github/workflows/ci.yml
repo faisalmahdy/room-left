@@ -33,3 +33,37 @@ jobs:
           name: room-left-windows-x64
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test the macOS flyout in WebKit
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.0
+          node node_modules/playwright-core/cli.js install webkit
+          WEBKIT=1 node scripts/test-ui.cjs
+      - name: Test Rust workspace
+        run: cargo test --workspace --locked
+      - name: Build the universal app and disk image
+        run: ./scripts/build-macos.sh universal
+      - name: Check the bundled menu bar app without starting a provider
+        run: |
+          app="target/release/bundle/macos/Room Left.app"
+          test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
+          test -s "$app/Contents/Resources/icon.icns"
+          test "$(HOME="$(mktemp -d)" "$app/Contents/MacOS/roomleft" --status)" = 'Room Left: no saved readings yet'
+          cd target/release/bundle/dmg
+          shasum -a 256 -c *.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: room-left-macos-universal
+          path: target/release/bundle/dmg/
+          if-no-files-found: error

@@ -38,6 +38,17 @@ pub struct Corner {
 }
 
 impl Corner {
+    /// Save Mac coordinates in points. Scale the outer edge (one past
+    /// the last pixel on far edges) so the widget doesn't drift on resize.
+    #[cfg(target_os = "macos")]
+    pub fn scaled(self, factor: f64) -> Self {
+        let axis = |value: i32, far: bool| {
+            let edge = i32::from(far);
+            (((f64::from(value) + f64::from(edge)) * factor).round() as i32).saturating_sub(edge)
+        };
+        Self { x: axis(self.x, self.right), y: axis(self.y, self.bottom), ..self }
+    }
+
     pub fn capture(
         origin: PhysicalPosition<i32>,
         size: PhysicalSize<u32>,
@@ -73,6 +84,15 @@ impl Corner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn saved_widget_coordinates_survive_a_retina_scale_change() {
+        let pixels = Corner { x: -301, y: 1203, right: true, bottom: true };
+        let points = pixels.scaled(0.5);
+        assert_eq!((points.x, points.y), (-151, 601));
+        assert_eq!(points.scaled(2.0), pixels);
+    }
 
     #[test]
     fn expanding_near_the_taskbar_keeps_the_same_corner() {
