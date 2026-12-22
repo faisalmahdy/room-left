@@ -23,6 +23,63 @@ pub enum Theme {
     Dark,
 }
 
+/// The colors and type of the whole app. A palette is separate from light and
+/// dark, so each appearance can keep its own.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(from = "String", into = "String")]
+pub enum Palette {
+    #[default]
+    Tide,
+    Cockpit,
+    Ledger,
+    Phosphor,
+    Sumi,
+    Aurora,
+    Blueprint,
+    T3Code,
+    T3Chat,
+    Grove,
+    Ocean,
+    Ember,
+    Iris,
+    Motel,
+    Butter,
+}
+
+impl Palette {
+    /// The names the interface uses in `data-palette`.
+    pub const ALL: [(Self, &'static str); 15] = [
+        (Self::Tide, "tide"),
+        (Self::Cockpit, "cockpit"),
+        (Self::Ledger, "ledger"),
+        (Self::Phosphor, "phosphor"),
+        (Self::Sumi, "sumi"),
+        (Self::Aurora, "aurora"),
+        (Self::Blueprint, "blueprint"),
+        (Self::T3Code, "t3-code"),
+        (Self::T3Chat, "t3-chat"),
+        (Self::Grove, "grove"),
+        (Self::Ocean, "ocean"),
+        (Self::Ember, "ember"),
+        (Self::Iris, "iris"),
+        (Self::Motel, "motel"),
+        (Self::Butter, "butter"),
+    ];
+}
+
+// A palette saved by a newer version must not discard the rest of the layout.
+impl From<String> for Palette {
+    fn from(name: String) -> Self {
+        Self::ALL.iter().find(|(_, known)| *known == name).map_or(Self::Tide, |(palette, _)| *palette)
+    }
+}
+
+impl From<Palette> for String {
+    fn from(palette: Palette) -> Self {
+        Palette::ALL.iter().find(|(known, _)| *known == palette).map_or("tide", |(_, name)| name).into()
+    }
+}
+
 /// Optional second reading beside the normal floating widget.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +102,9 @@ pub struct Display {
     pub style: Style,
     pub overrides: HashMap<ProviderId, Style>,
     pub theme: Theme,
+    pub palette: Palette,
+    /// A different palette while the appearance is light. None follows `palette`.
+    pub palette_light: Option<Palette>,
     /// Use opaque surfaces instead of showing the desktop through the flyout.
     pub solid: bool,
     /// Keep the compact one-line layout in place of the floating quota card.
@@ -58,7 +118,10 @@ pub struct Display {
     /// A balance replaces the widget reading without changing the tray percentage.
     pub widget_balance: Option<ProviderId>,
     pub claude_widget: ClaudeWidget,
+    /// A warning on the way down, at this percentage left.
     pub alerts: Option<u8>,
+    /// Silences every toast, including "limit reached" and "back", which are otherwise on.
+    pub alerts_off: bool,
 }
 
 impl Display {
@@ -132,7 +195,7 @@ mod tests {
         assert_eq!(d.widget_balance, None);
         assert_eq!(d.claude_widget, ClaudeWidget::Off);
         assert!(!d.focus_quotas && !d.reset_clock);
-        assert!(!d.solid && !d.widget_strip);
+        assert!(!d.solid && !d.widget_strip && !d.alerts_off);
         d.solid = true;
         d.widget_strip = true;
         d.focus_quotas = true;
@@ -149,5 +212,25 @@ mod tests {
         assert_eq!(serde_json::to_value(&d).unwrap()["overrides"]["grok"], "blocks");
         d.alerts = Some(99);
         assert!(d.validate().is_err());
+    }
+
+    #[test]
+    fn palettes_round_trip_and_an_unknown_one_keeps_the_layout() {
+        let d: Display = serde_json::from_str(
+            r#"{"style":"rings","palette":"from-a-newer-version","palette_light":"t3-code"}"#,
+        )
+        .unwrap();
+        assert_eq!(d.palette, Palette::Tide);
+        assert_eq!(d.palette_light, Some(Palette::T3Code));
+        assert!(matches!(d.style, Style::Rings));
+        let old: Display = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!((old.palette, old.palette_light), (Palette::Tide, None));
+        for (palette, name) in Palette::ALL {
+            let saved = serde_json::to_value(Display { palette, ..Display::default() }).unwrap();
+            assert_eq!(saved["palette"], name);
+            assert_eq!(saved["palette_light"], serde_json::Value::Null);
+            let loaded: Display = serde_json::from_value(saved).unwrap();
+            assert_eq!(loaded.palette, palette);
+        }
     }
 }

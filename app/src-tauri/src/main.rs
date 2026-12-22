@@ -6,6 +6,7 @@ mod console;
 mod display;
 mod engine;
 mod exec;
+mod place;
 mod tray;
 mod widget;
 
@@ -67,9 +68,31 @@ struct App {
     installed: bool,
 }
 
+/// The view, with the notes that belong to the person and not to any reading.
+#[derive(Serialize)]
+struct Page {
+    #[serde(flatten)]
+    view: View,
+    notes: place::Notes,
+}
+
 #[tauri::command]
-fn get_view(engine: State<'_, Arc<Engine>>) -> View {
-    engine.view()
+fn get_view(engine: State<'_, Arc<Engine>>) -> Page {
+    Page { view: engine.view(), notes: engine.settings().notes }
+}
+
+#[tauri::command]
+fn set_note(
+    app: AppHandle,
+    engine: State<'_, Arc<Engine>>,
+    provider: ProviderId,
+    text: String,
+) -> Result<(), String> {
+    engine.set_note(provider, &text)?;
+    // A note written after the app came back is handed over straight away.
+    refresh_tray(&app);
+    let _ = app.emit("roomleft://changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -132,7 +155,9 @@ fn set_display(
     display: display::Display,
 ) -> Result<(), String> {
     let old = engine.settings().display;
-    let refresh = old.tray != display.tray || old.alerts != display.alerts;
+    let refresh = old.tray != display.tray
+        || old.alerts != display.alerts
+        || old.alerts_off != display.alerts_off;
     engine.set_display(display)?;
     if refresh {
         refresh_tray(&app);
@@ -350,7 +375,12 @@ fn refresh_tray(app: &AppHandle) {
     let engine = app.state::<Arc<Engine>>();
     let view = engine.view();
     let display = engine.settings().display;
-    app.state::<Mutex<alerts::Alerts>>().lock().unwrap().update(app, &view, display.alerts);
+    let mode = alerts::Mode::of(display.alerts_off, display.alerts);
+    let returned = engine.settle_notes(&view);
+    app.state::<Mutex<alerts::Alerts>>().lock().unwrap().update(app, &view, mode, &returned);
+    if !returned.is_empty() {
+        let _ = app.emit("roomleft://changed", ());
+    }
     let (icon, number, tooltip) = display::tray_content(&view, display.tray.as_ref());
     let _ = tray.set_icon(Some(tray_image(app, &icon, number)));
     let _ = tray.set_tooltip(Some(tooltip));
@@ -391,7 +421,27 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Where Tauri keeps this app's data, worked out without starting Tauri.
+fn data_dir() -> Option<std::path::PathBuf> {
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
+    let id = conf.get("identifier")?.as_str()?;
+    Some(std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(id))
+}
+
+/// `roomleft --status` prints one line from the last saved readings and exits.
+/// It never starts a check, opens a window or wakes the running app.
+fn print_status() {
+    let line = data_dir()
+        .and_then(|dir| engine::saved_view(&dir, chrono::Utc::now(), *chrono::Local::now().offset()))
+        .map(|view| roomleft_core::view::status_line(&view))
+        .unwrap_or_else(|| "Room Left: no saved readings yet".into());
+    exec::say(&line);
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--status") {
+        return print_status();
+    }
     let pinned = std::env::args().any(|a| a == "--pin");
     let widget = std::env::args().any(|a| a == "--widget");
     let show = widget || pinned || !std::env::args().any(|a| a == "--quiet");
@@ -421,6 +471,7 @@ fn main() {
             comet::clear_claude_credits,
             comet::set_console_auto,
             get_view,
+            set_note,
             check_now,
             get_preferences,
             add_account,

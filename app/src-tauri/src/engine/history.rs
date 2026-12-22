@@ -6,8 +6,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
+use roomleft_core::forecast::{outlook, Outlook};
 use roomleft_core::{ProviderId, Reading, Snapshot};
 
 const CURRENT: &str = "history.jsonl";
@@ -24,6 +25,9 @@ pub struct Series {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub points: Vec<Point>,
+    /// Where the limit is heading, from every recorded point. None when there
+    /// is too little to go on.
+    pub outlook: Option<Outlook>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -63,11 +67,13 @@ impl Track {
         true
     }
 
-    fn series(&self, now: DateTime<Utc>) -> Option<Series> {
+    fn series(&self, now: DateTime<Utc>, offset: FixedOffset) -> Option<Series> {
         let (start, end) = (self.start?, self.end?);
         if end <= now {
             return None;
         }
+        let samples: Vec<_> = self.points.iter().map(|p| (p.at, p.left)).collect();
+        let outlook = outlook(&samples, start, end, now, offset);
         // Keep both endpoints and cap the number of SVG vertices even when a
         // person checks a monthly window every two minutes.
         let last = self.points.len().saturating_sub(1);
@@ -76,7 +82,7 @@ impl Track {
         if !last.is_multiple_of(stride) {
             points.push(self.points[last]);
         }
-        Some(Series { limit: self.limit.clone(), start, end, points })
+        Some(Series { limit: self.limit.clone(), start, end, points, outlook })
     }
 }
 
@@ -196,7 +202,11 @@ impl History {
     }
 
     pub(super) fn series(&self, id: ProviderId, now: DateTime<Utc>) -> Vec<Series> {
-        self.tracks.get(&id).into_iter().flatten().filter_map(|t| t.series(now)).collect()
+        self.series_at(id, now, *chrono::Local::now().offset())
+    }
+
+    fn series_at(&self, id: ProviderId, now: DateTime<Utc>, offset: FixedOffset) -> Vec<Series> {
+        self.tracks.get(&id).into_iter().flatten().filter_map(|t| t.series(now, offset)).collect()
     }
 }
 
@@ -271,6 +281,31 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_window_carries_its_outlook_and_a_thin_one_does_not() {
+        let dir = Scratch::new();
+        let mut history = History::default();
+        let end = Utc::now() + TimeDelta::days(4);
+        let begin = end - TimeDelta::days(7);
+        // Three days recorded: 20 points a day at first, 30 in the last day.
+        for (hours, used) in [(1, 0.0), (48, 30.0), (72, 60.0)] {
+            history.record(&dir.0, ID, &reading(begin + TimeDelta::hours(hours), end, used));
+        }
+        let now = begin + TimeDelta::hours(72);
+        let utc = FixedOffset::east_opt(0).unwrap();
+        let series = history.series_at(ID, now, utc);
+        let outlook = series[0].outlook.as_ref().unwrap();
+        assert_eq!((outlook.low, outlook.high), (0.0, 0.0));
+        assert_eq!(outlook.out_first, Some(now + TimeDelta::hours(32)));
+        assert!(outlook.text.starts_with("At your pace it runs out between "));
+        // A new window starts with no history, so it has no forecast yet.
+        let next = end + TimeDelta::days(7);
+        history.record(&dir.0, ID, &reading(end + TimeDelta::hours(1), next, 2.0));
+        let fresh = history.series_at(ID, end + TimeDelta::hours(1), utc);
+        assert_eq!(fresh[0].points.len(), 1);
+        assert!(fresh[0].outlook.is_none());
+    }
+
+    #[test]
     fn long_series_have_bounded_memory_and_keep_both_chart_endpoints() {
         let start = Utc::now();
         let mut track = Track {
@@ -283,7 +318,7 @@ mod tests {
             track.push(Point { at: start + TimeDelta::seconds(i as i64), left: 50.0 });
         }
         assert_eq!(track.points.len(), MAX_SAMPLES);
-        let series = track.series(start).unwrap();
+        let series = track.series(start, FixedOffset::east_opt(0).unwrap()).unwrap();
         assert!(series.points.len() <= MAX_CHART_POINTS);
         assert_eq!(series.points.first().unwrap().at, track.points.front().unwrap().at);
         assert_eq!(series.points.last().unwrap().at, track.points.back().unwrap().at);

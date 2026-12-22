@@ -25,6 +25,7 @@ use tokio::sync::watch;
 
 use crate::display::Display;
 use crate::console::{resets::ResetSnapshot, Balance};
+use crate::place;
 use crate::exec::{self, ExecError, Session};
 use history::History;
 pub use history::Series;
@@ -58,6 +59,9 @@ pub struct Settings {
     pub console_auto: bool,
     #[serde(default)]
     pub accounts: accounts::Accounts,
+    /// One line per app about what its limit interrupted. See `place`.
+    #[serde(default, deserialize_with = "read_or_default", skip_serializing_if = "HashMap::is_empty")]
+    pub notes: place::Notes,
 }
 
 impl Settings {
@@ -74,6 +78,12 @@ fn read_optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwne
     source: D,
 ) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(source)?).ok())
+}
+
+fn read_or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    source: D,
+) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(source)?).unwrap_or_default())
 }
 
 /// A new or invalid style shouldn't also discard the list of disabled apps.
@@ -95,6 +105,7 @@ impl Default for Settings {
             claude_resets: None,
             console_auto: false,
             accounts: accounts::Accounts::default(),
+            notes: place::Notes::new(),
         }
     }
 }
@@ -280,6 +291,40 @@ impl Engine {
                 settings.console_balance = None;
             }
         })
+    }
+
+    /// Keeps one line for an app, or forgets it when the line is empty.
+    pub fn set_note(&self, provider: ProviderId, text: &str) -> Result<(), String> {
+        if !self.settings().accounts.ids().contains(&provider) {
+            return Err("Unknown subscription.".into());
+        }
+        let note = place::clean(text).map(|text| place::Note {
+            text,
+            saved_at: Utc::now(),
+            returned_at: None,
+        });
+        self.change_settings(|settings| match note {
+            Some(note) => drop(settings.notes.insert(provider, note)),
+            None => drop(settings.notes.remove(&provider)),
+        })
+    }
+
+    /// Hands back the notes of apps this view shows usable again. The lock is
+    /// held throughout, so two refreshes at the same moment return a note once.
+    pub fn settle_notes(&self, view: &View) -> Vec<(ProviderId, String)> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut settings = inner.settings.clone();
+        let returned = place::settle(&mut settings.notes, view);
+        if settings.notes == inner.settings.notes {
+            return returned;
+        }
+        // An unsaved hand-back would be announced again after a restart.
+        if write_json(&self.data_dir.join("settings.json"), &settings).is_err() {
+            return vec![];
+        }
+        inner.settings = settings;
+        inner.snapshot.revision += 1;
+        returned
     }
 
     pub fn set_interval(&self, secs: u64) -> Result<(), String> {
@@ -627,6 +672,25 @@ impl Engine {
     }
 }
 
+/// The view of the last saved readings, for `--status`. It reads two files and
+/// nothing else: no CLI is started and the running app is left alone. Readings
+/// that have aged out show as unknown, exactly as they would in the flyout.
+pub fn saved_view(
+    data_dir: &Path,
+    now: DateTime<Utc>,
+    offset: chrono::FixedOffset,
+) -> Option<View> {
+    let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
+    settings.accounts.normalise();
+    let mut snapshot: Snapshot = read_json(&data_dir.join("state.json"))?;
+    snapshot.normalise_for(&settings.accounts.ids());
+    snapshot.providers.retain(|p| !settings.off.contains(&p.provider));
+    for provider in &mut snapshot.providers {
+        provider.checking = false;
+    }
+    Some(present_named(&snapshot, now, offset, |id| settings.accounts.name(id)))
+}
+
 /// Starts a CLI, holds a short JSON-RPC conversation with it, and ends it.
 async fn ask<F, Fut>(cli: &Path, args: &[&str], cwd: &Path, profile: exec::Profile<'_>, talk: F) -> Result<Value, ExecError>
 where
@@ -856,6 +920,7 @@ mod tests {
             r#"{"interval_secs":120,"off":["codex"],"widget_position":{"x":"bad"}}"#,
             r#"{"interval_secs":120,"off":["codex"],"console_balance":{"synced_at":"bad"}}"#,
             r#"{"interval_secs":120,"off":["codex"],"claude_resets":{"count":"bad"}}"#,
+            r#"{"interval_secs":120,"off":["codex"],"notes":{"codex":{"text":5}}}"#,
         ] {
             let settings: Settings = serde_json::from_str(raw).unwrap();
             assert_eq!(settings.off, vec![ID]);
@@ -864,8 +929,54 @@ mod tests {
             assert_eq!(settings.console_balance, None);
             assert_eq!(settings.claude_resets, None);
             assert!(!settings.console_auto);
+            assert!(settings.notes.is_empty());
             assert!(settings.display.validate().is_ok());
         }
+    }
+
+    #[test]
+    fn the_saved_view_reads_what_the_app_last_wrote_and_respects_what_is_switched_off() {
+        let dir = Scratch::new();
+        let now = Utc::now();
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        assert!(saved_view(&dir.0, now, offset).is_none(), "nothing saved yet");
+        let engine = Engine::load(dir.0.clone());
+        engine.finish(ID, Ok(reading(now, now + TimeDelta::days(2), 58.0)));
+        engine.set_tracked(ProviderId::Grok, false).unwrap();
+        let view = saved_view(&dir.0, now, offset).unwrap();
+        let line = roomleft_core::view::status_line(&view);
+        assert_eq!(line, "Claude ? | Codex 42% | Antigravity ?");
+        // Twenty minutes on, with the app not running, the number is no longer vouched for.
+        let later = saved_view(&dir.0, now + TimeDelta::minutes(20), offset).unwrap();
+        assert_eq!(roomleft_core::view::status_line(&later), "Claude ? | Codex ? | Antigravity ?");
+    }
+
+    #[test]
+    fn a_held_note_is_one_line_survives_a_restart_and_is_handed_back_once() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        engine.set_note(ID, "  step 3 of\n the migration ").unwrap();
+        let saved = Engine::load(dir.0.clone()).settings().notes;
+        assert_eq!(saved[&ID].text, "step 3 of the migration");
+        assert_eq!(saved[&ID].returned_at, None);
+        let stranger = ID.account(std::num::NonZeroU64::new(7).unwrap());
+        assert!(engine.set_note(stranger, "not an account").is_err());
+
+        let now = Utc::now();
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let mut snapshot = Snapshot::default();
+        let mut at = |used| {
+            snapshot.provider_mut(ID).reading = Some(reading(now, now + TimeDelta::days(2), used));
+            roomleft_core::view::present(&snapshot, now, offset)
+        };
+        assert!(engine.settle_notes(&at(100.0)).is_empty());
+        let back = at(20.0);
+        assert_eq!(engine.settle_notes(&back), [(ID, "step 3 of the migration".to_string())]);
+        assert!(engine.settle_notes(&back).is_empty());
+        assert_eq!(Engine::load(dir.0.clone()).settings().notes[&ID].returned_at, Some(now));
+        // An empty line forgets it.
+        engine.set_note(ID, " \t ").unwrap();
+        assert!(Engine::load(dir.0.clone()).settings().notes.is_empty());
     }
 
     #[test]

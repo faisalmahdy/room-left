@@ -1,10 +1,13 @@
 /* Small desktop surface. Color carries severity, never the only signal. */
 /* WebView2 sits above a single Windows acrylic backdrop. Paint the finish on
    the app itself so the browser never fills the window with an opaque canvas. */
-body {
-  color-scheme: light dark;
+body, [data-swatch=tide] {
+  /* Tide, the default palette, keeps its hand-tuned values. Every other
+     palette sets a few seeds and derives the rest (see "Palettes" below). */
   --bg: light-dark(#fcfcfc, #0a0a0a);
   --surface: light-dark(white, #141414);
+  --raised: light-dark(white, #343437);
+  --well: light-dark(#18181b0c, #00000049);
   --text: light-dark(#1b1b1e, #f5f5f5);
   --muted: light-dark(#4d4d55, #c3c3ca);
   --subtle: light-dark(#616169, #a9a9b1);
@@ -12,21 +15,65 @@ body {
   --hover: light-dark(#15161c0e, #ffffff10);
   --track: light-dark(#21212d1a, #e4e4ef24);
   --accent: light-dark(#006653, #75e2c5);
+  --accent-strong: light-dark(#004e40, #a5f3de);
+  --accent-soft: light-dark(#018d7010, #51cda314);
   --fill: light-dark(#008771, #47d2ae);
+  --dial: light-dark(#008f77, #4ddab5);
   --good: light-dark(#047456, #66dbb4);
+  /* A second, warm accent: a credit about to lapse, money moving, the lamp. */
+  --action: light-dark(#a8540f, #ffcf8a);
+  --action-text: var(--action);
+  /* Status never follows the palette. Text steps, then meter steps. */
   --amber: light-dark(#8a4700, #ffcb78);
+  --crit-text: light-dark(#a23c0c, #ffb08c);
   --red: light-dark(#ac2140, #ff9d9e);
+  --low: light-dark(#b06c00, #efb458);
+  --crit: light-dark(#cf5a22, #f58a5c);
+  --out: light-dark(#d2343f, #f0575a);
   --finish: var(--bg);
   --edge: var(--line);
   --inset: 14px;
   --radius: 14px;
+  --r2: 8px;
+  --meter-h: 7px;
+  --meter-r: 4px;
   --left-col: 51px;
   --reset-col: 74px;
   --meter: var(--fill);
   --figure: var(--text);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  /* 1 keeps Segoe's tight display tracking. Wider faces set it to 0. */
+  --tight: 1;
+  --caps: none;
+  --caps-gap: 0;
+  /* The header scene. Tide keeps the colors of the original coastline. */
+  --sc-top: light-dark(#d6eee9, #101e2a);
+  --sc-mid: light-dark(#e6f5ef, #1e414e);
+  --sc-low: light-dark(#fff7e2, #69858a);
+  --sc-sun: light-dark(#ffb575, #fff5cf);
+  --sc-far: light-dark(#9fcac5, #497380);
+  --sc-cape: light-dark(#65a7a3, #305464);
+  --sc-sea: light-dark(#64b9b1, #277285);
+  --sc-deep: light-dark(#b8e2d5, #173d50);
+  --sc-slope: light-dark(#276569, #0c3343);
+  --sc-moss: light-dark(#439586, #19505a);
+  --sc-near: light-dark(#153d46, #081c29);
+  --sc-foam: light-dark(#f4fffa, #78dacb);
+  --sc-paint: light-dark(#fffaea, #d5e0d7);
+  --sc-shade: light-dark(#98c4bf, #528092);
+  --sc-stripe: light-dark(#ea7455, #b45347);
+  --sc-gull: light-dark(#467476, #91c4ca);
+  --sc-glint: light-dark(#fff7df, #c4ffe3);
+  --sc-beam: #ffe6a4;
+  --sc-star: light-dark(transparent, #cffbff);
+  --sc-cloud: light-dark(#ffffffb8, transparent);
+}
+body {
+  color-scheme: light dark;
   color: var(--text);
-  font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
+  font: 13px/1.4 var(--font);
+  font-variant-numeric: lining-nums tabular-nums;
   text-rendering: optimizeLegibility;
   user-select: none;
 }
@@ -40,6 +87,175 @@ body {
     --surface: light-dark(#ffffffa1, #ffffff0a);
     --edge: light-dark(#ffffffd9, #ffffff38);
   }
+  /* Other palettes tint the glass with their own canvas. */
+  [data-finish=glass][data-palette]:not([data-palette=tide]) body {
+    --finish: linear-gradient(137deg, color-mix(in oklab, color-mix(in oklab, var(--bg), var(--text) 9%) 90%, transparent) 0%,
+      color-mix(in oklab, var(--bg) 84%, transparent) 55%, color-mix(in oklab, var(--bg) 89%, transparent));
+    --surface: light-dark(color-mix(in oklab, white 58%, transparent), color-mix(in oklab, var(--text) 5.5%, transparent));
+    --edge: light-dark(color-mix(in oklab, white 82%, transparent), color-mix(in oklab, var(--text) 22%, transparent));
+  }
+}
+
+/* ==========================================================================
+   Palettes
+   A palette sets four seeds per appearance (canvas, ink, a seed accent and a
+   second accent), the way T3 Code derives a theme from a canvas and an accent.
+   Everything else is mixed from them. Status colors are never themed.
+   [data-swatch] lets a settings chip preview a palette in place.
+   ========================================================================== */
+/* Specificity is kept at one type selector: above Tide's values, below any palette. */
+:where(:root[data-palette]:not([data-palette=tide])) body, :where([data-swatch]:not([data-swatch=tide])) {
+  --surface: light-dark(color-mix(in oklab, var(--bg), white 62%), color-mix(in oklab, var(--bg), var(--text) 4.5%));
+  --raised: light-dark(white, color-mix(in oklab, var(--bg), var(--text) 17%));
+  --well: color-mix(in oklab, var(--text) 7%, transparent);
+  --muted: light-dark(color-mix(in oklab, var(--bg), var(--text) 74%), color-mix(in oklab, var(--bg), var(--text) 72%));
+  --subtle: light-dark(color-mix(in oklab, var(--bg), var(--text) 68%), color-mix(in oklab, var(--bg), var(--text) 58%));
+  --line: color-mix(in oklab, var(--text) 12%, transparent);
+  --hover: color-mix(in oklab, var(--text) 7%, transparent);
+  --track: color-mix(in oklab, var(--text) 13%, transparent);
+  --accent: color-mix(in oklab, var(--seed), var(--text) var(--accent-ink, 12%));
+  --accent-strong: color-mix(in oklab, var(--seed), var(--text) 42%);
+  --accent-soft: color-mix(in oklab, var(--seed) 15%, transparent);
+  --action-text: color-mix(in oklab, var(--action), var(--text) 22%);
+  /* Healthy meters take the seed. A palette whose seed sits near amber or
+     red sets --fill to ink instead, so healthy never looks like a warning. */
+  --fill: var(--seed);
+  --dial: var(--fill);
+  --good: var(--fill);
+  --sc-top: light-dark(color-mix(in oklab, var(--bg), var(--seed) 14%), color-mix(in oklab, var(--bg), var(--seed) 10%));
+  --sc-mid: light-dark(color-mix(in oklab, var(--bg), var(--seed) 9%), color-mix(in oklab, var(--bg), var(--seed) 20%));
+  --sc-low: light-dark(color-mix(in oklab, var(--bg), var(--action) 22%), color-mix(in oklab, var(--bg), var(--seed) 30%));
+  --sc-sun: light-dark(color-mix(in oklab, var(--action), white 42%), color-mix(in oklab, var(--action), var(--text) 12%));
+  --sc-far: light-dark(color-mix(in oklab, var(--bg), var(--seed) 30%), color-mix(in oklab, var(--bg), var(--seed) 34%));
+  --sc-cape: light-dark(color-mix(in oklab, var(--bg), var(--seed) 52%), color-mix(in oklab, var(--bg), var(--seed) 20%));
+  --sc-sea: light-dark(color-mix(in oklab, var(--bg), var(--seed) 42%), color-mix(in oklab, var(--bg), var(--seed) 46%));
+  --sc-deep: light-dark(color-mix(in oklab, var(--bg), var(--seed) 62%), color-mix(in oklab, var(--bg), var(--seed) 20%));
+  --sc-slope: var(--sc-cape);
+  --sc-moss: var(--sc-far);
+  --sc-near: light-dark(color-mix(in oklab, var(--text), var(--seed) 40%), color-mix(in oklab, var(--bg), var(--text) 3%));
+  --sc-foam: light-dark(white, color-mix(in oklab, var(--seed), var(--text) 55%));
+  --sc-paint: color-mix(in oklab, var(--sc-foam), var(--bg) 8%);
+  --sc-shade: color-mix(in oklab, var(--sc-foam), var(--sc-cape) 52%);
+  --sc-stripe: var(--action);
+  --sc-gull: var(--muted);
+  --sc-glint: var(--sc-sun);
+  --sc-beam: light-dark(color-mix(in oklab, var(--action), white 30%), var(--action));
+  --sc-star: light-dark(transparent, var(--text));
+  --sc-cloud: light-dark(color-mix(in oklab, white 72%, transparent), transparent);
+}
+:root[data-palette=cockpit] body, [data-swatch=cockpit] {
+  /* The dark-cockpit rule: when all is normal, nothing is lit. */
+  --bg: light-dark(#ece8e0, #0c0d0e); --text: light-dark(#1b1d20, #ece5d3);
+  --seed: light-dark(oklch(0.47 0.09 215), oklch(0.82 0.1 205)); --action: light-dark(oklch(0.5 0.17 330), oklch(0.8 0.14 325));
+  --fill: light-dark(#26292d, #e3dcc8); --accent-ink: 6%;
+  --radius: 6px; --r2: 4px; --meter-h: 6px; --meter-r: 1px;
+  --font: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", sans-serif;
+  --display-w: 600; --tight: 0; --caps: uppercase; --caps-gap: .07em;
+  --sc-sun: #f2b035; --sc-beam: #f2b035; --sc-stripe: #f2b035;
+}
+:root[data-palette=ledger] body, [data-swatch=ledger] {
+  /* A passbook: cream paper, blue-black ink. */
+  --bg: light-dark(#f5efe0, #15181f); --text: light-dark(#1c2540, #ebe4d1);
+  --seed: light-dark(#24479c, #a9bfff); --action: light-dark(#8a5a00, #e9c46a);
+  --fill: light-dark(#1c2540, #d9d2be); --accent-ink: 4%;
+  --radius: 3px; --r2: 2px; --meter-h: 5px; --meter-r: 0px;
+  --font: "Sitka Text", Cambria, Georgia, serif;
+  --display: "Sitka Display", "Sitka Heading", "Sitka Text", Cambria, Georgia, serif;
+  --display-w: 600; --tight: .25;
+}
+:root[data-palette=phosphor] body, [data-swatch=phosphor] {
+  /* For people who live in a terminal. */
+  --bg: light-dark(#f2eee1, #050806); --text: light-dark(#13241a, #c5f7d0);
+  --seed: light-dark(#0c6b2e, #5cf08a); --action: light-dark(#8f5600, #ffc247); --accent-ink: 0%;
+  --radius: 0px; --r2: 0px; --meter-h: 10px; --meter-r: 0px;
+  --font: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --display: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --display-w: 700; --tight: .9; --caps: uppercase; --caps-gap: .02em;
+}
+:root[data-palette=sumi] body, [data-swatch=sumi] {
+  /* Ink and empty paper. The only color is the red seal, and it means trouble. */
+  --bg: light-dark(#f4f0e6, #121110); --text: light-dark(#1b1a18, #e9e4d8);
+  --seed: light-dark(#33415c, #a9b8d9); --action: light-dark(#7a6537, #d8c9a3);
+  --fill: light-dark(#1b1a18, #e3ddcf); --accent-ink: 4%;
+  --radius: 2px; --r2: 2px; --meter-h: 6px; --meter-r: 3px;
+  --display: "Sitka Banner", "Sitka Display", "Palatino Linotype", Georgia, serif;
+  --display-w: 600; --tight: 0;
+  --sc-top: var(--bg); --sc-mid: var(--bg); --sc-low: var(--bg);
+  --sc-sea: color-mix(in oklab, var(--bg), var(--text) 26%); --sc-deep: color-mix(in oklab, var(--bg), var(--text) 10%);
+  --sc-far: color-mix(in oklab, var(--bg), var(--text) 14%); --sc-cape: color-mix(in oklab, var(--bg), var(--text) 34%);
+  --sc-near: color-mix(in oklab, var(--bg), var(--text) 78%); --sc-foam: var(--bg);
+  --sc-sun: #c8372d; --sc-beam: #c8372d; --sc-stripe: #c8372d;
+}
+:root[data-palette=aurora] body, [data-swatch=aurora] {
+  /* Made for the glass finish over a wallpaper. */
+  --bg: light-dark(#f2f5fb, #0a0c14); --text: light-dark(#131722, #f1f4ff);
+  --seed: light-dark(oklch(0.52 0.11 200), oklch(0.82 0.125 185)); --action: light-dark(oklch(0.55 0.19 320), oklch(0.78 0.15 320));
+  --accent-ink: 6%; --radius: 18px; --r2: 10px;
+}
+:root[data-palette=blueprint] body, [data-swatch=blueprint] {
+  /* A drawing of the room. */
+  --bg: light-dark(#eef3f8, #0d2444); --text: light-dark(#12305a, #e8f1ff);
+  --seed: light-dark(#1a5fb4, #9dd2ff); --action: light-dark(#9a5b00, #ffd98a);
+  --fill: light-dark(#12305a, #dcebff); --accent-ink: 4%;
+  --radius: 1px; --r2: 1px; --meter-h: 6px; --meter-r: 0px;
+  --font: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --display: "Bahnschrift", "Segoe UI Variable Display", sans-serif;
+  --display-w: 500; --tight: 0; --caps: uppercase; --caps-gap: .09em;
+}
+/* Six matched to T3 Code's built-in themes. */
+:root[data-palette=t3-code] body, [data-swatch=t3-code] {
+  --bg: light-dark(#fcfcfc, #0a0a0a); --text: light-dark(#27272a, #f5f5f5);
+  --seed: light-dark(#1b4ed8, #346bf1); --action: light-dark(#4f46e5, #8b9cff);
+  --accent: light-dark(color-mix(in oklab, var(--seed), var(--text) 4%), color-mix(in oklab, var(--seed), var(--text) 38%));
+  --radius: 10px;
+}
+:root[data-palette=t3-chat] body, [data-swatch=t3-chat] {
+  /* Magenta sits too close to red, so healthy meters are lilac. */
+  --bg: light-dark(oklch(0.982 0.0101 325.7), oklch(0.228 0.0204 307.5)); --text: light-dark(oklch(0.326 0.1161 325), oklch(0.981 0.0041 301.4));
+  --seed: light-dark(oklch(0.592 0.218 0.6), oklch(0.575 0.2 2)); --action: light-dark(oklch(0.495 0.191 354.5), oklch(0.86 0.07 340));
+  --fill: light-dark(oklch(0.44 0.12 315), oklch(0.84 0.07 305));
+  --accent: light-dark(color-mix(in oklab, var(--seed), var(--text) 18%), color-mix(in oklab, var(--seed), var(--text) 34%));
+  --radius: 12px;
+}
+:root[data-palette=grove] body, [data-swatch=grove] {
+  --bg: light-dark(oklch(0.972 0.0055 157.2), oklch(0.261 0.0215 162.8)); --text: light-dark(oklch(0.222 0.0348 329), oklch(0.99 0.0084 325.6));
+  --seed: light-dark(oklch(0.523 0.1123 158.1), oklch(0.796 0.133 157.3)); --action: light-dark(oklch(0.535 0.1064 77.5), oklch(0.792 0.13 83.3));
+  --accent-ink: 8%; --radius: 10px;
+}
+:root[data-palette=ocean] body, [data-swatch=ocean] {
+  --bg: light-dark(oklch(0.974 0.0029 241.6), oklch(0.243 0.0241 250.6)); --text: light-dark(oklch(0.222 0.0348 329), oklch(0.99 0.0084 325.6));
+  --seed: light-dark(oklch(0.537 0.1202 247), oklch(0.759 0.1058 241.5)); --action: light-dark(oklch(0.494 0.0818 201.6), oklch(0.793 0.105 199.9));
+  --accent-ink: 8%; --radius: 10px;
+}
+:root[data-palette=ember] body, [data-swatch=ember] {
+  /* Orange sits on top of amber, so healthy meters are bone. */
+  --bg: light-dark(oklch(0.977 0.0027 60.7), oklch(0.246 0.0191 42)); --text: light-dark(oklch(0.222 0.0348 329), oklch(0.99 0.0084 325.6));
+  --seed: light-dark(oklch(0.553 0.1294 44.7), oklch(0.762 0.1241 52.1)); --action: light-dark(oklch(0.516 0.1616 24.8), oklch(0.748 0.1356 29.4));
+  --fill: light-dark(oklch(0.36 0.02 50), oklch(0.9 0.025 75)); --accent-ink: 8%; --radius: 10px;
+}
+:root[data-palette=iris] body, [data-swatch=iris] {
+  --bg: light-dark(oklch(0.9765 0.0039 303.2), oklch(0.226 0.0311 293.7)); --text: light-dark(oklch(0.222 0.0348 329), oklch(0.99 0.0084 325.6));
+  --seed: light-dark(oklch(0.525 0.1537 294.2), oklch(0.672 0.1691 293.9)); --action: light-dark(oklch(0.516 0.1852 340.8), oklch(0.79 0.1301 337.6));
+  --accent-ink: 30%; --radius: 10px;
+}
+/* Two by Opus 5.6. */
+:root[data-palette=motel] body, [data-swatch=motel] {
+  /* Pink stucco and pool water. After dark, the sign comes on. */
+  --bg: light-dark(oklch(0.905 0.036 28), oklch(0.232 0.034 356)); --text: light-dark(oklch(0.27 0.045 350), oklch(0.965 0.016 40));
+  --seed: light-dark(oklch(0.44 0.078 205), oklch(0.83 0.115 195)); --action: light-dark(oklch(0.47 0.15 358), oklch(0.85 0.085 12));
+  --accent-ink: 6%; --radius: 16px; --r2: 10px; --meter-h: 8px; --meter-r: 8px;
+  --display: "Franklin Gothic Medium", "Franklin Gothic", "Segoe UI Variable Display", sans-serif;
+  --display-w: 500; --tight: .2;
+}
+:root[data-palette=butter] body, [data-swatch=butter] {
+  /* A bakery label: butter paper by day, the crust of the same loaf by night. */
+  --bg: light-dark(oklch(0.935 0.068 98), oklch(0.228 0.024 92)); --text: light-dark(oklch(0.25 0.032 150), oklch(0.958 0.026 96));
+  --seed: light-dark(oklch(0.42 0.085 158), oklch(0.8 0.1 158)); --action: light-dark(oklch(0.44 0.12 40), oklch(0.92 0.095 100));
+  --accent-ink: 10%; --radius: 5px; --r2: 3px; --meter-h: 8px; --meter-r: 2px;
+  --font: "Candara", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --display: "Constantia", "Sitka Heading", Georgia, serif;
+  --display-w: 700; --tight: .5;
 }
 * { box-sizing: border-box; min-width: 0 }
 body, h1, h2, p, ul { margin: 0 }
@@ -51,9 +267,9 @@ body { overflow-wrap: anywhere }
 #app:empty { padding: 0 }
 #message:not(:empty) {
   position: fixed; bottom: 8px; left: 8px; right: 8px; padding: 12px; z-index: 10;
-  border-radius: 10px; background: var(--text); color: var(--bg);
+  border-radius: calc(var(--r2) + 2px); background: var(--text); color: var(--bg);
 }
-button, input, select { font: inherit; font-variant-numeric: inherit; margin: 0; color: inherit; cursor: pointer }
+button, input, select { font: inherit; font-variant-numeric: inherit; text-transform: inherit; letter-spacing: inherit; margin: 0; color: inherit; cursor: pointer }
 button { background: none; padding: 0; border: 0; text-align: left }
 button:disabled { cursor: default; opacity: .42 }
 button:hover:not(:disabled) { background-color: var(--hover) }
@@ -61,7 +277,7 @@ button:active:not(:disabled) { filter: brightness(.93) }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
 p, small, .muted { color: var(--muted); font-size: 12px }
 b, h2 { font-size: 13px; font-weight: 620 }
-h1 { font: 650 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.45px }
+h1 { font: var(--display-w, 650) 19px/1.3 var(--display); letter-spacing: calc(-.45px * var(--tight)); font-variant-numeric: inherit }
 h1 small { font-weight: 450; letter-spacing: 0 }
 small { display: block; font-weight: 400 }
 h1 small { display: inline }
@@ -80,28 +296,36 @@ header button:first-child { margin-left: -6px }
 img.ico { object-fit: contain }
 /* The Antigravity press asset includes wide transparent margins. */
 .ico.antigravity { transform: scale(1.3) }
-.icon { display: inline-grid; place-items: center; width: 30px; height: 30px; color: var(--muted); border-radius: 8px; flex: none }
+.icon { display: inline-grid; place-items: center; width: 30px; height: 30px; color: var(--muted); border-radius: var(--r2); flex: none }
 .icon:hover { color: var(--text) }
 .icon[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent) }
 .icon[aria-pressed=true] .pin { fill: currentColor }
-.link { font-size: 12px; font-weight: 600; color: var(--accent); gap: 4px; border-radius: 7px }
+.link { font-size: 12px; font-weight: 600; color: var(--accent); gap: 4px; border-radius: calc(var(--r2) - 1px) }
 .link .ico { width: 14px; height: 14px; color: inherit }
-.action { display: inline-flex; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-weight: 600; flex-shrink: 0 }
-.switcher { gap: 3px; padding: 3px; border-radius: 11px; background: light-dark(#18181b0c,#00000049) }
+.action { display: inline-flex; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); font-weight: 600; flex-shrink: 0 }
+.switcher { gap: 3px; padding: 3px; border-radius: calc(var(--r2) + 3px); background: var(--well) }
 .switcher button {
-  flex: 1; border-radius: 8px; height: 30px; display: flex; align-items: center; justify-content: center;
+  flex: 1; border-radius: var(--r2); height: 30px; display: flex; align-items: center; justify-content: center;
   gap: 6px; color: var(--muted); font-size: 12px; font-weight: 550;
 }
 .switcher button:last-child { flex: 1.12 }
 .switcher .ico { width: 14px; height: 14px }
 .switcher [aria-pressed=true] {
-  background-color: light-dark(white,#343437); color: var(--text);
+  background-color: var(--raised); color: var(--text);
   box-shadow: 0 1px 3px #0002, inset 0 0 0 1px #ffffff0a;
 }
 .switcher [aria-pressed=true] .ico { color: var(--accent) }
 .appearance .switcher { margin-block: 9px 4px }
 .appearance .switcher button { flex: 1; height: 32px; font-size: 13px }
-.appearance .switcher + .setting { border: 0 }
+.palettes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-block: 5px 6px }
+.palettes button {
+  display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px 0 5px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r2); background-color: var(--bg); color: var(--text);
+  font: 600 12px/1 var(--font); white-space: nowrap;
+}
+.palettes i { flex: none; width: 19px; height: 19px; border-radius: 50%; background: linear-gradient(135deg, var(--fill) 50%, var(--action) 50%); box-shadow: 0 0 0 1px var(--line) }
+.palettes [aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: -2px }
+.palettes + .setting { border: 0 }
 /* The coastline and masthead share one surface. Keep the controls and
    the readiness message in the quiet part of the sky. */
 #app[data-page=overview] { padding: 0 12px; --reset-col: 82px }
@@ -109,39 +333,54 @@ img.ico { object-fit: contain }
   margin: 0 -12px; padding: 5px 17px 0; min-height: 108px;
   isolation: isolate; position: relative;
 }
-.horizon::before {
-  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
-  background: url(coast.svg) right bottom / auto 100% no-repeat;
+.horizon > .scene {
+  position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%;
   mask-image: linear-gradient(to right, transparent 20%, #000 85%),
-              linear-gradient(to bottom, transparent, #000 51%, #000 85%, transparent);
+              linear-gradient(to bottom, transparent, #000 46%, #000 86%, transparent);
   mask-composite: intersect;
   opacity: .82;
 }
+.scene .beam, .scene .mist { display: none }
+.scene.lit .beam, .scene.fog .mist { display: block }
+.scene.fog .crisp { opacity: .42 }
+/* The drawn palettes trade fills for lines. */
+:root:is([data-palette=phosphor], [data-palette=blueprint], [data-palette=cockpit], [data-palette=ledger]) .scene {
+  .f { fill: var(--bg); stroke: var(--subtle); stroke-width: .8; stroke-linejoin: round }
+  .sky { fill: none }
+  .sea { fill: color-mix(in oklab, var(--bg), var(--seed) 12%); stroke: var(--seed); stroke-width: .9 }
+}
 .horizon header { min-height: 34px; margin: 0 -5px 4px 0; gap: 4px }
-.horizon h1 { font-size: 16px; letter-spacing: -.4px; margin-right: auto; font-weight: 690 }
+.horizon h1 { font-size: 16px; letter-spacing: calc(-.4px * var(--tight)); margin-right: auto; font-weight: var(--display-w, 690) }
 .horizon .logo { width: 22px; height: 22px; margin-right: 4px }
 .horizon .icon { color: var(--text) }
 .tally {
-  font: 680 26px/1.22 "Segoe UI Variable Display","Segoe UI",sans-serif;
-  letter-spacing: -.85px; white-space: nowrap;
+  font: var(--display-w, 680) 26px/1.22 var(--display);
+  font-variant-numeric: lining-nums;
+  letter-spacing: calc(-.85px * var(--tight)); white-space: nowrap;
 }
 .summary {
-  gap: 6px; margin: 1px 0 0 -5px; padding: 4px 5px; border-radius: 7px;
+  gap: 6px; margin: 1px 0 0 -5px; padding: 4px 5px; border-radius: calc(var(--r2) - 1px);
   font-size: 12.5px; font-weight: 550; max-width: 246px; color: var(--accent);
 }
 .summary span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .summary .ico { width: 15px; height: 15px }
 .summary .arrow { width: 14px; margin-left: 1px }
+.summary + .summary { margin-top: -4px }
+.summary.low { color: var(--amber) }
+.summary.critical { color: var(--crit-text) }
+.summary.reached { color: var(--red) }
+.summary :is(.low, .critical) { width: 13px; height: 13px; margin-inline: 1px; stroke-width: 2.4 }
 .columns {
   height: 34px; padding: 0 calc(var(--inset) + 1px);
   font-size: 11.5px; color: var(--muted); font-weight: 570;
+  text-transform: var(--caps); letter-spacing: var(--caps-gap);
 }
 .columns button {
-  font: inherit; display: inline-flex; align-items: center; justify-content: end;
-  gap: 4px; border-radius: 6px; padding: 4px; margin-right: -4px;
+  font: inherit; display: inline-flex; align-items: center; justify-content: end; white-space: nowrap;
+  gap: 4px; border-radius: calc(var(--r2) - 2px); padding: 4px; margin-right: -4px;
 }
 .columns button:first-child { margin-left: -5px }
-.columns button:last-child { width: calc(var(--reset-col) - 4px); margin-left: 8px }
+.columns button:last-child { min-width: calc(var(--reset-col) - 4px); margin-left: 8px }
 .columns .ico { width: 13px; height: 13px; stroke-width: 2 }
 .columns span { margin-left: auto }
 .columns button[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb,var(--accent) 10%, transparent) }
@@ -158,27 +397,31 @@ img.ico { object-fit: contain }
 .line { gap: 8px }
 .line > .ico:first-child, h1 > .ico { width: 19px; height: 19px }
 .provider .line { margin-bottom: 3px; min-height: 23px; gap: 7px; white-space: nowrap }
-.provider .line b { font-size: 14.5px; font-weight: 660; letter-spacing: -.25px; flex-shrink: 0; max-width: 54%; overflow: hidden; text-overflow: ellipsis }
+.provider .line b { font-size: 14.5px; font-weight: 660; letter-spacing: calc(-.25px * var(--tight)); flex-shrink: 0; max-width: 54%; overflow: hidden; text-overflow: ellipsis }
 .provider .line:has(.balance-summary) b { flex-shrink: 1 }
 .provider .line:has(.balance-summary) .plan { flex-shrink: 4 }
 .plan, .status { font-size: 11.5px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .plan { max-width: 75px }
 .status { margin-right: auto; font-weight: 550 }
-.ready .status { color: var(--good); font-size: 0; flex-shrink: 0; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
+.ready .status:not(.flag) { color: var(--good); font-size: 0; flex-shrink: 0; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
 .provider .next { margin-right: -4px; margin-left: 1px }
 .balance-summary {
-  display: inline-flex; align-items: center; gap: 5px; border-radius: 7px;
-  background: light-dark(#018d7010,#51cda314); color: var(--accent);
+  display: inline-flex; align-items: center; gap: 5px; border-radius: calc(var(--r2) - 1px);
+  background: var(--accent-soft); color: var(--accent);
   font-size: 11.5px; line-height: 17px; font-weight: 500; padding: 2px 7px;
   white-space: nowrap; flex: none;
 }
-.balance-summary strong { color: light-dark(#004e40,#a5f3de); font-size: 12.5px; font-weight: 670 }
+.balance-summary strong { color: var(--accent-strong); font-size: 12.5px; font-weight: 670 }
 .balance-summary .ico { width: 13px; height: 13px }
 .balance-summary.saved { color: var(--muted); background: var(--bg) }
 .balance-summary.saved strong { color: var(--text) }
 .balance-summary.saved .clock { color: var(--amber) }
 .blocked .status, .problem, .trouble h2 { color: var(--red) }
 .partial .status { color: var(--amber) }
+/* A mark per app: low, nearly out and out each have their own shape. */
+.status.flag { display: inline-flex; align-items: center; gap: 4px; color: var(--figure); font-weight: 580 }
+.status.flag .ico, strong > :is(.low, .critical) { width: 12px; height: 12px; margin: 0; stroke-width: 2.5; flex: none }
+strong > :is(.low, .critical) { margin-right: 4px; vertical-align: -1px }
 .problem { display: block; margin-top: 4px; font-size: 12px }
 .quota {
   display: grid; grid-template-columns: 39% 1fr var(--left-col) var(--reset-col);
@@ -187,32 +430,70 @@ img.ico { object-fit: contain }
 .qname { grid-area: name; padding-right: 7px; text-align: left }
 .qname .pin { height: 12px; width: 12px; fill: var(--accent); color: var(--accent); margin-right: 4px }
 .reset { grid-area: reset; text-align: right; color: var(--muted); font-size: 12px }
-.credit-summary {
+.credit-summary, .spend-summary, .held-note {
   display: flex; align-items: center; gap: 6px; color: var(--accent);
-  font-size: 11.5px; font-weight: 600; margin-top: 3px;
+  font-size: 11.5px; font-weight: 600; margin-top: 3px; white-space: nowrap;
 }
-.credit-summary .ticket { width: 15px; height: 15px }
+:is(.credit-summary, .spend-summary, .held-note) > .ico { width: 15px; height: 15px }
 .credit-summary span { margin-left: auto; color: var(--muted); font-weight: 400 }
+.credit-summary.soon span { color: var(--action-text); font-weight: 560 }
+/* Money beyond the plan takes the warm accent, like everything that costs. */
+.spend-summary { color: var(--action-text) }
+.spend-summary span { margin-left: auto; font-weight: 620 }
+.held-note { color: var(--muted) }
+.held-note.back { color: var(--accent) }
+.held-note > .ico { width: 13px; height: 13px }
+.held-note span { flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 450 }
 .quota strong { grid-area: amount; text-align: right; font-weight: 650; font-size: 13px }
 .quota strong, .limit strong, .mini-item strong { color: var(--figure) }
-.low { --figure: var(--amber); --meter: light-dark(#da8b1a,#efb458) }
-.critical { --figure: var(--red); --meter: var(--red) }
+/* Three steps, three shapes: low, nearly out, and out. */
+.low { --figure: var(--amber); --meter: var(--low) }
+.critical { --figure: var(--crit-text); --meter: var(--crit) }
+.reached { --figure: var(--red); --meter: var(--out) }
 .stale, .expired { --figure: var(--muted); --meter: var(--subtle); color: var(--muted) }
 .stale .meter, .stale .ring { opacity: .6 }
-.meter, .track, .track span { display: block; height: 7px; border-radius: 4px }
+/* At zero the question changes from how much to how long. */
+.quota.reached { --figure: var(--muted) }
+.quota.reached strong { font-weight: 500 }
+.quota.reached .reset { color: var(--text); font-weight: 650 }
+.wait { grid-area: gauge; display: flex; align-items: center; gap: 2px; height: 12px; width: 100% }
+.wait i { flex: 1; height: 7px; border-radius: 1px; background: color-mix(in oklab, var(--text) 17%, transparent) }
+.wait .todo { height: 9px; background: var(--text) }
+.wait .now { height: 12px; background: var(--out) }
+.limit .wait { margin: 5px 0 8px }
+.quota.fold { --figure: var(--muted); color: var(--muted) }
+.quota.fold strong { font-weight: 500 }
+.untouched { grid-area: gauge; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--subtle) }
+.untouched::after { content: ""; flex: 1; border-bottom: 1px dotted var(--subtle); opacity: .55 }
+.ways { display: flex; gap: 4px; margin-top: 6px; overflow: hidden }
+.way {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 8px 2px 6px;
+  border: 1px solid var(--line); border-radius: calc(var(--r2) * 1.5);
+  font-size: 11.5px; line-height: 16px; color: var(--muted); white-space: nowrap;
+}
+.way b { font-size: 11.5px; font-weight: 620; color: var(--text); overflow: hidden; text-overflow: ellipsis }
+.way .ico { width: 13px; height: 13px; margin: 0; flex: none }
+.way.first { flex: none; border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); background: var(--accent-soft) }
+/* The wait keeps its width and the other app its name. The note gives way first. */
+.way:not(.first, .hold, .held) { flex: none; max-width: 46% }
+.way:is(.hold, .held) { flex: 0 1 auto; min-width: 48px; color: var(--accent) }
+.way.hold { border-style: dashed }
+.way.hold b { color: inherit }
+.way.held b { font-weight: 500 }
+.meter, .track, .track span { display: block; height: var(--meter-h); border-radius: var(--meter-r) }
 .meter { grid-area: gauge; position: relative; width: 100% }
-.track { background: var(--track); overflow: hidden }
+.track { background: color-mix(in oklab, var(--meter) 19%, transparent); overflow: hidden }
 .track span { background: linear-gradient(to right, color-mix(in srgb, var(--meter) 90%, black), var(--meter)) }
 .blocks .track {
   mask: linear-gradient(90deg,#000 calc(100% - 2px),transparent 0) 0 0/calc((100% + 2px)/10) 100% repeat-x;
 }
 .blocks, .blocks .track, .blocks .track span { border-radius: 1.5px; height: 10px }
 .meter i, .sample-tick {
-  width: 2px; height: 13px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 1px var(--bg);
+  width: 2px; height: calc(var(--meter-h) + 6px); background: var(--text); border-radius: 2px; box-shadow: 0 0 0 1px var(--bg);
 }
 .meter i { position: absolute; top: 50%; transform: translate(-50%,-50%) }
 .layout-rings .quota { grid-template-columns: 27px 1fr var(--left-col) var(--reset-col); grid-template-areas: "gauge name amount reset"; min-height: 23px }
-.ring { grid-area: gauge; width: 21px; height: 21px; fill: none; stroke: var(--track); stroke-width: 4.8; transform: rotate(-90deg) }
+.ring { grid-area: gauge; width: 21px; height: 21px; fill: none; stroke: color-mix(in oklab, var(--meter) 21%, transparent); stroke-width: 4.8; transform: rotate(-90deg) }
 .ring circle + circle { stroke: var(--meter) }
 .layout-compact .quota { grid-template-columns: 1fr var(--left-col) var(--reset-col); grid-template-areas: "name amount reset"; min-height: 20px }
 .layout-compact { padding-block: 7px }
@@ -225,8 +506,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 [data-page=overview] footer { min-height: 48px; gap: 4px }
 [data-page=overview] footer .link { gap: 5px; padding-inline: 4px }
 [data-page=overview] footer .link:last-child { color: var(--muted) }
-[data-page=overview] .switcher { padding: 2px; border-radius: 10px; gap: 1px }
-[data-page=overview] .switcher button { width: 29px; height: 26px; flex: none }
+.fresh { padding: 0; font-size: 11.5px; color: var(--subtle); white-space: nowrap }
 .missing { margin: 8px 4px 0 }
 #app:is([data-page=mini],[data-page=widget]) { padding: 0 }
 /* Measure the next page at its expanded width before WebView2 resizes. */
@@ -241,7 +521,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .widget .ico.close { width: 14px }
 .restore {
   display: flex; align-items: center; justify-content: center; gap: 5px;
-  height: 34px; flex: 1; border-radius: 8px; white-space: nowrap;
+  height: 34px; flex: 1; border-radius: var(--r2); white-space: nowrap;
 }
 .restore .ico { width: 19px; height: 19px; margin: 0 }
 .restore strong { font-size: 12px; font-weight: 620; color: var(--figure) }
@@ -259,7 +539,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .widget-credits .ticket { width: 13px; height: 13px }
 .widget-api {
   position: relative; display: grid; justify-items: center; align-content: center; gap: 1px;
-  flex: 0 0 88px; height: 38px; border-radius: 7px; white-space: nowrap;
+  flex: 0 0 88px; height: 38px; border-radius: calc(var(--r2) - 1px); white-space: nowrap;
 }
 .widget-api::before {
   content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 1px; background: var(--line);
@@ -267,7 +547,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .widget-api span { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 11px; line-height: 15px }
 .widget-api.saved span { font-size: 10.5px }
 .widget-api .claude { width: 14px; height: 14px }
-.widget-api strong { color: var(--accent); font-size: 13px; line-height: 16px; font-weight: 650; letter-spacing: -.2px }
+.widget-api strong { color: var(--accent); font-size: 13px; line-height: 16px; font-weight: 650; letter-spacing: calc(-.2px * var(--tight)) }
 .widget-api .clock { width: 12px; height: 12px; color: var(--amber) }
 .widget-api.saved strong { color: var(--muted) }
 .strip { height: 48px; padding: 0 5px 0 0 }
@@ -283,18 +563,18 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .strip small { grid-column: 1/-1; font-size: 10px; line-height: 12px; text-align: center }
 .strip .icon { width: 26px }
 .strip .mini-item strong { font-size: 13px }
-.strip .mini-item.critical strong { font-size: 12px; line-height: 1.1 }
+.strip .mini-item.reached strong { font-size: 12px; line-height: 1.1 }
 .dial-card { height: 148px; padding: 6px 8px 8px }
 .dial-card header { min-height: 30px; margin: 0 0 3px -4px; gap: 2px }
 .dial-card .logo { width: 20px; height: 20px; margin-right: 5px }
-.dial-card h1 { font-size: 15px; letter-spacing: -.3px }
+.dial-card h1 { font-size: 15px; letter-spacing: calc(-.3px * var(--tight)) }
 .dial-card .muted { margin: 0 8px 0 auto; font-size: 11.5px }
 .dial-card .icon { width: 27px }
 .dials { display: flex; height: 101px }
-.dials .mini-item { flex-direction: column; gap: 1px; border-radius: 12px }
+.dials .mini-item { flex-direction: column; gap: 1px; border-radius: calc(var(--r2) + 4px) }
 .dials strong {
   display: flex; align-items: center; gap: 4px; font-size: 19px; line-height: 23px;
-  font-weight: 650; letter-spacing: -.5px;
+  font-weight: 650; letter-spacing: calc(-.5px * var(--tight));
 }
 .dials strong:has(.clock) { font-size: 16px }
 .dials .clock { width: 14px; height: 14px }
@@ -307,11 +587,11 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .dial .ring circle { r: 14px }
 .dial .ring circle + circle:not([stroke-dasharray="0 100"]) { stroke-linecap: round }
 .unavailable .dial .ico { opacity: .62 }
-.dial-card .critical .ring { stroke: color-mix(in srgb, var(--red) 24%, transparent) }
-.dial-card .healthy .ring { --meter: light-dark(#008f77, #4ddab5) }
+.dial-card :is(.critical, .reached) .ring { stroke: color-mix(in srgb, var(--meter) 24%, transparent) }
+.dial-card .healthy .ring { --meter: var(--dial) }
 .dials.two-rows { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)) }
 .two-rows .mini-item strong { font-size: 13px; white-space: nowrap }
-.two-rows .clock { display: none }
+.two-rows :is(.clock, .low, .critical) { display: none }
 .dials.two-rows .mini-item {
   display: grid; grid-template-columns: 38px 1fr; grid-template-rows: 1fr 1fr;
   gap: 0 5px; padding-inline: 3px;
@@ -328,7 +608,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .panel > h2 + * { border-top: 0 !important }
 .limit, .fact { padding: 10px 0 }
 .limit .line { margin: -3px -6px 0 0 }
-.limit strong { margin-left: auto; font-size: 15px; letter-spacing: -.3px }
+.limit strong { margin-left: auto; font-size: 15px; letter-spacing: calc(-.3px * var(--tight)) }
 .limit .meter { margin: 5px 0 8px }
 .limit p, .fact p, .trouble p { margin-top: 2px }
 .limit .budget { color: var(--accent) }
@@ -345,6 +625,30 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .legend { gap: 16px; color: var(--muted); font-size: 11.5px; justify-content: center; margin-top: 6px }
 .legend span::before { display: inline-block; margin: 0 6px 3px 0; width: 16px; content: ""; border-top: 2px solid var(--accent) }
 .legend span + span::before { border-top: 1px dashed var(--muted) }
+.legend span:nth-child(3)::before { margin-bottom: 0; border-top: 7px solid color-mix(in oklab, var(--text) 16%, transparent) }
+/* The future is a wedge between two paces, in ink, apart from what was recorded. */
+.cone { fill: var(--text); opacity: .09 }
+.reach { fill: none; stroke: var(--text); stroke-width: 1.2; stroke-dasharray: .1 3.6; stroke-linecap: round; opacity: .62 }
+.outlook { color: var(--text) }
+.chart-panel .outlook { margin-top: 8px; text-align: center }
+.runway { padding-bottom: 11px }
+.day { position: relative; height: calc(var(--rows) * 27px + 24px); margin: 4px 12px 2px 11px }
+.axis { position: absolute; inset: auto 0 19px; border-top: 1px solid var(--line) }
+.axis i { position: absolute; top: -4px; height: 7px; border-left: 1px solid var(--subtle) }
+.axis span { position: absolute; top: 9px; left: 0; translate: -50%; font: 10.5px/1 var(--font); color: var(--subtle); white-space: nowrap }
+.stop {
+  position: absolute; bottom: calc(24px + var(--row) * 27px); translate: -50%; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%; background-color: var(--raised); border: 1px solid var(--line);
+}
+.stop:hover:not(:disabled) { background-color: color-mix(in oklab, var(--text) 10%, var(--raised)) }
+.stop::after { content: ""; position: absolute; top: 100%; left: 50%; height: calc(4px + var(--row) * 27px); border-left: 1px solid var(--line) }
+.stop .ico { width: 14px; height: 14px; margin: 0 }
+.stop b {
+  position: absolute; top: -6px; right: -10px; min-width: 15px; padding: 0 3px; border-radius: 8px;
+  background: var(--text); color: var(--bg); font: 700 10px/15px var(--font); text-align: center;
+}
+.stop.restores { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft) }
+.stop.lapse { color: var(--action-text); border-color: color-mix(in oklab, var(--action-text) 55%, var(--line)) }
 .activity button, .reset-row { width: calc(100% + 28px); margin: 0 -14px; padding: 12px 14px }
 .activity [aria-expanded=true] .next { transform: rotate(90deg) }
 .activity ul { list-style: none; padding: 6px 0 }
@@ -352,6 +656,36 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .activity li b { color: var(--accent); margin-right: 6px }
 .fact .line, .chart-panel .line, .activity .line { justify-content: space-between }
 .reset-row .next { margin-left: auto }
+.ways-panel { padding-bottom: 4px }
+.way-row { width: 100%; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line) }
+.ways-panel h2 + .way-row { border-top: 0 }
+button.way-row { width: calc(100% + 28px); margin-inline: -14px; padding-inline: 14px }
+.way-row > span:nth-child(2) { flex: 1 }
+.way-row small { margin-top: 1px }
+.way-row em { flex: none; font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--accent); white-space: nowrap }
+.way-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--r2); background: var(--hover) }
+.way-icon .ico { width: 16px; height: 16px; margin: 0 }
+.hold-panel { padding-block: 11px 9px }
+.hold-panel label { display: block }
+.hold-panel label small { margin-top: 2px }
+.hold-panel > .line { margin-top: 8px }
+.hold-panel input {
+  flex: 1; width: auto; height: 32px; border-radius: var(--r2); padding: 0 9px;
+  border: 1px solid var(--line); background: var(--bg); cursor: text; user-select: text;
+}
+.hold-panel .action { gap: 5px; align-items: center }
+.hold-panel .action .ico { width: 14px; height: 14px }
+.hold-panel > .line:first-child { margin-top: 0 }
+.hold-panel > .line:first-child .ico { width: 16px; height: 16px; color: var(--accent) }
+.hold-panel .note { margin: 5px 0 3px; color: var(--text); font-size: 13.5px; line-height: 1.45; user-select: text }
+.hold-panel.back { border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); background-color: color-mix(in oklab, var(--accent) 6%, var(--surface)) }
+.place-actions { margin-top: 2px; gap: 12px }
+.place-actions small { margin-right: auto }
+.place-actions .link { padding: 5px 2px }
+.spend-panel .fact .line { justify-content: flex-start }
+.spend-panel .line > .ico { width: 16px; height: 16px; color: var(--action-text) }
+.spend-panel strong { margin-left: auto; font-size: 14px; text-align: right }
+.spend-panel .notable strong { color: var(--action-text) }
 .balance-panel { padding-block: 8px }
 .balance-panel .line { margin-right: -6px }
 .balance-panel .coins { color: var(--accent) }
@@ -367,7 +701,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .console-links p { margin-top: 2px }
 .console-balance { display: flex; align-items: center; gap: 10px; padding-top: 9px; border-top: 1px solid var(--line) }
 .console-balance > div { flex: 1 }
-.console-balance div > strong { display: block; font-size: 20px; letter-spacing: -.4px; color: var(--accent) }
+.console-balance div > strong { display: block; font-size: 20px; letter-spacing: calc(-.4px * var(--tight)); color: var(--accent) }
 .console-balance small strong { font-weight: 600; color: var(--text) }
 .console-widget-setting { border-top: 1px solid var(--line); padding: 8px 5px 0 0; margin-top: 8px; font-size: 12px }
 .console-widget-setting select { margin-left: auto }
@@ -400,7 +734,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .empty { padding: 26px 12px 32px; text-align: center; color: var(--muted) }
 .empty h2 { color: var(--text); font-size: 16px }
 .empty p { margin: 6px 0 16px }
-select { max-width: 60%; font-size: 12px; border-radius: 7px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--line); text-overflow: ellipsis }
+select { max-width: 60%; font-size: 12px; border-radius: calc(var(--r2) - 1px); padding: 4px 6px; background: var(--bg); border: 1px solid var(--line); text-overflow: ellipsis }
 select:hover { border-color: var(--subtle) }
 .setting { width: 100%; min-height: 48px; gap: 9px; padding-block: 9px; cursor: pointer }
 button.setting { margin-inline: -14px; width: calc(100% + 28px); padding-inline: 14px }
@@ -422,7 +756,7 @@ button.setting { margin-inline: -14px; width: calc(100% + 28px); padding-inline:
 .account-controls .link { padding-block: 5px }
 .account-editor label { font-weight: 600 }
 .account-editor input {
-  width: 100%; height: 36px; border-radius: 8px; margin: 7px 0 5px; padding: 0 9px;
+  width: 100%; height: 36px; border-radius: var(--r2); margin: 7px 0 5px; padding: 0 9px;
   border: 1px solid var(--line); background: var(--bg); cursor: text; user-select: text;
 }
 .account-editor p { margin: 4px 0 10px }
@@ -432,7 +766,7 @@ button.setting { margin-inline: -14px; width: calc(100% + 28px); padding-inline:
 .account .remove, .account-editor .remove, [data-page=accounts] [role=alert] { color: var(--red) }
 .add-account {
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  width: 100%; padding: 11px; border: 1px dashed var(--line); border-radius: 12px;
+  width: 100%; padding: 11px; border: 1px dashed var(--line); border-radius: calc(var(--r2) + 4px);
   font-weight: 600; color: var(--accent); margin-bottom: 12px;
 }
 input { accent-color: var(--accent); width: 16px; height: 16px }
@@ -458,10 +792,14 @@ input[role=switch]:focus-visible { outline-offset: 2px }
   button { transition: background-color .12s }
   button:disabled .ico.check { animation: spin 1.2s linear infinite }
   @keyframes spin { to { transform: rotate(360deg) } }
+  .scene.lit .beam { transform-origin: 368px 56px; animation: sweep 7s ease-in-out infinite }
+  .scene .bob { animation: bob 5.5s ease-in-out infinite }
+  @keyframes sweep { 0%, 100% { transform: rotate(-3deg) } 50% { transform: rotate(5deg) } }
+  @keyframes bob { 50% { transform: translateY(1.1px) } }
 }
 @media (forced-colors: active) {
   .horizon { background: Canvas; color: CanvasText }
-  .horizon::before { display: none }
+  .horizon > .scene { display: none }
   .ring circle { stroke: GrayText }
   .ring circle + circle { stroke: CanvasText }
   .ready .status { width: auto; height: auto; font-size: 11px; background: none }
