@@ -254,6 +254,36 @@ fn is_session_variable(key: &OsStr) -> bool {
         || key == "ANTHROPIC_AUTH_TOKEN"
 }
 
+/// Prints one line for whoever started the process. In a release build Room
+/// Left is a windowed program with no console of its own: output that a prompt
+/// or status bar captures arrives through its pipe, and a line typed into a
+/// terminal is written to that terminal.
+pub fn say(line: &str) {
+    use std::io::Write;
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_UNKNOWN};
+        use windows_sys::Win32::System::Console::{
+            AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
+        };
+        // SAFETY: these calls take no pointers and only query or attach handles.
+        let captured = unsafe {
+            let handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            !handle.is_null() && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN
+        };
+        if !captured {
+            if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 {
+                if let Ok(mut console) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+                    let _ = writeln!(console, "{line}");
+                }
+            }
+            return;
+        }
+    }
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }

@@ -5,6 +5,16 @@ const { core: { invoke }, event: { listen } } = window.__TAURI__;
 const root = document.querySelector("#app");
 const styles = { bars: "Bars", blocks: "Blocks", rings: "Rings", compact: "Compact" };
 const themes = { system: "System", light: "Light", dark: "Dark" };
+// A palette is separate from light and dark, the way T3 Code keeps a theme per appearance.
+const palettes = { tide: "Tide", cockpit: "Cockpit", ledger: "Ledger", phosphor: "Phosphor", sumi: "Sumi",
+  aurora: "Aurora", blueprint: "Blueprint", "t3-code": "T3 Code", "t3-chat": "T3 Chat", grove: "Grove",
+  ocean: "Ocean", ember: "Ember", iris: "Iris", motel: "Motel", butter: "Butter" };
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => display.theme === "dark" || (display.theme !== "light" && darkQuery.matches);
+const known = id => Object.hasOwn(palettes, id) ? id : "tide";
+const paletteNow = () => known((!isDark() && display.palette_light) || display.palette);
+// Minutes in each kind of window. A wait is drawn against the window that ran out.
+const windowMinutes = { session: 300, weekly: 10080, monthly: 43200 };
 const icons = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6m2 3c2.4.7 4 2.3 4 5v1"/>',
@@ -34,6 +44,10 @@ const icons = {
   blocks: '<path stroke-width="3.5" d="M4 6v12M10 6v12m6-12v12"/><path opacity=".35" stroke-width="3" d="M22 6v12"/>',
   rings: '<circle cx="12" cy="12" r="8.6" stroke-width="3.7" opacity=".28"/><path stroke-width="3.7" d="M12 3.4a8.6 8.6 0 1 1-8.6 8.6"/>',
   compact: '<path d="M4 6h9M4 12h9M4 18h9M18 6h2m-2 6h2m-2 6h2"/>',
+  // One shape per state, so color is never the only signal.
+  place: '<path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4.4L6 21V4.5a1 1 0 0 1 1-1Z"/>',
+  low: '<path d="M12 4.5 21 19.5H3Z"/>',
+  critical: '<path fill="currentColor" d="M12 3.5 21.5 20h-19Z"/><path stroke="var(--bg)" stroke-width="2.3" d="M12 10v4m0 3.2v.1"/>',
 };
 // The Room Left mark and provider logos are local. The labels carry the names.
 const logos = { logo: "tide.svg", claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
@@ -83,6 +97,11 @@ let dock = null, suspended = null;
 let historyData = [], charted = null, period = 0, activityOpen = false;
 let lastDraw = "", visible = false, lastSize = "", historyKey = "";
 let pending = false, queued = false, saving = false;
+// Hold my place: one line about what a limit interrupted. Room Left keeps it
+// and hands it back when a fresh reading shows the app usable again.
+let noteDraft = null, noteCopied = false;
+const noteFor = p => view.notes?.[p?.provider];
+const usable = p => ["ready", "partial"].includes(p.availability);
 const minimizeButton = () => button("minimize", "Minimize to desktop widget");
 const grip = () => `<span class="grip" title="Drag to move">${icon("drag")}</span>`;
 const hideButton = () => button("hide", "Hide in system tray", "close");
@@ -92,9 +111,9 @@ function heading(title, subtitle = "", actions = "") {
     ${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${actions}${minimizeButton()}</header>`;
 }
 
-function switcher(iconsOnly = false) {
+function switcher() {
   return `<div class="switcher" role="group" aria-label="Quota design">${Object.entries(styles).map(([key, name]) =>
-    `<button data-style="${key}" data-focus="style-${key}" title="${name}" aria-label="${name}" aria-pressed="${display.style === key}">${icon(key)}${iconsOnly ? "" : name}</button>`
+    `<button data-style="${key}" data-focus="style-${key}" title="${name}" aria-label="${name}" aria-pressed="${display.style === key}">${icon(key)}${name}</button>`
   ).join("")}</div>`;
 }
 
@@ -118,10 +137,7 @@ function shortLabel(l) {
 const shortTime = new Intl.DateTimeFormat(undefined, {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const weekday = new Intl.DateTimeFormat(undefined, {weekday:"short"});
 const calendar = new Intl.DateTimeFormat(undefined, {month:"short", day:"numeric"});
-function resetTime(limit) {
-  if (limit.state === "expired") return "Updating";
-  const at = Date.parse(limit.resets_at);
-  if (!display.reset_clock || !Number.isFinite(at)) return limit.countdown ?? "—";
+function localTime(at) {
   const now = new Date(view.now || Date.now()), date = new Date(at);
   if (date.toDateString() === now.toDateString()) return shortTime.format(date);
   // Use local calendar boundaries, even on days with a clock change.
@@ -129,14 +145,57 @@ function resetTime(limit) {
   return date < week ? weekday.format(date) + " " + shortTime.format(date) : calendar.format(date);
 }
 
+function resetTime(limit) {
+  if (limit.state === "expired") return "Updating";
+  const at = Date.parse(limit.resets_at);
+  if (!display.reset_clock || !Number.isFinite(at)) return limit.countdown ?? "—";
+  return localTime(at);
+}
+
+// Waiting is time, not allowance, so it never looks like a quota bar: ticks
+// of the window that ran out, filling toward the moment it is back.
+function waitMeter(l, style, ticks = 30) {
+  if (style === "compact") return "";
+  if (style === "rings") return meter({left: 0}, "rings");
+  const length = windowMinutes[l.kind], left = (Date.parse(l.resets_at) - Date.parse(view.now)) / 60000;
+  if (!length || !Number.isFinite(left)) return meter({left: 0}, style);
+  const todo = Math.min(ticks, Math.max(1, Math.round(left / length * ticks)));
+  return `<span class="wait" aria-hidden="true">${"<i></i>".repeat(ticks - todo)}<i class="now"></i>${'<i class="todo"></i>'.repeat(todo - 1)}</span>`;
+}
+const waiting = l => l.reached && l.state === "live";
+const flag = l => !waiting(l) && l.state === "live" && ["low", "critical"].includes(l.severity) ? icon(l.severity) : "";
+
 function overviewLimit(l, p, style) {
   const pinned = matches(display.tray, p, l);
-  return `<span class="quota ${l.state} ${l.severity || ""}" title="${esc([l.label, l.value, l.reset, l.pace].filter(Boolean).join(' · '))}">
+  const wait = waiting(l);
+  return `<span class="quota ${l.state} ${wait ? "reached" : l.severity || ""}" title="${esc([l.label, l.value, l.reset, l.pace].filter(Boolean).join(' · '))}">
     <span class="qname">${pinned ? icon("pin") : ""}${esc(shortLabel(l))}</span>
-    ${meter(l, style)}
-    <strong>${esc(l.value.replace(" left", ""))}</strong>
+    ${wait ? waitMeter(l, style) : meter(l, style)}
+    <strong>${flag(l)}${esc(l.value.replace(" left", ""))}</strong>
     <span class="reset">${esc(resetTime(l))}</span>
   </span>`;
+}
+
+// A pool nobody has touched says so on one quiet line instead of a row per window.
+function overviewRows(p, style) {
+  const limits = overviewQuotas(p);
+  const pool = l => l.scope.type === "pool" ? l.scope.name : null;
+  const untouched = l => l.state === "live" && l.left >= 100 && !l.resets_at;
+  const folded = new Set(display.focus_quotas ? [] : limits.map(pool).filter(name => name &&
+    limits.filter(l => pool(l) === name).length > 1 && p.limits.filter(l => pool(l) === name).every(untouched)));
+  const seen = new Set();
+  return limits.map(l => {
+    const name = pool(l);
+    if (!folded.has(name)) return overviewLimit(l, p, style);
+    if (seen.has(name)) return "";
+    seen.add(name);
+    const label = name.replace("Claude and GPT", "Claude + GPT");
+    return `<span class="quota live fold" title="${esc(name + " · every limit is untouched")}">
+      <span class="qname">${esc(label)}</span>
+      ${style === "rings" ? meter({left: 100}, "rings") : style === "compact" ? "" : '<span class="untouched">untouched</span>'}
+      <strong>100%</strong><span class="reset">—</span>
+    </span>`;
+  }).join("");
 }
 
 // The WebView knows the local offset on the expiry date, even across a DST change.
@@ -177,13 +236,22 @@ function creditHint(p, includeName = true) {
   return label + " · " + expiryLabel(c) + date;
 }
 
+// Inside 24 hours an expiry is a loss with a deadline, so it says how many lapse.
+function lapsing(c) {
+  const next = c.grants?.[0] || c.expiries?.[0];
+  const at = Date.parse(next?.expires_at || next?.at);
+  const left = at - (c.grants ? Date.now() : Date.parse(view.now));
+  return left > 0 && left < 86400000 ? next.count : 0;
+}
+
 function summaryExpiry(c) {
   const at = c.grants?.[0]?.expires_at || c.expiries?.[0]?.at;
   if (!at) return c.grants ? grantExpiry(c.grants[0]) : expiryLabel(c);
   const date = new Date(at);
-  const prefix = c.count === 1 ? "Expires" : "Next expires";
+  const soon = lapsing(c);
+  const prefix = soon ? soon + (soon === 1 ? " lapses" : " lapse") : c.count === 1 ? "Expires" : "Next expires";
   if (display.reset_clock) return prefix + " " + calendar.format(date) + " · " + shortTime.format(date);
-  if (!c.grants) return expiryLabel(c);
+  if (!c.grants) return soon ? prefix + " in " + c.expiries[0].countdown : expiryLabel(c);
   const minutes = Math.ceil((date.getTime() - Date.now()) / 60000);
   const hours = Math.floor(minutes / 60);
   const duration = hours >= 24 ? Math.floor(hours / 24) + "d " + hours % 24 + "h"
@@ -195,7 +263,7 @@ function creditSummary(p) {
   const c = currentCredits(p);
   if (!c?.count) return "";
   const note = summaryExpiry(c);
-  return `<span class="credit-summary" title="${esc(creditHint(p))}">${icon("ticket")}
+  return `<span class="credit-summary${lapsing(c) ? " soon" : ""}" title="${esc(creditHint(p))}">${icon("ticket")}
     ${creditCount(c.count)}<span>${esc(note)}</span></span>`;
 }
 
@@ -467,50 +535,202 @@ function overviewQuotas(p) {
   return lowest ? [lowest] : limits;
 }
 
+// How much general-purpose room an app still has. Pools are alternatives,
+// so the best one counts.
+function room(p) {
+  if (!["ready", "partial"].includes(p.availability)) return 0;
+  const live = p.limits.filter(l => l.state === "live" && l.left != null);
+  const account = live.filter(l => l.scope.type === "account");
+  if (account.length) return Math.min(...account.map(l => l.left));
+  const pools = new Map();
+  for (const l of live.filter(l => l.scope.type === "pool")) {
+    pools.set(l.scope.name, Math.min(pools.get(l.scope.name) ?? 100, l.left));
+  }
+  return pools.size ? Math.max(...pools.values()) : live.length ? Math.max(...live.map(l => l.left)) : 0;
+}
+
+// A ready app with a tight limit must not wear the same dot as an untouched one.
+function appMark(p) {
+  if (p.availability !== "ready") return null;
+  const tight = p.limits.filter(l => l.state === "live" && !l.reached && ["low", "critical"].includes(l.severity))
+    .sort((a, b) => a.left - b.left)[0];
+  if (!tight) return null;
+  const who = tight.scope.type === "account" ? "" : tight.scope.name.replace("Claude and GPT", "Claude + GPT") + " ";
+  const text = tight.severity === "critical" ? who + "nearly out" : who ? who + "low" : "running low";
+  return {severity:tight.severity, text:text[0].toUpperCase() + text.slice(1)};
+}
+
+function alternative(p) {
+  return view.providers.filter(o => o.provider !== p.provider).map(o => ({app:o, left:room(o)}))
+    .filter(o => o.left > 0).sort((a, b) => b.left - a.left)[0];
+}
+
+// A blocked app is a set of choices. The free ones are named on the card.
+function ways(p) {
+  if (p.availability !== "blocked") return "";
+  const limit = p.limits.find(l => waiting(l) && l.resets_at === p.blocked_until);
+  const other = alternative(p);
+  const wait = limit?.countdown ? `<span class="way first">${icon("clock")}<b>Wait ${esc(limit.countdown)}</b> · free</span>` : "";
+  const swap = other ? `<span class="way">${icon(other.app.provider)}<b>${esc(other.app.name)}</b> · ${Math.floor(other.left)}%</span>` : "";
+  const note = noteFor(p);
+  const place = note ? `<span class="way held" title="${esc("Holding your place · " + note.text)}">${icon("place")}<b>${esc(note.text)}</b></span>`
+    : `<span class="way hold">${icon("place")}<b>Hold my place</b></span>`;
+  return `<span class="ways">${wait}${swap}${place}</span>`;
+}
+
+// The line the person wrote for themselves, on the card of the app it is about.
+function heldNote(p) {
+  const note = noteFor(p);
+  if (!note || p.availability === "blocked") return "";
+  const back = usable(p);
+  return `<span class="held-note${back ? " back" : ""}" title="${esc((back ? "You were here · " : "Holding your place · ") + note.text)}">
+    ${icon("place")}${back ? "You were here" : "Holding your place"}<span>${esc(note.text)}</span></span>`;
+}
+
+// Money beyond the plan, on the card only while it is moving or stops use.
+function spendSummary(p) {
+  return (p.spend || []).filter(s => s.notable).map(s =>
+    `<span class="spend-summary" title="${esc([p.name, s.label, s.value, ...s.lines].join(" · "))}">${icon("coins")}
+      ${esc(s.label)}<span>${esc(s.value)}</span></span>`).join("");
+}
+
 function providerRow(p) {
   const style = styleOf(p);
   const limits = overviewQuotas(p);
-  const status = accountStatus(p) || (p.checking && !p.observed_at ? "Checking…" : p.availability === "ready" ? "Ready" : p.status);
+  const account = accountStatus(p) || (p.checking && !p.observed_at ? "Checking…" : "");
+  const back = !account && p.availability === "blocked" && Date.parse(p.blocked_until);
+  const mark = !account && !back && appMark(p);
+  const status = account || (back ? "Back at " + localTime(back) : mark ? mark.text : p.availability === "ready" ? "Ready" : p.status);
   const detail = [p.plan, p.status].filter(Boolean).join(" · ");
   return `<button class="provider ${p.availability} layout-${style}" ${details(p)}>
     <span class="line">
       ${icon(p.provider)}<b title="${esc([p.name,detail].filter(Boolean).join(" · "))}">${esc(p.name)}</b>
       ${p.plan && p.availability === "ready" ? `<span class="plan" title="${esc(p.plan)}">${esc(p.plan)}</span>` : ""}
-      <span class="status" title="${esc(detail)}">${esc(status)}</span>
+      <span class="status${back ? " flag reached" : mark ? " flag " + mark.severity : ""}" title="${esc(detail)}">${back ? icon("clock") : mark ? icon(mark.severity) : ""}${esc(status)}</span>
       ${balanceSummary(p)}${icon("next")}
     </span>
     ${p.failure ? `<span class="problem">${esc(p.failure.title)}</span>` : ""}
-    ${limits.map(l => overviewLimit(l,p,style)).join("")}
+    ${overviewRows(p, style)}
     ${!limits.length && p.limits.length ? '<span class="muted">Quotas hidden · Open for details</span>' : ""}
+    ${ways(p)}
+    ${heldNote(p)}
+    ${spendSummary(p)}
     ${creditSummary(p)}
   </button>`;
 }
 
-// A single useful next action, in order of urgency. A regular quota refill
-// doesn't imply that a blocked provider will be usable again.
-function nextEvent() {
-  const apps = view.providers;
+// The two most useful facts, in order of urgency: what broke, what is back
+// and when, then what is running low. One problem must never hide another.
+// A regular quota refill doesn't imply that a blocked provider will be usable again.
+function nextEvents() {
+  const apps = view.providers, lines = [];
   const failed = apps.find(p => p.failure);
-  if (failed) return {app:failed, text:failed.name + " needs attention"};
+  if (failed) lines.push({app:failed, text:failed.name + " needs attention", glyph:"low", tone:"low"});
   const back = view.resets.find(r => r.restores && provider(r.provider)?.availability === "blocked");
-  const next = back || view.resets.find(r => {
-    const app = provider(r.provider);
-    return app && app.availability !== "unknown";
-  });
+  if (back) {
+    const app = provider(back.provider);
+    const limit = app.limits.find(l => l.resets_at === back.at);
+    lines.push({app, text:`${app.name} back at ${localTime(back.at)}${limit?.countdown ? " · " + limit.countdown : ""}`, tone:"reached"});
+  }
   const low = apps.flatMap(app => app.limits
     .filter(l => l.state === "live" && !l.reached && ["critical","low"].includes(l.severity))
     .map(limit => ({app,limit}))).sort((a,b) => a.limit.left - b.limit.left)[0];
-  if (low && !back) {
+  if (low) {
     const {app,limit} = low;
-    return {app, text:`${app.name} ${shortLabel(limit)} · ${limit.value}`, glyph:"focus"};
+    const who = limit.scope.type === "account" ? app.name : limit.scope.name;
+    lines.push({app, glyph:limit.severity, tone:limit.severity, text:[who + (limit.severity === "critical" ? " nearly out" : " low"),
+      limit.value.replace(" left", ""), limit.countdown].filter(Boolean).join(" · ")});
   }
+  // Good news takes a line only when no problem needs it.
+  const noted = apps.find(p => usable(p) && noteFor(p));
+  if (noted && lines.length < 2) lines.push({app:noted, glyph:"place", text:`${noted.name} is back · you left a note`});
+  if (lines.length) return lines.slice(0, 2);
+  const next = view.resets.find(r => {
+    const app = provider(r.provider);
+    return app && app.availability !== "unknown";
+  });
   if (next) {
     const app = provider(next.provider);
     const limit = app.limits.find(l => l.resets_at === next.at);
     const when = limit?.countdown ? "in " + limit.countdown : next.when.split(" · ")[0];
-    return {app, text:`${app.name} ${back ? "back" : "resets"} ${when}`};
+    return [{app, text:`${app.name} resets ${when}`}];
   }
-  return {text:view.subline || "View credits & resets"};
+  return [{text:view.subline || "View credits & resets"}];
+}
+
+// The same answer the floating card gives: how old is what you are looking at?
+function freshness(apps) {
+  const times = apps.map(p => Date.parse(p.observed_at)).filter(Number.isFinite);
+  return apps.some(p => p.checking) ? "Checking…"
+    : apps.some(p => p.availability === "unknown" || p.failure) ? "Check status"
+    : times.length ? "Updated " + shortTime.format(Math.min(...times)) : "";
+}
+
+// The header is a gauge. The tide is the average room across tracked apps.
+// Each app is a boat, aground while it is blocked. The lamp is lit only when
+// something needs you. Fog means readings that may no longer be true.
+function scene(apps) {
+  const list = ordered(apps, "provider");
+  const tide = list.length ? list.reduce((sum, p) => sum + room(p), 0) / list.length / 100 : .6;
+  const blocked = list.filter(p => p.availability === "blocked");
+  const lit = blocked.length > 0 || list.some(p => p.limits.some(l => l.state === "live" && !l.reached && l.severity === "critical"));
+  const fog = list.some(p => p.limits.some(l => l.state === "stale"));
+  const step = Math.min(23, 78 / Math.max(1, list.length - 1)), size = list.length > 5 ? .8 : 1;
+  const boats = list.map((p, i) => {
+    const at = `translate(${(258 + i * step).toFixed(1)} 93) scale(${size})`;
+    if (p.availability === "blocked") return `<g transform="${at}"><ellipse class="f" cx="0" cy="2.4" rx="11" ry="2.6" fill="var(--sc-shade)"/>
+      <g transform="rotate(-13)"><path class="f" d="M-6.5-2.6h13l-2.4 3.9h-8.2z" fill="var(--sc-near)"/><path d="M.4-2.6v-11M.4-13.2l4 1.4" stroke="var(--sc-near)" stroke-width="1.1" stroke-linecap="round"/></g></g>`;
+    if (p.availability === "unknown") return `<g transform="${at}" opacity=".7"><path d="M-6.5-2.4h13l-2.4 3.9h-8.2zM.4-2.4v-11M.9-12.6l5.6 8.2H.9z" stroke="var(--sc-gull)" stroke-width=".9" stroke-dasharray="1.6 1.6" stroke-linejoin="round"/></g>`;
+    return `<g transform="${at}"><g class="bob"><path class="f" d="M-6.5-2.4h13l-2.4 3.9h-8.2z" fill="var(--sc-near)"/><path d="M.4-2.4v-11.4" stroke="var(--sc-near)" stroke-linecap="round"/>
+      <path class="f" d="M1.1-13.2l5.8 8.6H1.1z" fill="var(--sc-foam)"/><path class="f" d="M-.5-11l-4.2 6.4h4.2z" fill="var(--sc-foam)" opacity=".8"/><path d="M-4.5 3.6h9" stroke="var(--sc-foam)" stroke-width=".8" stroke-linecap="round" opacity=".5"/></g></g>`;
+  }).join("");
+  const label = !list.length ? "" : fog ? "Fog: some readings are old, so this picture is not certain."
+    : `Tide ${Math.round(tide * 100)}%: the average room across ${list.length === 1 ? "your app" : "your " + list.length + " apps"}. `
+      + (blocked.length ? blocked.map(p => p.name).join(" and ") + (blocked.length === 1 ? " is" : " are") + " aground until a limit resets. " : "Every boat is afloat. ")
+      + (lit ? "The lamp is lit because something needs you." : "The lamp is dark because nothing does.");
+  return `<svg class="scene${lit ? " lit" : ""}${fog ? " fog" : ""}" viewBox="0 0 416 124" preserveAspectRatio="xMaxYMax slice" fill="none"
+    ${label ? `role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>` : 'aria-hidden="true">'}
+    <defs>
+      <linearGradient id="sc-sky" x2="0" y2="1"><stop stop-color="var(--sc-top)"/><stop offset=".55" stop-color="var(--sc-mid)"/><stop offset="1" stop-color="var(--sc-low)"/></linearGradient>
+      <linearGradient id="sc-sea" x2="0" y2="1"><stop stop-color="var(--sc-sea)"/><stop offset="1" stop-color="var(--sc-deep)"/></linearGradient>
+      <radialGradient id="sc-glow"><stop stop-color="var(--sc-sun)" stop-opacity=".8"/><stop offset="1" stop-color="var(--sc-sun)" stop-opacity="0"/></radialGradient>
+      <linearGradient id="sc-beam"><stop stop-color="var(--sc-beam)" stop-opacity="0"/><stop offset="1" stop-color="var(--sc-beam)" stop-opacity=".62"/></linearGradient>
+      <linearGradient id="sc-fog"><stop stop-color="var(--bg)" stop-opacity="0"/><stop offset=".3" stop-color="var(--bg)" stop-opacity=".9"/><stop offset=".7" stop-color="var(--bg)" stop-opacity=".9"/><stop offset="1" stop-color="var(--bg)" stop-opacity="0"/></linearGradient>
+      <path id="sc-pine" d="M0 0l-2.3 6h1L-4 11h2.1l-3.6 7h4.9v4h1.2v-4h5L2.1 11H4L1.4 6h1Z"/>
+    </defs>
+    <path class="sky" fill="url(#sc-sky)" d="M0 0h416v112H0z"/>
+    <g class="crisp">
+      <circle cx="276" cy="74" r="50" fill="url(#sc-glow)" opacity=".54"/><circle class="f" cx="276" cy="74" r="13.5" fill="var(--sc-sun)"/>
+      <g fill="var(--sc-star)"><circle cx="214" cy="36" r=".8"/><circle cx="254" cy="18" r=".6"/><circle cx="237" cy="58" r="1"/><circle cx="372" cy="44" r=".8"/><circle cx="401" cy="30" r=".65"/><circle cx="318" cy="36" r=".6"/><circle cx="182" cy="17" r=".75"/><path d="M265 39l.65 2.4L268 42l-2.35.65L265 45l-.6-2.35L262 42l2.4-.6Z"/></g>
+      <path fill="var(--sc-cloud)" d="M197 61q12-.7 18-3t14-1q6-5 11-3t10 5l12 2zM346 50q5-1 9-3 9-6 17-2l9 2 12 2v1Z"/>
+      <g stroke="var(--sc-gull)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0q3-1 5 2 1-3 5-4" transform="translate(226 42) rotate(-8)"/><path d="M0 0q3-1 5 2 1-3 5-4" transform="translate(212 51) scale(.76) rotate(12)"/></g>
+    </g>
+    <path class="f crisp" fill="var(--sc-far)" d="M111 90l43-8 22 1 32-8 8 2 13-4 8 4 13 1 10 4 24 3 10-4 16-1 12-6 44-2 50-14v70H111Z"/>
+    <path class="f crisp" fill="var(--sc-cape)" d="M150 96l44-13 11 2 25-4 8 3 11 1 9 4 13 1 11 3 28-7 15-1 12-4 6-1 17-6 5 2 21-8 30 1v60H150Z"/>
+    <g class="crisp"><path d="M243 74v36" stroke="var(--sc-foam)" stroke-width="3.2"/><path d="M243 76v4m0 4v4m0 4v4m0 4v4" stroke="var(--sc-near)" stroke-width="3.2"/><path d="M240.4 74h5.2" stroke="var(--sc-near)" stroke-width="1.4" stroke-linecap="round"/></g>
+    <g transform="translate(0 ${(12 - tide * 12).toFixed(1)})">
+      <path class="sea" fill="url(#sc-sea)" d="M-4 92h424v60H-4z"/>
+      <path fill="var(--sc-glint)" opacity=".6" d="M250 95.5h54l-17 1h-23zM262 99h30l-12 1zM274 103h20l-13 1z"/>
+      <path d="M176 98q14-2 28 0t28 0M196 106q16-2 32 0t32 0M300 111q14-2 28 0" stroke="var(--sc-foam)" stroke-width=".8" stroke-linecap="round" opacity=".4"/>
+      ${boats}
+    </g>
+    <g class="beam"><path d="M368 56l-128-9 4 24Z" fill="url(#sc-beam)"/><circle cx="368" cy="56" r="13" fill="url(#sc-glow)"/></g>
+    <g transform="translate(36 0)">
+      <g fill="var(--sc-slope)"><use href="#sc-pine" transform="translate(369 68) scale(.76)"/><use href="#sc-pine" transform="translate(377 63) scale(1.12)"/></g>
+      <path class="f" fill="var(--sc-slope)" d="M353 92l14-11 17-1 32-7v40h-66z"/>
+      <path class="f" fill="var(--sc-paint)" d="M327.5 60h9.5l3.5 31-17 1z"/><path fill="var(--sc-shade)" d="M333 60h4l3.5 31-7 .4z"/>
+      <path fill="var(--sc-stripe)" d="M326.5 67h11.3l.8 7h-13zM324.8 81h14.5l.7 5h-16z"/>
+      <path fill="var(--sc-beam)" d="M328 53h8v6h-8z"/>
+      <path d="M327 59v-6h10v6m-7-6v6m4-6v6m-2-13v4m-8 9h16" stroke="var(--sc-near)" stroke-width=".9"/>
+      <path fill="var(--sc-near)" d="M325 59h14l-2 3h-10zm1-6 6-5 6 5z"/>
+      <path class="f" fill="var(--sc-paint)" d="M341 83l6-5 6 5v9h-12Z"/><path fill="var(--sc-shade)" d="M353 83h10v9h-10Z"/><path fill="var(--sc-stripe)" d="M339 84l8-7h11l7 7h-13l-5-5-5 5z"/>
+      <path class="f" fill="var(--sc-moss)" d="M290 104l14-9 9-2 3-3 12 1 3 2 17-2 18-4 8 2 15-4 19-1v40H290z"/>
+      <path class="f" fill="var(--sc-slope)" d="M284 108l12-7 10-1 6-4 13-1 4-3 7 2 6-1 7 3 27-6 40-4v40H284z"/>
+      <path class="f" fill="var(--sc-near)" d="M296 110l12-5 7-4 8 1 4-4 5 4 5-1 8 3 10-6 14-2 2-2 25-4 20 1v40H296Z"/>
+      <g fill="var(--sc-near)"><use href="#sc-pine" transform="translate(356 80) scale(1.05)"/><use href="#sc-pine" transform="translate(366 76) scale(1.3)"/><use href="#sc-pine" transform="translate(377 70) scale(1.6)"/></g>
+    </g>
+    <g class="mist"><rect x="150" y="60" width="320" height="15" rx="7.5" fill="url(#sc-fog)"/><rect x="190" y="78" width="300" height="13" rx="6.5" fill="url(#sc-fog)"/><rect x="130" y="93" width="330" height="15" rx="7.5" fill="url(#sc-fog)"/></g>
+  </svg>`;
 }
 
 function overview() {
@@ -522,10 +742,11 @@ function overview() {
   const headline = loading && !checking && prefs.interval_secs === 0 ? "Refresh to see usage"
     : loading ? "Checking apps…" : !ready ? (apps.some(p => p.availability === "unknown") ? "Status unknown" : "All limits reached")
     : ready === apps.length && ready > 1 ? `All ${ready} ready` : `${ready} of ${apps.length} ready`;
-  const next = nextEvent();
+  const lines = nextEvents();
   const focus = display.focus_quotas, clock = display.reset_clock;
   const pace = apps.some(p => overviewQuotas(p).some(l => l.tick != null) && ["blocks","bars"].includes(styleOf(p)));
   return `<div class="horizon">
+    ${scene(apps)}
     <header>
       ${icon("logo")}<h1>Room Left</h1>
       ${button("check", "Refresh all (F5)", "check", disabled(checking))}
@@ -534,8 +755,8 @@ function overview() {
       ${minimizeButton()}
     </header>
     ${apps.length ? `<div class="tally" aria-live="polite">${esc(headline)}</div>
-      <button class="summary" ${next.app ? `data-jump="${next.app.provider}"` : 'data-act="resets"'} data-focus="next-event"
-        title="${esc(next.text)}">${icon(next.glyph || "clock")}<span>${esc(next.text)}</span>${icon("arrow")}</button>` : ""}
+      ${lines.map((next, i) => `<button class="summary ${next.tone || ""}" ${next.app ? `data-jump="${next.app.provider}"` : 'data-act="resets"'} data-focus="next-event${i || ""}"
+        title="${esc(next.text)}">${icon(next.glyph || "clock")}<span>${esc(next.text)}</span>${icon("arrow")}</button>`).join("")}` : ""}
   </div>
   ${apps.length ? `<div class="columns">
       <button data-act="focus-quotas" data-focus="focus-quotas" aria-pressed="${!!focus}"
@@ -549,8 +770,8 @@ function overview() {
     ${uninstalled ? `<p class="missing">Not set up · ${esc(uninstalled)}</p>` : ""}
     <footer>
       <button class="link" data-act="resets" data-focus="resets" title="View balances, saved resets and scheduled resets">${icon("ticket")}Credits &amp; resets</button>
-      ${switcher(true)}
-      <button class="link" data-act="customize" data-focus="customize">${icon("sliders")}Customize</button>
+      <span class="fresh" title="When the oldest reading on this page was taken">${esc(freshness(apps))}</span>
+      <button class="link" data-act="customize" data-focus="customize" title="Meter style, app order and tray percentage">${icon("sliders")}Customize</button>
     </footer>` :
     `<section class="empty"><h2>Choose apps to track</h2><p>${uninstalled ? esc("Install and sign in to a command-line app for " + uninstalled + ".") : "Turn on an app to see its quotas here."}</p>
     <button class="action" data-act="settings">Manage apps</button>
@@ -584,8 +805,8 @@ function miniItem(p, showLabels) {
   const dial = display.widget_strip ? logo : `<span class="dial">${meter({left:l?.left ?? 0}, "rings")}${logo}</span>`;
   const clock = blocked && l?.countdown && !display.widget_strip ? icon("clock") : "";
   const nickname = nicknameFor(p.provider) || p.name;
-  return `<button class="mini-item ${blocked ? "critical" : l?.severity || "unavailable"}" ${details(p)}
-    aria-label="${label}" title="${label}">${dial}<strong>${clock}${esc(value)}</strong>
+  return `<button class="mini-item ${blocked ? "reached" : l?.severity || "unavailable"}" ${details(p)}
+    aria-label="${label}" title="${label}">${dial}<strong>${clock || (l && !blocked ? flag(l) : "")}${esc(value)}</strong>
     ${showLabels ? `<small>${esc(nickname)}</small>` : ""}</button>`;
 }
 
@@ -602,11 +823,7 @@ function miniView() {
     return `<div class="strip${rows ? " two-rows" : ""}">${grip()}
       <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>${actions}</div>`;
   }
-  const times = apps.map(p => Date.parse(p.observed_at)).filter(Number.isFinite);
-  const stamp = !times.length ? "" : shortTime.format(Math.min(...times));
-  const status = apps.some(p => p.checking) ? "Checking…"
-    : apps.some(p => p.availability === "unknown" || p.failure) ? "Check status"
-    : stamp ? "Updated " + stamp : "";
+  const status = freshness(apps);
   return `<div class="dial-card">
     <header>${grip()}${icon("logo")}<h1>Room Left</h1><span class="muted">${esc(status)}</span>${actions}</header>
     <div class="dials${apps.length > 5 ? " two-rows" : ""}" style="--columns:${columns}">${items}</div>
@@ -668,12 +885,14 @@ function detail(p) {
     ${signInButton(p.provider)}</section>`
     : p.failure ? `<div class="panel trouble"><h2>${esc(p.failure.title)}</h2><p>${esc(p.failure.hint)}</p>
     <button class="action" data-act="check-one" data-focus="retry" ${disabled(p.checking)}>Check again</button></div>` : "";
-  const lead = p.lead.length ? `<div class="notice">${p.lead.map(esc).join(" · ")}</div>` : "";
-  const limits = p.limits.map(l => `<div class="limit ${l.state} ${l.severity || ""}">
-      <div class="line"><b>${esc(l.label)}</b><strong>${esc(l.value)}</strong>${pinButton(p,l)}</div>
-      ${meter(l, styleOf(p) === "blocks" ? "blocks" : "bars")}
+  const lead = p.lead.length ? `<div class="notice">${p.lead.slice(0, 2).map(esc).join(" · ")}</div>` : "";
+  // Running out before the reset is the one forecast worth a line of its own.
+  const early = l => outlookFor(l)?.out_first ? outlookFor(l).text : "";
+  const limits = p.limits.map(l => `<div class="limit ${l.state} ${waiting(l) ? "reached" : l.severity || ""}">
+      <div class="line"><b>${esc(l.label)}</b><strong>${flag(l)}${esc(l.value)}</strong>${pinButton(p,l)}</div>
+      ${waiting(l) ? waitMeter(l, "bars", 48) : meter(l, styleOf(p) === "blocks" ? "blocks" : "bars")}
       <p>${esc(l.reset)}</p>
-      ${l.pace ? `<p>${esc(l.pace)}</p>` : ""}
+      ${early(l) ? `<p class="outlook">${esc(early(l))}</p>` : l.pace ? `<p>${esc(l.pace)}</p>` : ""}
       ${l.budget ? `<p class="budget">${esc(l.budget)}</p>` : ""}
     </div>`).join("");
   const facts = p.facts.map(f => `<div class="fact"><div class="line"><b>${esc(f.label)}</b><b>${esc(f.value)}</b></div>
@@ -681,10 +900,85 @@ function detail(p) {
   return heading(`${icon(p.provider)}<span>${esc(p.name)} <small>${esc(p.plan)}</small></span>`, accountStatus(p) || checked,
       button("accounts", "Manage " + providerName(p.provider) + " accounts")
       + button("check-one", "Check " + p.name + " now","check",disabled(p.checking || login)))
-    + trouble + lead + balancePanel(p) + (p.provider === "claude" && prefs.console_balance ? claudeConsole() : "")
-    + creditPanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
-    + (p.provider === "claude" && !prefs.console_balance ? claudeConsole() : "")
+    + trouble + lead + waysPanel(p) + placePanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
+    + balancePanel(p) + spendPanel(p) + creditPanel(p) + (p.provider === "claude" ? claudeConsole() : "")
     + (facts ? `<section class="panel">${facts}</section>` : "") + chartCard(p) + activity(p);
+}
+
+// Being stopped is a loss of control. Listing what can be done, and what each
+// costs, gives it back. Room Left never spends a credit itself.
+function waysPanel(p) {
+  if (p.availability !== "blocked") return "";
+  const limit = p.limits.find(l => waiting(l) && l.resets_at === p.blocked_until);
+  const other = alternative(p), credits = currentCredits(p);
+  const row = (glyph, title, note, cost, attrs = "") => `<${attrs ? "button" : "div"} class="line way-row" ${attrs}>
+    <span class="way-icon">${icon(glyph)}</span><span><b>${esc(title)}</b><small>${esc(note)}</small></span><em>${esc(cost)}</em></${attrs ? "button" : "div"}>`;
+  const rows = [
+    limit?.resets_at ? row("clock", "Wait", "It refills by itself at " + localTime(limit.resets_at), [limit.countdown, "free"].filter(Boolean).join(" · ")) : "",
+    other ? row(other.app.provider, "Switch to " + other.app.name, Math.floor(other.left) + "% of its tightest limit is left", "now · free",
+      `data-open="${other.app.provider}" data-focus="switch-${other.app.provider}"`) : "",
+    credits?.count ? row("ticket", "Use a reset credit", p.lead[2] || "Spend it in " + providerName(p.provider) + ". Room Left never does it for you.",
+      "now · 1 of " + credits.count) : "",
+  ].join("");
+  return rows ? `<section class="panel ways-panel" aria-label="Ways forward"><h2>Ways forward</h2>${rows}</section>` : "";
+}
+
+// An unfinished job keeps nagging until it has a place to resume. One line,
+// handed back when the limit lifts, lets a person leave instead of watching.
+function placePanel(p) {
+  const note = noteFor(p), blocked = p.availability === "blocked";
+  const editing = noteDraft?.id === p.provider;
+  if (!note && !blocked && !editing) return "";
+  if (editing || !note) return `<section class="panel hold-panel" aria-label="Hold my place">
+    <label for="place-note"><b>Hold my place</b>
+      <small>One line about what you were doing. You get it back the moment ${esc(p.name)} is.</small></label>
+    <div class="line"><input id="place-note" data-focus="place-note" type="text" maxlength="140" autocomplete="off"
+        value="${esc(editing ? noteDraft.value : "")}" placeholder="What were you in the middle of?">
+      ${note ? '<button class="link" data-act="cancel-note" data-focus="cancel-note">Cancel</button>' : ""}
+      <button class="action" data-act="save-note" data-focus="save-note">${icon("place")}Hold</button></div>
+  </section>`;
+  const back = usable(p), title = back ? "You were here" : "Holding your place";
+  const status = "Written " + localTime(note.saved_at) + (back
+    ? (note.returned_at ? ` · ${p.name} came back ${localTime(note.returned_at)}` : "")
+    : blocked ? ` · returned when ${p.name} is back` : " · waiting for a fresh reading");
+  return `<section class="panel hold-panel ${back ? "back" : "held"}" aria-label="${title}">
+    <div class="line">${icon("place")}<h2>${title}</h2></div>
+    <p class="note">${esc(note.text)}</p>
+    <div class="line place-actions"><small>${esc(status)}</small>
+      ${back ? `<button class="link" data-act="copy-note" data-focus="copy-note">${noteCopied ? "Copied" : "Copy"}</button>
+          <button class="action" data-act="clear-note" data-focus="clear-note">Done</button>`
+        : `<button class="link" data-act="edit-note" data-focus="edit-note">Edit</button>
+          <button class="link" data-act="clear-note" data-focus="clear-note">Clear</button>`}
+    </div>
+  </section>`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = Object.assign(document.createElement("textarea"), {value:text});
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+}
+
+function saveNote(text) {
+  return invoke("set_note", {provider:current, text}).then(() => {
+    noteDraft = null;
+    noteCopied = false;
+    return refresh();
+  });
+}
+
+// Money beyond the plan sits on its own shelf, apart from percentages and credits.
+function spendPanel(p) {
+  if (!p.spend?.length) return "";
+  return `<section class="panel spend-panel" aria-label="Beyond the plan">${p.spend.map(s =>
+    `<div class="fact${s.notable ? " notable" : ""}"><div class="line">${icon("coins")}<b>${esc(s.label)}</b><strong>${esc(s.value)}</strong></div>
+      ${s.lines.map(line => `<p>${esc(line)}</p>`).join("")}</div>`).join("")}</section>`;
 }
 
 function chartCard(p) {
@@ -693,15 +987,25 @@ function chartCard(p) {
   if (!limits.length) return "";
   const active = limits.find(l => l.id === charted) || limits.reduce((a,b) => a.left <= b.left ? a : b);
   const series = historyData.find(s => s.limit === active.id);
+  const heading = outlookFor(active);
   const choices = limits.map(l => `<option value="${esc(l.id)}" ${selected(l === active)}>${esc(l.label)}</option>`).join("");
   return `<section class="panel chart-panel">
     <div class="line"><h2>History</h2><select id="chart" data-focus="chart" aria-label="Chart quota">${choices}</select></div>
     ${series.points.length < 2 ? '<p>History appears after two readings in this window.</p>' :
-      chart(series) + '<div class="legend"><span>Quota left</span><span>Even pace</span></div>'}
+      chart(series, heading, Date.parse(p.observed_at))
+      + `<div class="legend"><span>Quota left</span><span>Even pace</span>${heading ? "<span>Where it is heading</span>" : ""}</div>`
+      + (heading ? `<p class="outlook">${esc(heading.text)}</p>` : "")}
   </section>`;
 }
 
-function chart(series) {
+// A forecast comes from recorded history, and only for a reading that is live.
+// It is a range between two paces, so it is drawn as a wedge and never as a line.
+function outlookFor(l) {
+  if (l.state !== "live" || l.reached || !l.resets_at) return null;
+  return historyData.find(s => s.limit === l.id && Date.parse(s.end) === Date.parse(l.resets_at))?.outlook || null;
+}
+
+function chart(series, heading, seen) {
   const start = Date.parse(series.start), end = Date.parse(series.end);
   const x = t => 34 + 316 * (t - start) / (end - start);
   const y = left => 106 - 0.94 * left;
@@ -711,12 +1015,24 @@ function chart(series) {
   const guides = [100, 50, 0].map(v =>
     `<path class="guide" d="M34 ${y(v)}H350"/><text x="29" y="${y(v)+4}" text-anchor="end">${v}%</text>`).join("");
   const coords = series.points.map(p => [x(Date.parse(p.at)).toFixed(1), y(p.left).toFixed(1)]);
+  // Only changes are recorded. Up to the newest reading the line is level.
+  const tail = series.points.at(-1);
+  if (seen > Date.parse(tail.at) && seen < end) coords.push([x(seen).toFixed(1), y(tail.left).toFixed(1)]);
   const last = coords.at(-1);
-  const label = `Quota left from ${Math.floor(series.points[0].left)}% to ${Math.floor(series.points.at(-1).left)}% during recorded checks`;
-  return `<svg class="chart" viewBox="0 0 358 134" role="img" aria-label="${label}">
+  let cone = "";
+  if (heading) {
+    const reach = (out, left) => (out ? [x(Date.parse(out)), 106] : [350, y(left)]).map(n => n.toFixed(1));
+    const fast = reach(heading.out_first, heading.low), slow = reach(heading.out_last, heading.high);
+    const corner = heading.out_first && !heading.out_last ? ["350,106"] : [];
+    cone = `<polygon class="cone" points="${[last, fast, ...corner, slow].join(" ")}"/>
+      <path class="reach" d="M${last}L${fast}M${last}L${slow}"/>`;
+  }
+  const label = `Quota left from ${Math.floor(series.points[0].left)}% to ${Math.floor(tail.left)}% during recorded checks`
+    + (heading ? ". " + heading.text : "");
+  return `<svg class="chart" viewBox="0 0 358 134" role="img" aria-label="${esc(label)}">
     ${guides}<path class="even" d="M34 12L350 106"/>
     <polygon class="area" points="${coords[0][0]},106 ${coords.join(" ")} ${last[0]},106"/>
-    <polyline class="burn" points="${coords.join(" ")}"/>
+    ${cone}<polyline class="burn" points="${coords.join(" ")}"/>
     <circle cx="${last[0]}" cy="${last[1]}" r="3.5"/>
     <text x="34" y="128">${esc(stamp.format(start))}</text>
     <text x="350" y="128" text-anchor="end">Reset ${esc(stamp.format(end))}</text>
@@ -738,6 +1054,61 @@ function activity(p) {
     ${activityOpen ? `<div><div class="line">${esc(counts)}<select aria-label="Activity period" data-focus="period" id="period">
     ${p.activity.map((a,i) => `<option value="${i}" ${selected(i === period)}>${esc(a.label)}</option>`).join("")}</select></div>
     <ul>${stats}${tops}</ul><p>${esc(p.activity_note)}</p></div>` : ""}</section>`;
+}
+
+// Everything that refills or lapses in the next day, on one line. The first
+// hours get the most room, because that is where the decisions are.
+function dayAhead() {
+  const now = Date.parse(view.now), events = [];
+  const soon = at => at > now && at - now <= 86400000;
+  for (const r of view.resets) {
+    if (soon(Date.parse(r.at))) events.push({at:Date.parse(r.at), provider:r.provider, restores:r.restores,
+      text:r.what + (r.restores ? " · access returns" : " · refills")});
+  }
+  for (const p of view.providers) {
+    const c = currentCredits(p);
+    const dated = c?.grants ? c.grants.map(g => ({at:g.expires_at, count:g.count})) : c?.expiries || [];
+    for (const e of dated) {
+      if (soon(Date.parse(e.at))) events.push({at:Date.parse(e.at), provider:p.provider, lapse:true,
+        text:`${p.name} · ${e.count} reset ${e.count === 1 ? "credit lapses" : "credits lapse"}`});
+    }
+  }
+  return events.sort((a, b) => a.at - b.at);
+}
+
+function runway() {
+  if (!view.providers.length) return "";
+  const now = Date.parse(view.now), events = dayAhead();
+  const place = minutes => Math.sqrt(minutes / 1440) * 100;
+  const away = at => {
+    const minutes = Math.max(1, Math.round((at - now) / 60000));
+    return minutes >= 60 ? Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m" : minutes + "m";
+  };
+  // Stops closer than a marker's width go on separate rows. With three rows
+  // taken, a stop joins the one before it, which then counts what it carries.
+  const rows = [], drawn = [];
+  for (const e of events) {
+    const left = place((e.at - now) / 60000);
+    let row = rows.findIndex(edge => left - edge >= 7.5);
+    if (row < 0 && rows.length < 3) row = rows.length;
+    if (row < 0) { drawn.at(-1).more.push(e); continue; }
+    rows[row] = left;
+    drawn.push({...e, left, row, more:[]});
+  }
+  const stops = drawn.map(e => {
+    const label = [e, ...e.more].map(each => `${each.text} · ${localTime(each.at)} · in ${away(each.at)}`).join("\n");
+    return `<button class="stop${e.restores ? " restores" : ""}${e.lapse ? " lapse" : ""}" style="left:${e.left.toFixed(2)}%;--row:${e.row}"
+      data-open="${e.provider}" data-focus="stop-${e.provider}-${e.at}" title="${esc(label)}" aria-label="${esc(label)}">${icon(e.lapse ? "ticket" : e.provider)}${
+      e.more.length ? `<b>+${e.more.length}</b>` : ""}</button>`;
+  }).join("");
+  const ticks = [[0, "now"], [60, "1h"], [180, "3h"], [360, "6h"], [720, "12h"], [1440, "24h"]].map(([minutes, name]) =>
+    `<i style="left:${place(minutes).toFixed(2)}%"><span>${name}</span></i>`).join("");
+  const first = events[0];
+  return `<section class="panel runway" aria-label="Next 24 hours">
+    <h2>Next 24 hours</h2>
+    <div class="day" style="--rows:${Math.max(1, rows.length)}">${stops}<div class="axis" aria-hidden="true">${ticks}</div></div>
+    <p>${first ? esc(`First · ${first.text} at ${localTime(first.at)}, in ${away(first.at)}`) : "Nothing refills or lapses in the next 24 hours."}</p>
+  </section>`;
 }
 
 function resets() {
@@ -762,7 +1133,7 @@ function resets() {
         ${icon(r.provider)}<span><b>${esc(r.what)}</b><small>${esc(r.when)}</small></span>${icon("next")}</button>`).join("")}</section>`;
   }
   return heading("Credits &amp; resets", "Expiry and reset times are local")
-    + funds + (provider("claude") ? claudeConsole() + claudeResets() : "") + credits
+    + runway() + funds + (provider("claude") ? claudeConsole() + claudeResets() : "") + credits
     + group(true, "Restores access") + group(false, "Quota resets")
     + (view.resets.length ? "" : '<div class="empty">No automatic resets confirmed.</div>');
 }
@@ -927,6 +1298,9 @@ async function removeAccount() {
   await updateAccounts();
 }
 
+// Hearing that a limit was reached, and that it is back, is on unless turned off.
+const alertChoice = () => display.alerts_off ? "off" : String(display.alerts || "limits");
+
 function settings() {
   return heading("Settings") + `<section class="panel appearance">
     <h2>Appearance</h2>
@@ -935,6 +1309,14 @@ function settings() {
         `<button data-theme-choice="${key}" data-focus="theme-${key}" aria-pressed="${display.theme === key}">${icon(key)}${label}</button>`
       ).join("")}
     </div>
+    <div class="palettes" role="group" aria-label="Palette">
+      ${Object.entries(palettes).map(([key, name]) =>
+        `<button data-palette-choice="${key}" data-swatch="${key}" data-focus="palette-${key}" aria-pressed="${paletteNow() === key}"><i></i>${name}</button>`
+      ).join("")}
+    </div>
+    <label class="setting"><span>Separate palette for light mode<small>${display.palette_light
+      ? "Choosing for " + (isDark() ? "dark" : "light") + " mode now" : "One palette for light and dark"}</small></span>
+      <input type="checkbox" role="switch" id="split-palette" data-focus="split-palette" ${checked(!!display.palette_light)}></label>
     <label class="setting">Glass background
       <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid)}></label>
     <label class="setting">Floating widget<select id="widget-layout" data-focus="widget-layout">
@@ -957,8 +1339,9 @@ function settings() {
       <option value="0" ${selected(prefs.interval_secs===0)}>Manual</option>
       ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>Every ${n} minutes</option>`).join("")}
     </select></label>
-    <label class="setting"><span>Quota alerts<small>Low, critical (5%) and refilled after empty. Requires the installed Windows app.</small></span>
-      <select id="alerts" data-focus="alerts">${[0,10,20,30].map(n => `<option value="${n}" ${selected(n===(display.alerts||0))}>${n ? n + "% left" : "Off"}</option>`).join("")}</select></label>
+    <label class="setting"><span>Quota alerts<small>A limit reached, and the moment it is back. Add a warning at a level you choose and at 10% left. Requires the installed Windows app.</small></span>
+      <select id="alerts" data-focus="alerts">${[["off","Off"],["limits","Reached and back"],[10,"Also at 10% left"],[20,"Also at 20% left"],[30,"Also at 30% left"]].map(([value, label]) =>
+        `<option value="${value}" ${selected(String(value) === alertChoice())}>${label}</option>`).join("")}</select></label>
     <label class="setting">Start with Windows<input type="checkbox" role="switch" id="autostart" data-focus="autostart" ${checked(prefs.autostart)}></label>
   </section>
   <footer><span>Room Left ${esc(prefs.version)} · GPL-3.0</span><button class="link" data-act="quit" data-focus="quit">Quit Room Left</button></footer>`;
@@ -1004,17 +1387,23 @@ function render() {
     suspended = null;
   }
   document.documentElement.dataset.theme = display.theme;
+  document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid ? "solid" : "glass";
   const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
-  const focus = document.activeElement?.dataset?.focus;
+  const active = document.activeElement;
+  const focus = active?.dataset?.focus;
+  // A redraw while typing must not move the caret.
+  const caret = active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
   const scroll = document.scrollingElement.scrollTop;
   root.dataset.page = page;
   root.innerHTML = html;
   document.scrollingElement.scrollTop = scroll;
-  if (focus) root.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
+  const next = focus && root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
+  next?.focus({preventScroll:true});
+  if (caret && next?.type === "text") next.setSelectionRange(...caret);
   fit();
 }
 
@@ -1040,6 +1429,8 @@ function go(next, id = null) {
   charted = null;
   period = 0;
   activityOpen = false;
+  noteDraft = null;
+  noteCopied = false;
   document.scrollingElement.scrollTop = 0;
   render();
   if (next === "detail") loadHistory().catch(report);
@@ -1078,6 +1469,11 @@ function back() {
     go("detail", accountFrom);
     previous = parent;
     return;
+  }
+  if (page === "detail" && noteDraft) {
+    const editing = noteFor(provider(current));
+    noteDraft = null;
+    if (editing) return;
   }
   if (page === "widget" || (page === "overview" && !dock)) return invoke("hide");
   if (page === "mini") return minimize();
@@ -1143,6 +1539,11 @@ function act(d) {
   if (d.open || d.jump) return go("detail", d.open || d.jump);
   if (d.style) return changeDisplay(o => o.style = d.style);
   if (d.themeChoice) return changeDisplay(o => o.theme = d.themeChoice);
+  // With a separate light palette, the choice applies to the appearance on screen.
+  if (d.paletteChoice) return changeDisplay(o => {
+    if (o.palette_light && !isDark()) o.palette_light = d.paletteChoice;
+    else o.palette = d.paletteChoice;
+  });
   if (d.move) return changeDisplay(o => {
     const ids = ordered(view.providers, "provider").map(p => p.provider);
     const i = Number(d.index), j = i + Number(d.move);
@@ -1174,6 +1575,20 @@ function act(d) {
     case "confirm-remove": return removeAccount();
     case "login-account": signIn(d.provider).catch(report); return;
     case "refresh-account": return invoke("check_now", {provider:d.provider});
+    case "save-note": {
+      const field = root.querySelector("#place-note");
+      const text = (field?.value ?? noteDraft?.value ?? "").trim();
+      if (!text) return field?.focus();
+      return saveNote(text);
+    }
+    case "clear-note": return saveNote("");
+    case "cancel-note": noteDraft = null; return;
+    case "edit-note":
+      noteDraft = {id:current, value:noteFor(provider(current))?.text || ""};
+      render();
+      root.querySelector("#place-note")?.select();
+      return;
+    case "copy-note": return copyText(noteFor(provider(current))?.text || "").then(() => { noteCopied = true; });
     case "toggle-strip": return changeDisplay(o => o.widget_strip = !o.widget_strip);
     case "focus-quotas": return changeDisplay(o => o.focus_quotas = !o.focus_quotas);
     case "time-mode": return changeDisplay(o => o.reset_clock = !o.reset_clock);
@@ -1206,8 +1621,12 @@ async function change(el) {
   if (id === "chart") charted = value;
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
   if (id === "glass") return changeDisplay(o => o.solid = !checked);
+  if (id === "split-palette") return changeDisplay(o => o.palette_light = checked ? paletteNow() : null);
   if (id === "widget-layout") return changeDisplay(o => o.widget_strip = value === "strip");
-  if (id === "alerts") return changeDisplay(o => o.alerts = Number(value) || null);
+  if (id === "alerts") return changeDisplay(o => {
+    o.alerts_off = value === "off";
+    o.alerts = Number(value) || null;
+  });
   if (id === "interval") {
     await invoke("set_interval", {secs: Number(value)});
     prefs.interval_secs = Number(value);
@@ -1242,9 +1661,10 @@ root.addEventListener("click", e => {
 });
 root.addEventListener("input", e => {
   if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
+  if (e.target.id === "place-note") noteDraft = {id:current, value:e.target.value};
 });
 root.addEventListener("change", e => {
-  if (e.target.id !== "account-name") dispatch(() => change(e.target));
+  if (!["account-name", "place-note"].includes(e.target.id)) dispatch(() => change(e.target));
 });
 root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);
@@ -1254,6 +1674,10 @@ document.addEventListener("keydown", e => {
   if (e.target.id === "account-name" && e.key === "Enter" && !e.isComposing) {
     e.preventDefault();
     dispatch(saveAccount);
+  }
+  if (e.target.id === "place-note" && e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    dispatch(() => act({act:"save-note"}));
   }
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r")) {
@@ -1307,6 +1731,8 @@ async function start() {
   display = prefs.display;
   if (prefs.opening || visible) await openPage(prefs.opening || page);
   new ResizeObserver(fit).observe(root);
+  // Following Windows can change which palette applies.
+  darkQuery.addEventListener("change", () => { lastDraw = ""; render(); });
   setInterval(refresh, 30000);
 }
 start().catch(report);

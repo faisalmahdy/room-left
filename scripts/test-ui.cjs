@@ -17,14 +17,15 @@ function setup() {
   }
   const app = (provider, name, limits, extra = {}) => ({
     provider, name, limits, availability:"ready", observed_at:iso(-1), status:"1m ago", checking:false,
-    lead:[], facts:[], activity:[], ...extra
+    lead:[], facts:[], activity:[], spend:[], ...extra
   });
   const providers = [
     app("claude","Claude",[
-      {...limit("session","5-hour session","session",68,112,"account",null,37), pace:"Using less than an even pace · 68% left, 37% expected"},
+      {...limit("session","5-hour session","session",68,112,"account",null,37), pace:"1h 33m to spare · 68% left, 37% expected"},
       {...limit("weekly","Weekly · All models","weekly",43,3900,"account",null,39), pace:"On pace · 43% left, 39% expected",budget:"About 15% a day until reset"},
-      {...limit("weekly:fable","Weekly · Fable","weekly",18,3900,"model","Fable",39), pace:"Using faster than an even pace · 18% left, 39% expected",budget:"About 6% a day until reset"},
-    ], {activity:[{label:"Last 24h", sessions:3, requests:45, items:[{share:60,text:"Start fresh when switching tasks"}], tops:[]}]}),
+      {...limit("weekly:fable","Weekly · Fable","weekly",18,3900,"model","Fable",39), pace:"Rest 1d 11h to be back on pace · 18% left, 39% expected",budget:"About 6% a day until reset"},
+    ], {activity:[{label:"Last 24h", sessions:3, requests:45, items:[{share:60,text:"Start fresh when switching tasks"}], tops:[]}],
+        spend:[{label:"Usage runs on", value:"Your subscription", lines:[], notable:false}]}),
     app("codex","Codex",[limit("session","5-hour session","session",0,48),limit("weekly","Weekly","weekly",74,5040,"account",null,50)],
       {plan:"Plus", availability:"blocked", blocked_until:iso(48), status:"Limit reached",
        lead:["5-hour limit reached", "Resets in 48m", "Your quota refills before any reset credits expire."],
@@ -33,7 +34,8 @@ function setup() {
        ]},
        balance:{label:"Usage credits left",unit:"credits",value:"12,345.67",exact:"12,345.6789"}}),
     app("grok","Grok",[limit("weekly","Weekly","weekly",9,1750,"account",null,17)],
-      {balance:{label:"Prepaid balance (USD)",unit:"prepaid",value:"$12.50",exact:"$12.50"}}),
+      {balance:{label:"Prepaid balance (USD)",unit:"prepaid",value:"$12.50",exact:"$12.50"},
+       spend:[{label:"Additional usage", value:"$0.00 spent", lines:["Count restarts Dec 1 00:00 · in 21d", "Top-ups use a saved payment method"], notable:false}]}),
     app("antigravity","Antigravity",[
       limit("gemini-5h","Gemini · 5-hour","session",87,230,"pool","Gemini",77),
       limit("gemini-weekly","Gemini · Weekly","weekly",61,6000,"pool","Gemini",60),
@@ -49,7 +51,13 @@ function setup() {
     apps:providers.map(p => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true})),
     autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
-  const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
+  const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, notes:{}, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
+  // Forecasts come with the recorded history. A range, in the app's own words.
+  const outlooks = {
+    "claude:weekly:fable":{low:0, high:0, out_first:iso(1500), out_last:iso(2600),
+      text:"At your pace it runs out between Tue 09:00 and Wed 03:20, before the reset."},
+    "claude:weekly":{low:12, high:30, out_first:null, out_last:null, text:"On course to reset with 12% to 30% unused."},
+  };
   const brands = new Map(providers.map(p => [p.provider, p.name]));
   let nextAccount = 100;
   window.__TAURI__ = {
@@ -64,11 +72,17 @@ function setup() {
             const end = Date.parse(l.resets_at);
             const start = end - (l.kind === "weekly" ? 10080 : 300) * 60000;
             return {limit:l.id, start:new Date(start).toISOString(), end:l.resets_at,
+              outlook:outlooks[args.provider + ":" + l.id] || null,
               points:[0,.04,.15,.16,.28,.28,.45,.56,.57,.69,.79,.91,.91,1].map((f,i)=>({
                 at:new Date(start+(now-start)*i/13).toISOString(), left:100-(100-l.left)*f
               }))};
           });
         case "set_display": prefs.display = structuredClone(args.display); return;
+        case "set_note":
+          (state.noteCalls ||= []).push(args);
+          if (args.text) state.view.notes[args.provider] = {text:args.text, saved_at:iso(0), returned_at:null};
+          else delete state.view.notes[args.provider];
+          return;
         case "set_tracked": prefs.apps.find(a => a.id===args.provider).tracked = args.tracked; return;
         case "set_interval": prefs.interval_secs = args.secs; return;
         case "set_autostart": return prefs.autostart = args.enabled;
@@ -191,6 +205,15 @@ async function run() {
       }
       if (process.env.DOCS) await page.locator("#app").screenshot({omitBackground:true, path:path.join(process.env.DOCS,name+".png")});
     };
+    // A part of the page for the README, from one element through another.
+    const crop = async (name, from, to = from) => {
+      if (!process.env.DOCS) return;
+      const clip = await page.evaluate(([first, last]) => {
+        const a = document.querySelector(first).getBoundingClientRect(), b = document.querySelector(last).getBoundingClientRect();
+        return {x:0, y:Math.max(0, a.top + scrollY - 8), width:innerWidth, height:b.bottom - a.top + 13};
+      }, [from, to]);
+      await page.screenshot({omitBackground:true, fullPage:true, clip, path:path.join(process.env.DOCS,name+".png")});
+    };
     const click = selector => page.locator(selector).first().click();
     const action = id => click("[data-act="+id+"]");
     const mode = async expected => assert.equal(await page.evaluate(() => fixture.size.mode), expected);
@@ -251,21 +274,53 @@ async function run() {
     assert.equal(await page.locator("h1").innerText(), "Room Left");
     await checkLogos("header", ["tide.svg"]);
     await assertCount(".provider",4);
-    await assertCount(".quota",10);
-    await checkLogos(".provider", allLogos);
+    // Two untouched Antigravity pool limits share one quiet line.
+    await assertCount(".quota",9);
+    assert.match(await page.locator(".quota.fold").innerText(), /Claude \+ GPT\s+untouched\s+100%/);
+    await checkLogos(".provider > .line", allLogos);
+    // One problem never hides another: what is back and when, then what is low.
+    assert.deepEqual(await page.locator(".summary").allInnerTexts(), ["Codex back at 08:48 · 48m", "Grok nearly out · 9% · 1d 5h"]);
+    assert.deepEqual(await page.locator(".summary").evaluateAll(lines => lines.map(line => line.dataset.jump)), ["codex", "grok"]);
+    const marks = id => page.locator(`.provider[data-open=${id}] .status`);
+    assert.equal(await marks("claude").innerText(), "Fable low");
+    assert.equal(await marks("codex").innerText(), "Back at 08:48");
+    assert.equal(await marks("grok").innerText(), "Nearly out");
+    await assertCount(".status.flag.low .ico.low, .status.flag.critical .ico.critical, .status.flag.reached .ico.clock", 3);
+    await assertCount(".provider[data-open=antigravity] .status.flag", 0);
+    // A limit that ran out shows time served and time to go, not an empty bar.
+    await assertCount(".provider[data-open=codex] .quota.reached .wait i", 30);
+    await assertCount(".provider[data-open=codex] .wait :is(.now, .todo)", 5);
+    const wayTexts = async () => (await page.locator(".provider[data-open=codex] .way").allInnerTexts()).map(text => text.replace(/\s+/g, " "));
+    const waysFit = () => page.locator(".ways").evaluate(row => row.scrollWidth <= row.clientWidth &&
+      [...row.children].every(chip => chip.getBoundingClientRect().width > 40));
+    assert.deepEqual(await wayTexts(), ["Wait 48m · free", "Antigravity · 100%", "Hold my place"]);
+    assert.ok(await waysFit(), "three ways fit on one line");
+    await assertCount(".provider:not([data-open=codex]) .way", 0);
+    assert.equal(await page.locator("footer .fresh").innerText(), "Updated 07:59");
+    await assertCount(".horizon .scene.lit:not(.fog)", 1);
+    assert.match(await page.locator(".scene title").textContent(), /Tide 38%.*Codex is aground.*lamp is lit/);
     await assertCount(".credit-summary", 1);
     await assertCount(".balance-summary",2);
     assert.deepEqual(await page.locator(".balance-summary").allInnerTexts(),["12,345.67 credits","$12.50 prepaid"]);
     assert.match(await page.locator("[data-open=codex] .balance-summary").getAttribute("title"), /12,345.6789/);
     const summary = page.locator(".provider[data-open=codex] .credit-summary");
-    assert.match(await summary.innerText(), /2 reset credits\s+Next expires in 3h 15m/);
+    assert.match(await summary.innerText(), /2 reset credits\s+1 lapses in 3h 15m/);
+    await assertCount(".credit-summary.soon", 1);
     assert.match(await summary.getAttribute("title"), /Nov 9, 2026, 11:15/);
     await screenshot("overview");
-    for (const style of ["blocks","rings","compact","bars"]) {
+    // The meter style lives in Customize. The footer says how fresh the page is.
+    await assertCount("[data-page=overview] [data-style]", 0);
+    const setStyle = async style => {
+      await action("customize");
       await click("[data-style="+style+"]");
+      await action("done");
+    };
+    for (const style of ["blocks","rings","compact","bars"]) {
+      await setStyle(style);
       assert.equal((await pref()).style,style);
       await assertCount(".layout-"+style,4);
-      await assertCount(".quota",10);
+      await assertCount(".quota",9);
+      await assertCount(".provider[data-open=codex] .wait", style === "blocks" || style === "bars" ? 1 : 0);
       if (style !== "bars") await screenshot(style);
     }
     assert.equal(await page.evaluate(() => fixture.reads),1);
@@ -326,6 +381,22 @@ async function run() {
     await mode("tray");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await action("resets");
+    // The next day on one line: what refills, what returns, and what lapses.
+    const day = page.getByRole("region", {name:"Next 24 hours"});
+    assert.deepEqual(await day.locator(".stop").evaluateAll(stops => stops.map(stop => stop.title)), [
+      "Codex · 5-hour session · access returns · 08:48 · in 48m",
+      "Claude · 5-hour session · refills · 09:52 · in 1h 52m",
+      "Codex · 1 reset credit lapses · 11:15 · in 3h 15m",
+      "Antigravity · Gemini · 5-hour · refills · 11:50 · in 3h 50m"]);
+    await assertCount(".stop.restores[data-open=codex]", 1);
+    await assertCount(".stop.lapse .ticket", 1);
+    assert.equal(await day.locator("p").innerText(), "First · Codex · 5-hour session · access returns at 08:48, in 48m");
+    assert.deepEqual(await day.locator(".axis span").allInnerTexts(), ["now", "1h", "3h", "6h", "12h", "24h"]);
+    assert.ok(await day.locator(".stop").evaluateAll(stops => stops.every((a, i) => stops.slice(i + 1).every(b => {
+      const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+      return p.right <= q.left || q.right <= p.left || p.bottom <= q.top || q.bottom <= p.top;
+    }))), "stops never cover one another");
+    await crop("day", "header", ".runway");
     assert.deepEqual(await page.locator(".balance-row strong").allInnerTexts(),["12,345.6789","$12.50"]);
     await assertCount(".credits .expiry-row", 2);
     assert.deepEqual(await page.locator(".credits time").allInnerTexts(), ["Nov 9, 2026, 11:15", "Nov 15, 2026, 14:00"]);
@@ -402,6 +473,18 @@ async function run() {
     await click(".credits[data-open=codex]");
     await assertCount("[data-console]",0);
     await page.getByText("Usage credits left").waitFor();
+    // A blocked app lists what can be done and what each costs, before the numbers.
+    const waysForward = page.getByRole("region", {name:"Ways forward"});
+    assert.deepEqual(await waysForward.locator(".way-row b").allInnerTexts(), ["Wait", "Switch to Antigravity", "Use a reset credit"]);
+    assert.deepEqual(await waysForward.locator(".way-row em").allInnerTexts(), ["48m · free", "now · free", "now · 1 of 2"]);
+    assert.match(await waysForward.innerText(), /refills by itself at 08:48/);
+    assert.match(await waysForward.innerText(), /Your quota refills before any reset credits expire\./);
+    await assertCount(".limit.reached .wait i", 48);
+    await assertCount(".limit:not(.reached) .wait", 0);
+    assert.ok(await page.evaluate(() => {
+      const top = selector => document.querySelector(selector).getBoundingClientRect().top;
+      return top(".ways-panel") < top(".limit") && top(".limit") < top(".balance-panel");
+    }), "ways forward, then limits, then balances");
     assert.equal(await page.locator(".balance-panel strong").innerText(),"12,345.6789");
     await assertCount(".credits .expiry-row", 2);
     await page.getByText("2 available", {exact:true}).waitFor();
@@ -454,6 +537,18 @@ async function run() {
     await click("[data-open=claude]");
     await assertCount(".credits", 0);
     await page.waitForSelector(".chart");
+    // A forecast is a range between two paces: a wedge on the chart and one sentence.
+    await assertCount(".chart .cone", 1);
+    assert.match(await page.locator(".chart").getAttribute("aria-label"), /from 100% to 18% during recorded checks\. At your pace it runs out/);
+    assert.equal(await page.locator(".chart-panel .outlook").innerText(), "At your pace it runs out between Tue 09:00 and Wed 03:20, before the reset.");
+    assert.deepEqual(await page.locator(".legend span").allInnerTexts(), ["Quota left", "Even pace", "Where it is heading"]);
+    // Running out early takes the place of the pace sentence, on that limit only.
+    const limitText = await page.locator(".limit").allInnerTexts();
+    assert.match(limitText[2], /runs out between Tue 09:00 and Wed 03:20/);
+    assert.doesNotMatch(limitText[2], /back on pace/);
+    assert.match(limitText[1], /On pace · 43% left, 39% expected/);
+    assert.doesNotMatch(limitText[1], /On course/);
+    await crop("forecast", ".chart-panel");
     await checkLogos("header", ["claude.svg"]);
     assert.equal(await page.locator(".api-row strong").innerText(),"$54.25");
     await action("manage-api");
@@ -478,6 +573,10 @@ async function run() {
     await assertCount(".console-balance strong",0);
     await assertCount(".sync-stamp",0);
     await page.emulateMedia({colorScheme:"dark"});
+    await page.selectOption("#chart","weekly");
+    assert.equal(await page.locator(".chart-panel .outlook").innerText(), "On course to reset with 12% to 30% unused.");
+    await page.selectOption("#chart","session");
+    await assertCount(".chart .cone, .chart-panel .outlook", 0);
     await page.selectOption("#chart","weekly");
     await action("fold");
     await page.getByText("45 requests",{exact:false}).waitFor();
@@ -506,6 +605,8 @@ async function run() {
     await page.getByText("45 requests",{exact:false}).waitFor();
     await page.evaluate(() => fixture.events["roomleft://changed"]());
     assert.equal(await page.evaluate(() => fixture.historyReads),2);
+    await assertCount(".spend-panel .fact", 1);
+    assert.match(await page.getByRole("region", {name:"Beyond the plan"}).innerText(), /Usage runs on\s+Your subscription/);
     await page.keyboard.press("Escape");
     await action("customize");
     await checkLogos(".choices", allLogos);
@@ -586,8 +687,47 @@ async function run() {
     await click("#glass");
     await click("[data-theme-choice=light]");
     await appearance("light","glass");
+    // A palette is separate from light and dark. One applies to both until split.
+    const palette = async () => { const d = await pref(); return [d.palette, d.palette_light ?? null]; };
+    await assertCount("[data-palette-choice]", 15);
+    await assertCount("html[data-palette=tide] [data-palette-choice=tide][aria-pressed=true]", 1);
+    await click("[data-palette-choice=phosphor]");
+    assert.deepEqual(await palette(), ["phosphor", null]);
+    await assertCount("html[data-palette=phosphor] [data-palette-choice=phosphor][aria-pressed=true]", 1);
+    assert.match(await page.locator("body").evaluate(e => getComputedStyle(e).fontFamily), /Cascadia Mono/);
+    assert.equal(await page.locator("[data-palette-choice=tide]").evaluate(e => getComputedStyle(e).backgroundColor),
+      "rgb(252, 252, 252)", "each chip previews its own palette");
+    await click("#split-palette");
+    assert.deepEqual(await palette(), ["phosphor", "phosphor"]);
+    await click("[data-palette-choice=ledger]");
+    assert.deepEqual(await palette(), ["phosphor", "ledger"], "the choice applies to the appearance on screen");
+    await assertCount("html[data-palette=ledger]", 1);
+    await click("[data-theme-choice=dark]");
+    await assertCount("html[data-palette=phosphor]", 1);
+    await click("[data-palette-choice=t3-code]");
+    assert.deepEqual(await palette(), ["t3-code", "ledger"]);
+    await click("[data-theme-choice=system]");
+    await assertCount("html[data-palette=t3-code]", 1);
+    await page.emulateMedia({colorScheme:"light"});
+    await page.waitForSelector("html[data-palette=ledger] [data-palette-choice=ledger][aria-pressed=true]");
+    await screenshot("palette-ledger");
+    await page.emulateMedia({colorScheme:"dark"});
+    await page.waitForSelector("html[data-palette=t3-code]");
+    await click("#split-palette");
+    assert.deepEqual(await palette(), ["t3-code", null]);
+    await click("[data-palette-choice=tide]");
+    await click("[data-theme-choice=light]");
+    assert.deepEqual(await palette(), ["tide", null]);
+    await appearance("light","glass");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
+    // A limit reached and back again is on by default. Warnings are opt-in.
+    assert.equal(await page.inputValue("#alerts"), "limits");
+    await page.selectOption("#alerts","off");
+    assert.deepEqual([(await pref()).alerts_off, (await pref()).alerts], [true, null]);
+    await page.selectOption("#alerts","limits");
+    assert.deepEqual([(await pref()).alerts_off, (await pref()).alerts], [false, null]);
     await page.selectOption("#alerts","20");
+    assert.equal(await page.inputValue("#alerts"), "20");
     await page.selectOption("#interval","0");
     assert.equal(await page.evaluate(() => fixture.prefs.interval_secs),0);
     await page.getByText("Press F5 to check quotas.", {exact:false}).waitFor();
@@ -720,7 +860,7 @@ async function run() {
     await page.emulateMedia({colorScheme:"light"});
     await screenshot("coast-light");
     for (const style of ["compact","rings","blocks","bars"]) {
-      await click("[data-style="+style+"]");
+      await setStyle(style);
       await assertCount(".layout-"+style,4);
       await checkFit();
       if (style === "compact") await screenshot("coast-compact");
@@ -742,7 +882,7 @@ async function run() {
     await action("focus-quotas");
     assert.equal((await pref()).reset_clock,false);
     assert.equal((await pref()).focus_quotas,false);
-    await assertCount(".quota",10);
+    await assertCount(".quota",9);
     for (const [phase, reading] of [
       ["ready",{...fresh,synced_at:"2026-11-09T07:29:00Z"}],
       ["error",fresh], ["missing",fresh],
@@ -969,7 +1109,7 @@ async function run() {
     await action("restore");
     await expanded();
     await action("back");
-    await checkLogos(".provider",["claude.svg","codex.png","codex.png","grok.png","antigravity.svg"]);
+    await checkLogos(".provider > .line",["claude.svg","codex.png","codex.png","grok.png","antigravity.svg"]);
     assert.match(await workRow.innerText(),/Codex · Work/);
     assert.match(await workRow.innerText(),/45.50 credits/);
     assert.match(await page.locator(".provider[data-open=codex]").innerText(),/Codex · Personal/);
@@ -1021,12 +1161,12 @@ async function run() {
     await assertCount("[data-act=add-account]",0);
     await show("overview");
     await assertCount(".provider",8);
-    await checkLogos(".provider",allLogos.flatMap(f => [f,f]));
+    await checkLogos(".provider > .line",allLogos.flatMap(f => [f,f]));
     await assertCount(".provider[data-open=claude] .balance-summary",1);
     await assertCount(".provider[data-open=claude] .credit-summary",1);
     await assertCount(".provider[data-open=claude-101] :is(.balance-summary,.credit-summary)",0);
     assert.match(await page.locator(".provider[data-open=grok-102] .balance-summary").innerText(),/\$3\.00/);
-    await assertCount(".provider[data-open=antigravity-103] .quota",4);
+    await assertCount(".provider[data-open=antigravity-103] .quota",3);
     await screenshot("subscriptions");
     await action("resets");
     await page.getByText("Claude API credits · Default").waitFor();
@@ -1084,6 +1224,115 @@ async function run() {
     await action("minimize");
     await compact("subscriptions-minimized");
     await checkLogos(".restore", allLogos);
+
+    // Hold my place: one line when a limit stops you, handed back with the app.
+    await page.setViewportSize({width:416,height:680});
+    await page.reload();
+    await page.waitForSelector(".provider");
+    const changed = () => page.evaluate(() => fixture.events["roomleft://changed"]());
+    const codexCard = page.locator(".provider[data-open=codex]");
+    await codexCard.click();
+    const noteField = page.locator("#place-note");
+    await page.getByRole("region", {name:"Hold my place"}).getByText("You get it back the moment Codex is.").waitFor();
+    await action("save-note");
+    assert.equal(await page.evaluate(() => fixture.noteCalls), undefined, "an empty line holds nothing");
+    await noteField.fill("step 3 of the migration");
+    await noteField.evaluate(field => field.setSelectionRange(4, 4));
+    await changed();
+    assert.deepEqual(await noteField.evaluate(field => [field.value, document.activeElement === field, field.selectionStart]),
+      ["step 3 of the migration", true, 4], "a redraw while typing keeps the words and the caret");
+    await noteField.press("Enter");
+    const holding = page.getByRole("region", {name:"Holding your place"});
+    await holding.getByText("step 3 of the migration").waitFor();
+    assert.match(await holding.innerText(), /Written 08:00 · returned when Codex is back/);
+    assert.deepEqual(await page.evaluate(() => fixture.noteCalls), [{provider:"codex", text:"step 3 of the migration"}]);
+    await screenshot("place-page");
+    await crop("place", ".ways-panel", ".hold-panel");
+    await action("edit-note");
+    assert.equal(await noteField.inputValue(), "step 3 of the migration");
+    await noteField.fill("something else");
+    await page.keyboard.press("Escape");
+    await holding.getByText("step 3 of the migration").waitFor();
+    await action("back");
+    assert.deepEqual(await wayTexts(), ["Wait 48m · free", "Antigravity · 100%", "step 3 of the migration"]);
+    assert.ok(await waysFit(), "a held note fits beside the other ways");
+    await assertCount(".held-note", 0);
+    // Past the reset with no fresh reading, nothing says the app is back.
+    const codexState = await page.evaluate(() => structuredClone(fixture.view.providers[1]));
+    await page.evaluate(() => {
+      const codex = fixture.view.providers[1];
+      Object.assign(codex, {availability:"unknown", status:"Awaiting new reading", blocked_until:null, lead:[]});
+      codex.limits[0] = {...codex.limits[0], state:"expired", left:null, value:"—", countdown:null, reached:false, severity:null};
+      return fixture.events["roomleft://changed"]();
+    });
+    assert.match(await page.locator(".held-note:not(.back)").innerText(), /Holding your place\s*step 3 of the migration/);
+    assert.doesNotMatch((await page.locator(".summary").allInnerTexts()).join(), /note/);
+    // A fresh reading shows Codex usable, and Room Left has handed the note back.
+    await page.evaluate(() => {
+      const codex = fixture.view.providers[1];
+      Object.assign(codex, {availability:"ready", status:"just now"});
+      codex.limits[0] = {...codex.limits[0], state:"live", left:100, value:"100% left", countdown:"4h 59m", severity:"healthy",
+        resets_at:new Date(Date.parse(fixture.view.now) + 299 * 60000).toISOString()};
+      fixture.view.notes.codex.returned_at = fixture.view.now;
+      return fixture.events["roomleft://changed"]();
+    });
+    assert.match(await page.locator(".held-note.back").innerText(), /You were here\s*step 3 of the migration/);
+    await assertCount(".ways", 0);
+    assert.deepEqual(await page.locator(".summary").allInnerTexts(), ["Grok nearly out · 9% · 1d 5h", "Codex is back · you left a note"]);
+    await screenshot("place-back-page");
+    await crop("place-back", ".horizon", ".provider[data-open=codex]");
+    await click(".summary[data-jump=codex]");
+    const here = page.getByRole("region", {name:"You were here"});
+    assert.match(await here.innerText(), /step 3 of the migration[\s\S]*Written 08:00 · Codex came back 08:00/);
+    await action("copy-note");
+    await here.getByRole("button", {name:"Copied"}).waitFor();
+    await action("clear-note");
+    await assertCount(".hold-panel", 0);
+    assert.deepEqual(await page.evaluate(() => fixture.noteCalls.at(-1)), {provider:"codex", text:""});
+    await action("back");
+    await assertCount(".held-note", 0);
+    await page.evaluate(saved => {
+      Object.assign(fixture.view.providers[1], saved);
+      return fixture.events["roomleft://changed"]();
+    }, codexState);
+    assert.deepEqual(await wayTexts(), ["Wait 48m · free", "Antigravity · 100%", "Hold my place"]);
+
+    // Money beyond the plan has its own shelf, and reaches the card only when it moves.
+    await assertCount(".spend-summary", 0);
+    await click(".provider[data-open=grok]");
+    const beyond = page.getByRole("region", {name:"Beyond the plan"});
+    assert.match(await beyond.innerText(), /Additional usage\s+\$0\.00 spent\s+Count restarts Dec 1 00:00 · in 21d\s+Top-ups use a saved payment method/);
+    assert.ok(await page.evaluate(() => {
+      const top = selector => document.querySelector(selector).getBoundingClientRect().top;
+      return top(".balance-panel") < top(".spend-panel");
+    }), "what is left, then what was spent");
+    await page.evaluate(() => {
+      Object.assign(fixture.view.providers[2].spend[0], {value:"$3.20 spent", notable:true});
+      return fixture.events["roomleft://changed"]();
+    });
+    await assertCount(".spend-panel .fact.notable", 1);
+    await screenshot("spend-page");
+    await crop("spend", ".balance-panel", ".spend-panel");
+    await action("back");
+    const spent = page.locator(".provider[data-open=grok] .spend-summary");
+    assert.equal((await spent.innerText()).replace(/\s+/g, " ").trim(), "Additional usage $3.20 spent");
+    assert.match(await spent.getAttribute("title"), /Grok · Additional usage · \$3\.20 spent · Count restarts/);
+    assert.equal(await page.locator(".provider[data-open=grok] .balance-summary").innerText(), "$12.50 prepaid", "spent and left are never merged");
+    await screenshot("spend-overview");
+    // More events than three rows can hold: none is drawn over another, and none is dropped.
+    await page.evaluate(() => {
+      const now = Date.parse(fixture.view.now);
+      fixture.view.resets = [50, 52, 54, 56, 58, 60].map((minutes, i) => ({at:new Date(now + minutes * 60000).toISOString(),
+        provider:["claude","codex","grok","antigravity"][i % 4], what:"App " + i, when:"", restores:false}));
+      return fixture.events["roomleft://changed"]();
+    });
+    await action("resets");
+    const crowded = page.getByRole("region", {name:"Next 24 hours"}).locator(".stop");
+    assert.deepEqual(await crowded.evaluateAll(stops => [stops.length, stops.reduce((n, stop) => n + stop.title.split("\n").length, 0),
+      stops.at(-2).innerText, stops.every((a, i) => stops.slice(i + 1).every(b => {
+        const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+        return p.right <= q.left || q.right <= p.left || p.bottom <= q.top || q.bottom <= p.top;
+      }))]), [4, 7, "+3", true]);
     assert.deepEqual(errors,[]);
     console.log("Flyout smoke tests passed.");
   } finally { await browser.close(); }

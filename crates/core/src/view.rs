@@ -70,7 +70,7 @@ pub struct LimitView {
     pub countdown: Option<String>,
     /// Where an even burn would leave this limit now, in percent. The meter's tick.
     pub tick: Option<f64>,
-    /// "On pace · 21% left, 22% expected".
+    /// "On pace · 21% left, 22% expected", "Rest 1d 11h to be back on pace · 18% left, 39% expected".
     pub pace: Option<String>,
     /// "About 13% a day until reset".
     pub budget: Option<String>,
@@ -149,6 +149,106 @@ fn balance_view(balance: CreditBalance) -> Option<BalanceView> {
     Some(BalanceView { label, unit, value, exact })
 }
 
+/// Money beyond the plan: what was spent, what caps it, what the usage runs on.
+/// Its own shelf, never added to a percentage or to a credit balance.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SpendView {
+    /// "Additional usage", "Your spend limit", "Usage runs on".
+    pub label: String,
+    /// "$3.20 spent", "Reached", "Your subscription".
+    pub value: String,
+    pub lines: Vec<String>,
+    /// Worth a line on the overview: money is being spent, or a cap stops use.
+    pub notable: bool,
+}
+
+fn usd(cents: u64) -> String {
+    format!("${}.{:02}", format::grouped((cents / 100) as i64), cents % 100)
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn spend_views(reading: &Reading, at: Moment) -> Vec<SpendView> {
+    let mut shelf = Vec::new();
+    if let Some(source) = &reading.runs_on {
+        shelf.push(SpendView {
+            label: "Usage runs on".into(),
+            value: capitalised(source),
+            lines: vec![],
+            // Anything but the subscription is worth knowing about at a glance.
+            notable: !source.to_lowercase().contains("subscription"),
+        });
+    }
+    if let Some(extra) = &reading.extra {
+        let state = extra.state.as_deref().map(capitalised);
+        let mut lines = Vec::new();
+        let value = match (extra.spent_usd_cents, &state, extra.enabled) {
+            (Some(cents), ..) => {
+                lines.extend(state.iter().map(|state| format!("Status · {state}")));
+                if extra.enabled == Some(false) {
+                    lines.push("Switched off now".into());
+                }
+                format!("{} spent", usd(cents))
+            }
+            (None, Some(state), _) => state.clone(),
+            (None, None, Some(false)) => "Off".to_string(),
+            (None, None, Some(true)) => "On".to_string(),
+            (None, None, None) => "Capped".to_string(),
+        };
+        lines.extend(extra.cap_usd_cents.map(|cap| format!("Cap · {}", usd(cap))));
+        if let Some(reset) = extra.resets_at.filter(|reset| *reset > at.now) {
+            lines.push(format!("Count restarts {}", at.when(reset)));
+        }
+        if extra.saved_payment {
+            lines.push("Top-ups use a saved payment method".into());
+        }
+        shelf.push(SpendView {
+            label: "Additional usage".into(),
+            value,
+            lines,
+            notable: extra.spent_usd_cents.is_some_and(|cents| cents > 0) || state.is_some(),
+        });
+    }
+    if let Some(limit) = reading.spend_limit {
+        let value = match (limit.reached, limit.left) {
+            (true, _) => "Reached".to_string(),
+            (false, Some(left)) => format!("{}% left", percent(left)),
+            (false, None) => "Set by your workspace".to_string(),
+        };
+        let lines = if limit.reached {
+            vec!["Your workspace caps what one person can spend. Its owner can raise it.".into()]
+        } else {
+            vec![]
+        };
+        shelf.push(SpendView { label: "Your spend limit".into(), value, lines, notable: limit.reached });
+    }
+    if let Some(refusal) = reading.refusal {
+        let (value, line) = match refusal {
+            Refusal::OwnerCredits => ("Credits used up", "Add credits in your workspace settings."),
+            Refusal::MemberCredits => ("Credits used up", "Ask your workspace owner to add credits."),
+            Refusal::OwnerUsageLimit => {
+                ("Usage limit reached", "Raise the limit in your workspace settings.")
+            }
+            Refusal::MemberUsageLimit => {
+                ("Usage limit reached", "Ask your workspace owner to raise the limit.")
+            }
+        };
+        shelf.push(SpendView {
+            label: "Workspace".into(),
+            value: value.into(),
+            lines: vec![line.into()],
+            notable: true,
+        });
+    }
+    shelf
+}
+
 /// Credits that can be used manually, separate from scheduled quota refills.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResetCreditsView {
@@ -183,9 +283,13 @@ pub struct ProviderView {
     /// None means unreported or unconfirmed. A reported zero is meaningful.
     pub reset_credits: Option<ResetCreditsView>,
     pub balance: Option<BalanceView>,
+    /// Money beyond the plan. Empty when the provider says nothing about it.
+    pub spend: Vec<SpendView>,
     pub facts: Vec<Fact>,
     /// When a block lifts. `None` while blocked means the reset time is unknown.
     pub blocked_until: Option<DateTime<Utc>>,
+    /// The same moment as a local clock time for a headline: "19:58", "Mon 11:00".
+    pub back_at: Option<String>,
     pub activity: Vec<ActivityPeriod>,
     pub activity_note: Option<String>,
 }
@@ -430,14 +534,25 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
     let balance = fresh.and_then(|r| r.credits).and_then(balance_view);
     let reset_credits =
         fresh.and_then(|r| r.spare_resets.as_ref()).and_then(|s| reset_credits(s, at));
+    let spend = fresh.map(|r| spend_views(r, at)).unwrap_or_default();
+    // A workspace that is out of credits is not waiting for a window to refill.
+    let refusal = fresh.and_then(|r| r.refusal).filter(|_| availability == Availability::Blocked);
 
     let mut lead = Vec::new();
     if availability == Availability::Blocked {
-        let what = account_reached
-            .iter()
-            .max_by_key(|l| l.resets_at)
-            .map(|l| format!("{} limit reached", short_label(l)))
-            .unwrap_or_else(|| "Limit reached".into());
+        let what = match refusal {
+            Some(Refusal::OwnerCredits | Refusal::MemberCredits) => {
+                "Workspace credits used up".to_string()
+            }
+            Some(Refusal::OwnerUsageLimit | Refusal::MemberUsageLimit) => {
+                "Workspace usage limit reached".to_string()
+            }
+            None => account_reached
+                .iter()
+                .max_by_key(|l| l.resets_at)
+                .map(|l| format!("{} limit reached", short_label(l)))
+                .unwrap_or_else(|| "Limit reached".into()),
+        };
         lead.push(what);
         lead.push(match blocked_until {
             Some(until) => format!("Resets {}", at.when(until)),
@@ -483,8 +598,10 @@ fn provider_view(state: &ProviderState, at: Moment) -> ProviderView {
         limits,
         reset_credits,
         balance,
+        spend,
         facts,
         blocked_until,
+        back_at: blocked_until.map(|until| clock(until, at.now, at.offset)),
         activity: reading.map(|r| r.activity.clone()).unwrap_or_default(),
         activity_note: reading.and_then(|r| r.activity_note.clone()),
     }
@@ -516,7 +633,11 @@ fn limit_view(window: &LimitWindow, stale: bool, siblings: bool, at: Moment) -> 
         (true, Some(reset), Some(length)) => pace(window.used, reset, length, at.now),
         _ => None,
     };
-    let pace_text = standing.filter(|p| !p.early).zip(left).map(|(p, left)| pace_sentence(p, left));
+    let pace_text = standing
+        .filter(|p| !p.early)
+        .zip(left)
+        .zip(window.length_secs)
+        .map(|((p, left), length)| pace_sentence(p, left, length));
 
     // What an even spend from here to the reset would allow. Worth saying for a
     // limit that lasts days; for a 5-hour window it is noise.
@@ -552,11 +673,14 @@ fn limit_view(window: &LimitWindow, stale: bool, siblings: bool, at: Moment) -> 
     }
 }
 
-fn pace_sentence(pace: Pace, left: f64) -> String {
+/// The gap from an even burn in the window's own time, because hours are
+/// something a person can act on and percentage points are not.
+fn pace_sentence(pace: Pace, left: f64, length_secs: i64) -> String {
+    let time = countdown((pace.gap.abs() / 100.0 * length_secs as f64) as i64);
     let lead = match pace.standing {
-        Standing::Slower => "Using less than an even pace",
-        Standing::Even => "On pace",
-        Standing::Faster => "Using faster than an even pace",
+        Standing::Slower => format!("{time} to spare"),
+        Standing::Even => "On pace".to_string(),
+        Standing::Faster => format!("Rest {time} to be back on pace"),
     };
     format!("{lead} · {}% left, {}% expected", percent(left), pace.even_left.round())
 }
@@ -673,6 +797,59 @@ fn summarise(providers: &[ProviderView], at: Moment) -> (String, String, String)
         }
     };
     (headline, subline, tally)
+}
+
+/// How much general-purpose room an app has. An account-wide limit decides it.
+/// Pools are alternatives, so without one the best pool counts.
+fn room(provider: &ProviderView) -> Option<f64> {
+    let live = || {
+        provider
+            .limits
+            .iter()
+            .filter(|l| l.state == LimitState::Live)
+            .filter_map(|l| l.left.map(|left| (l, left)))
+    };
+    let account = live().filter(|(l, _)| l.scope == Scope::Account).map(|(_, left)| left);
+    if let Some(tightest) = account.reduce(f64::min) {
+        return Some(tightest);
+    }
+    let mut pools: Vec<(&str, f64)> = Vec::new();
+    for (limit, left) in live() {
+        if let Scope::Pool(name) = &limit.scope {
+            match pools.iter_mut().find(|(pool, _)| pool == name) {
+                Some(pool) => pool.1 = pool.1.min(left),
+                None => pools.push((name, left)),
+            }
+        }
+    }
+    let best_pool = pools.into_iter().map(|(_, left)| left).reduce(f64::max);
+    best_pool.or_else(|| live().map(|(_, left)| left).reduce(f64::max))
+}
+
+/// One line for a shell prompt or a status bar: each tracked app with the
+/// figure that decides whether it can be used. Plain ASCII, so it survives any
+/// console code page. "?" keeps the rule that an old reading proves nothing.
+pub fn status_line(view: &View) -> String {
+    if view.providers.is_empty() {
+        return "Room Left: no apps tracked".into();
+    }
+    let apps: Vec<String> = view
+        .providers
+        .iter()
+        .map(|p| {
+            let figure = match (p.availability, &p.back_at, room(p)) {
+                (Availability::Blocked, Some(back), _) => format!("back {back}"),
+                (Availability::Blocked, None, _) => "out".to_string(),
+                (Availability::Ready | Availability::Partial, _, Some(left)) => {
+                    let mark = if Severity::of(left) == Severity::Critical { "!" } else { "" };
+                    format!("{}%{mark}", percent(left))
+                }
+                _ => "?".to_string(),
+            };
+            format!("{} {figure}", p.name.replace(" · ", "/"))
+        })
+        .collect();
+    apps.join(" | ")
 }
 
 /// A limit's name in the list of resets, where the provider is already named.
@@ -893,6 +1070,23 @@ mod tests {
         )
     }
 
+    #[test]
+    fn pace_is_worded_as_time_a_person_can_act_on() {
+        const WEEK: i64 = 604_800;
+        // 61% of the week gone with 18% left is 21 points short, or 1d 11h of a week.
+        let fable = window("weekly:fable", Scope::Model("Fable".into()), 82.0, Some(WEEK * 39 / 100));
+        let session = window("session", Scope::Account, 32.0, Some(18_000 * 37 / 100));
+        let view = show(vec![state(ProviderId::Claude, vec![session, fable], 60)]);
+        let limits = &view.providers[0].limits;
+        assert_eq!(limits[0].pace.as_deref(), Some("1h 33m to spare · 68% left, 37% expected"));
+        assert_eq!(
+            limits[1].pace.as_deref(),
+            Some("Rest 1d 11h to be back on pace · 18% left, 39% expected")
+        );
+        // The header names the tight limit with the same advice.
+        assert_eq!(view.subline, "Fable · 18% left · Rest 1d 11h to be back on pace");
+    }
+
     /// A mix of usable and blocked accounts.
     #[test]
     fn answers_the_four_questions_at_a_glance() {
@@ -916,6 +1110,8 @@ mod tests {
         assert_eq!(codex.status, "Limit reached");
         assert_eq!(codex.lead[0], "5-hour limit reached");
         assert_eq!(codex.lead[1], "Resets in 58m · 19:58");
+        assert_eq!(codex.back_at.as_deref(), Some("19:58"));
+        assert_eq!(claude.back_at, None);
         assert_eq!(codex.lead[2], "Your quota refills before any reset credits expire.");
         assert_eq!(codex.limits[0].countdown.as_deref(), Some("58m"));
         assert_eq!(codex.limits[1].value, "69% left");
@@ -944,6 +1140,80 @@ mod tests {
         assert_eq!(usd.exact, usd.value);
         assert_eq!(usd.unit, "prepaid");
         assert_eq!(balance_view(CreditBalance::PrepaidUsdCents(0)).unwrap().value, "$0.00");
+    }
+
+    #[test]
+    fn money_beyond_the_plan_has_its_own_shelf_and_is_notable_only_when_it_moves() {
+        let mut grok = grok_blocked();
+        let reading = grok.reading.as_mut().unwrap();
+        reading.credits = Some(CreditBalance::PrepaidUsdCents(1250));
+        reading.extra = Some(ExtraUsage {
+            spent_usd_cents: Some(0),
+            cap_usd_cents: None,
+            enabled: None,
+            resets_at: Some(now() + Duration::days(20)),
+            state: None,
+            saved_payment: true,
+        });
+        let mut claude = claude();
+        claude.reading.as_mut().unwrap().runs_on = Some("your subscription".into());
+        let view = show(vec![grok.clone(), claude.clone()]);
+        let shelf = &view.providers[0].spend;
+        assert_eq!(shelf.len(), 1);
+        assert_eq!((shelf[0].label.as_str(), shelf[0].value.as_str()), ("Additional usage", "$0.00 spent"));
+        assert_eq!(shelf[0].lines, ["Count restarts Jan 1 19:00 · in 20d", "Top-ups use a saved payment method"]);
+        assert!(!shelf[0].notable);
+        // Dollars spent stay apart from the prepaid dollars that are left.
+        assert_eq!(view.providers[0].balance.as_ref().unwrap().value, "$12.50");
+        let runs = &view.providers[1].spend[0];
+        assert_eq!((runs.label.as_str(), runs.value.as_str(), runs.notable), ("Usage runs on", "Your subscription", false));
+
+        let extra = grok.reading.as_mut().unwrap().extra.as_mut().unwrap();
+        extra.spent_usd_cents = Some(123_456);
+        extra.state = Some("limit reached".into());
+        extra.resets_at = Some(now() - Duration::minutes(1));
+        claude.reading.as_mut().unwrap().runs_on = Some("extra usage".into());
+        let view = show(vec![grok.clone(), claude]);
+        let paid = &view.providers[0].spend[0];
+        assert_eq!(paid.value, "$1,234.56 spent");
+        assert_eq!(paid.lines, ["Status · Limit reached", "Top-ups use a saved payment method"]);
+        assert!(paid.notable && view.providers[1].spend[0].notable);
+        // A cap is named beside what was spent. Off, with nothing spent, is one quiet word.
+        let extra = grok.reading.as_mut().unwrap().extra.as_mut().unwrap();
+        *extra = ExtraUsage { cap_usd_cents: Some(5000), enabled: Some(false), state: None, ..extra.clone() };
+        let capped = &show(vec![grok.clone()]).providers[0].spend[0];
+        assert_eq!(capped.lines[..2], ["Switched off now", "Cap · $50.00"]);
+        let extra = grok.reading.as_mut().unwrap().extra.as_mut().unwrap();
+        *extra = ExtraUsage { spent_usd_cents: None, cap_usd_cents: None, saved_payment: false, ..extra.clone() };
+        let off = &show(vec![grok.clone()]).providers[0].spend[0];
+        assert_eq!((off.value.as_str(), off.lines.len(), off.notable), ("Off", 0, false));
+        // Like a balance, it is not shown from a reading that can no longer be trusted.
+        grok.reading.as_mut().unwrap().observed_at = now() - Duration::minutes(16);
+        assert!(show(vec![grok]).providers[0].spend.is_empty());
+    }
+
+    #[test]
+    fn a_workspace_reason_replaces_the_limit_that_did_not_run_out() {
+        let mut codex = codex_blocked();
+        let reading = codex.reading.as_mut().unwrap();
+        reading.windows[0].used = 40.0;
+        reading.refusal = Some(Refusal::MemberCredits);
+        reading.spend_limit = Some(SpendLimit { reached: true, left: None });
+        let view = show(vec![codex.clone()]);
+        let app = &view.providers[0];
+        assert_eq!(app.availability, Availability::Blocked);
+        assert_eq!(app.lead[..2], ["Workspace credits used up", "Reset time unavailable"]);
+        let shelf: Vec<(&str, &str, bool)> =
+            app.spend.iter().map(|s| (s.label.as_str(), s.value.as_str(), s.notable)).collect();
+        assert_eq!(shelf, [("Your spend limit", "Reached", true), ("Workspace", "Credits used up", true)]);
+        assert_eq!(app.spend[1].lines, ["Ask your workspace owner to add credits."]);
+        // The reason explains a block. It never causes one.
+        codex.reading.as_mut().unwrap().usage_allowed = Some(true);
+        codex.reading.as_mut().unwrap().spend_limit = Some(SpendLimit { reached: false, left: Some(40.6) });
+        let app = &show(vec![codex]).providers[0];
+        assert_eq!(app.availability, Availability::Ready);
+        assert!(app.lead.is_empty());
+        assert_eq!(app.spend[0].value, "40% left");
     }
 
     #[test]
@@ -1228,6 +1498,31 @@ mod tests {
         assert!(view.resets[0].restores);
         assert!(!view.resets[1].restores);
         assert_eq!(view.resets[0].when, "in 58m · 19:58");
+    }
+
+    #[test]
+    fn the_status_line_is_one_plain_line_that_never_overstates() {
+        let mut grok = state(ProviderId::Grok, vec![window("weekly", Scope::Account, 91.0, Some(DAY))], 30);
+        let view = show(vec![claude(), codex_blocked(), grok.clone(), antigravity()]);
+        // Claude's account week, not its tighter Fable limit. Antigravity's best pool.
+        assert_eq!(status_line(&view), "Claude 36% | Codex back 19:58 | Grok 9%! | Antigravity 100%");
+        assert!(status_line(&view).is_ascii());
+        // A nickname keeps the line in ASCII. An old reading is a question mark, not a number.
+        grok.reading.as_mut().unwrap().observed_at = now() - Duration::minutes(16);
+        let named = present_named(
+            &Snapshot { revision: 1, providers: vec![grok_blocked(), grok] },
+            now(),
+            bangkok(),
+            |_| "Grok · Work".to_string(),
+        );
+        assert_eq!(status_line(&named), "Grok/Work back Tue 19:00 | Grok/Work ?");
+        let unknown_reset = show(vec![state(
+            ProviderId::Codex,
+            vec![window("weekly", Scope::Account, 100.0, None)],
+            30,
+        )]);
+        assert_eq!(status_line(&unknown_reset), "Codex out");
+        assert_eq!(status_line(&show(vec![])), "Room Left: no apps tracked");
     }
 
     #[test]

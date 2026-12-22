@@ -50,6 +50,32 @@ struct Limits {
     secondary: Option<Window>,
     credits: Option<Value>,
     plan_type: Option<String>,
+    // Read leniently: none of these may cost the percentage limits.
+    individual_limit: Option<Value>,
+    spend_control_reached: Option<Value>,
+    rate_limit_reached_type: Option<Value>,
+}
+
+/// A workspace can cap what one person spends. Reported with the limits.
+fn spend_limit(limits: &Limits) -> Option<SpendLimit> {
+    let reached = limits.spend_control_reached.as_ref().and_then(Value::as_bool) == Some(true);
+    let cap = limits.individual_limit.as_ref().filter(|cap| cap.is_object());
+    let left = cap
+        .and_then(|cap| cap.get("remainingPercent"))
+        .and_then(Value::as_f64)
+        .filter(|left| (0.0..=100.0).contains(left));
+    (reached || cap.is_some()).then_some(SpendLimit { reached, left })
+}
+
+/// The app server names why usage stopped. An ordinary limit needs no word here.
+fn refusal(limits: &Limits) -> Option<Refusal> {
+    match limits.rate_limit_reached_type.as_ref()?.as_str()? {
+        "workspace_owner_credits_depleted" => Some(Refusal::OwnerCredits),
+        "workspace_member_credits_depleted" => Some(Refusal::MemberCredits),
+        "workspace_owner_usage_limit_reached" => Some(Refusal::OwnerUsageLimit),
+        "workspace_member_usage_limit_reached" => Some(Refusal::MemberUsageLimit),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize)]
@@ -199,6 +225,8 @@ pub fn read(response: &Value, now: DateTime<Utc>) -> Result<Reading, ReadError> 
         plan: main.plan_type.as_deref().map(plan_name),
         credits,
         spare_resets,
+        spend_limit: spend_limit(&main),
+        refusal: refusal(&main),
         usage_allowed: answer.ordinary_usage_allowed,
         ..Reading::new(now, windows)
     })
@@ -272,6 +300,35 @@ mod tests {
         assert_eq!(spare.count, 2);
         assert_eq!(spare.next_expiry(), Some("2026-12-12T22:11:59Z".parse().unwrap()));
         assert_eq!(spare.expiries.len(), 2);
+        // An ordinary limit on a personal plan: no spend limit, no workspace reason.
+        assert_eq!((reading.spend_limit, reading.refusal), (None, None));
+    }
+
+    #[test]
+    fn a_workspace_spend_limit_and_its_reason_are_read_without_risking_the_limits() {
+        let with = |cap: Value, reached: Value, kind: Value| {
+            let mut response = fixture();
+            let limits = &mut response["result"]["rateLimits"];
+            limits["individualLimit"] = cap;
+            limits["spendControlReached"] = reached;
+            limits["rateLimitReachedType"] = kind;
+            let reading = read(&response, now()).unwrap();
+            assert_eq!(reading.windows.len(), 2);
+            (reading.spend_limit, reading.refusal)
+        };
+        let cap = json!({"unit": "credits", "limit": 500, "used": 300, "remainingPercent": 40});
+        assert_eq!(
+            with(cap.clone(), json!(false), json!("workspace_member_credits_depleted")),
+            (Some(SpendLimit { reached: false, left: Some(40.0) }), Some(Refusal::MemberCredits))
+        );
+        assert_eq!(
+            with(Value::Null, json!(true), json!("workspace_owner_usage_limit_reached")),
+            (Some(SpendLimit { reached: true, left: None }), Some(Refusal::OwnerUsageLimit))
+        );
+        // A percentage outside 0 to 100 is not a percentage Room Left can show.
+        let odd = json!({"remainingPercent": 0.4e9});
+        assert_eq!(with(odd, json!("yes"), json!(7)).0, Some(SpendLimit { reached: false, left: None }));
+        assert_eq!(with(json!("x"), Value::Null, json!("something_new")), (None, None));
     }
 
     #[test]

@@ -85,6 +85,20 @@ On Windows, open **Settings → Appearance** to follow Windows
 or choose **Light** or **Dark**. Turn off **Glass background** for a solid
 surface. The same finish applies to the dashboard, floating widget and button.
 
+Below the mode switch, pick one of fifteen **palettes**. Each chip previews
+its own colors and typeface. Tide is the original. Cockpit, Ledger, Phosphor,
+Sumi, Aurora and Blueprint are Room Left’s own. T3 Code, T3 Chat, Grove,
+Ocean, Ember and Iris match the built-in themes of T3 Code, and Motel and
+Butter complete the set. Turn on **Separate palette for light mode** to keep a
+different one for each appearance. The choice then applies to the appearance
+on screen.
+
+<p align="center"><img src="docs/palettes.png" width="832" alt="The overview in the Cockpit, Ledger, Sumi and Ember palettes with sample readings"></p>
+
+Low, nearly out and out keep the same colors and shapes in every palette. A
+palette whose accent sits close to amber or red, such as Ember, draws healthy
+meters in ink so that its own color never reads as a warning.
+
 Click the small window beside Refresh for a floating **Quota card**.
 Switch between the card and the **Slim strip** with the first button in the
 widget’s controls. Room Left remembers your choice.
@@ -130,6 +144,29 @@ Claude’s balance marks a saved reading.
   Room Left displays them in US dollars.
 - Antigravity reports quotas. Room Left keeps quota percentages, money and
   reset credits separate.
+
+**Credits & resets** opens with the **next 24 hours** on one line: each limit
+that refills, each app that gets its access back and each reset credit that
+lapses. The first hours take the most room, because that is where the
+decisions are. Hover a marker for its time, or click it to open that app.
+
+<p align="center"><img src="docs/day.png" width="416" alt="Next 24 hours with markers for Codex returning, a Claude refill, a lapsing reset credit and an Antigravity refill"></p>
+
+Money spent beyond a plan has its own shelf in an app’s details, **Beyond the
+plan**. It is never added to a balance or to a percentage.
+
+- Grok reports what was spent on additional usage, the cap if one is set,
+  when the count restarts and whether top-ups use a saved payment method.
+  Its state is passed on in Grok’s own word.
+- Codex reports a spend limit when a workspace sets one for you, and says
+  when a workspace is out of credits or has reached its usage limit. Room
+  Left then gives that as the reason, in place of a limit that did not run out.
+- Claude Code says what your usage runs on, which is normally your subscription.
+
+A card on the overview gets a line for this only while money is being spent
+or a cap stops you.
+
+<p align="center"><img src="docs/spend.png" width="416" alt="Grok details with a prepaid balance above additional usage of $3.20 spent, a restart date and a saved payment method"></p>
 
 Hover over the widget for Codex and Grok balances. To keep one visible, open the app's details
 and pin the balance. Your tray percentage stays the same. Unpin to restore
@@ -193,8 +230,9 @@ and [API usage](https://platform.claude.com/spending/api-usage) for requests and
 
 ### Reset credits
 
-A mint ticket on the widget shows your unused reset credits. Hover for the
-next expiry. If you pin a quota or balance, the ticket follows that app.
+A ticket on the widget shows your unused reset credits. Hover for the
+next expiry. On the overview, a credit that expires within 24 hours says how
+many lapse and when. If you pin a quota or balance, the ticket follows that app.
 Open **Credits & resets** or **Codex** to see each expiry in local time, soonest first.
 Credits expiring together share a row.
 
@@ -234,19 +272,37 @@ keep their own countdowns.
 
 ## Pick a quota design
 
-Click the message under the ready count to open the app that needs attention
-or see which limit resets next. Use the column headings to simplify the view.
-Room Left remembers both choices.
+Up to two lines under the ready count say what needs you: an app that is back
+at a known time, then the limit with the least room. One never hides the
+other. Click either to open that app. Use the column headings to simplify the
+view. Room Left remembers both choices.
+
+- An open triangle marks a limit at 30% or less, a filled triangle 10% or
+  less, and a clock a limit that has run out. An app with a tight limit
+  shows the same mark beside its name instead of the ready dot.
+- A limit that has run out shows ticks of time in place of an empty bar: the
+  part of the window already served, then the part still to wait. The card
+  names what you can do for free, which is to wait or to switch to the app
+  with the most room, and offers to [hold your place](#hold-my-place). Its
+  details list each way forward with what it costs.
+- Two or more untouched limits in one pool, such as Antigravity’s Claude and
+  GPT models, share a single line until one of them is used.
+- The picture in the header follows your readings. The tide is the average
+  room across your apps. Each app is a boat, aground while it is blocked. The
+  lamp is lit only when a limit is reached or nearly out, and fog means some
+  readings are old. Hover it for the same in words.
+- The footer shows when the oldest reading on the page was taken.
 
 - Click **All quotas** to switch to [**Lowest only**](docs/focus.png). Each
   app shows the visible live quota with the least room left. Open an app
   to see all its limits. This filter leaves alerts and pins alone.
 - Click **Resets in** to switch from countdowns to **Resets at** in local time.
 
-Use the four icons at the bottom or open **Customize** to choose **Bars**,
-**Blocks**, **Rings** or **Compact**. Each shows the same percentage **left**
-and time to reset. Bars and Blocks also mark the amount you would have left
-at an even pace.
+Open **Customize** to choose **Bars**, **Blocks**, **Rings** or **Compact**.
+Each shows the same percentage **left** and time to reset. Bars and Blocks
+also mark the amount you would have left at an even pace. In an app’s
+details the gap is given in time, such as **1h 33m to spare** or **Rest
+1d 11h to be back on pace**.
 
 <p align="center">
   <img src="docs/blocks.png" width="30%" alt="Blocks divide each allowance into tenths">
@@ -276,12 +332,74 @@ at an even pace.
 - **App details** show all reported limits, plan extras such as Codex credits,
   spare resets and Claude activity when available. The chart covers the
   current window only. The dashed line is a steady pace, not a prediction.
-- **Quota alerts** are opt-in for the installed app. Select 10%, 20% or 30%
-  left for a low warning. Room Left also watches for critical levels at 5% and
-  a confirmed refill after a limit was empty. The first reading is silent.
+  The shaded wedge is [where the limit is heading](#where-a-limit-is-heading).
+- **Quota alerts** tell you when an app runs out, with the time it is back,
+  and again when a fresh reading confirms it has returned. These two are on
+  for the installed app unless you choose **Off**. Select 10%, 20% or 30% left
+  to add a warning on the way down, and another at 10%, the same level the
+  filled triangle marks. The first reading is silent. A note you left with
+  **Hold my place** leads the alert that says the app is back.
 - **F5** or **Ctrl+R** refreshes the selected provider or the overview.
   **Esc** goes back or hides Room Left. A provider paused after token use needs
   an individual retry.
+
+### Hold my place
+
+When a limit stops you, open that app and write one line under **Hold my
+place** about what you were doing. Room Left keeps it and hands it back when
+a fresh reading shows the app usable again. The alert that says the app is
+back leads with **You were here**, and the line returns to the app’s card on
+the overview. Open the app and select **Copy** to take the note with you or
+**Done** to dismiss it.
+
+<p align="center">
+  <img src="docs/place.png" width="375" alt="Codex details listing three ways forward above a held note that reads step 3 of the migration">
+  <img src="docs/place-back.png" width="375" alt="The overview after Codex returned, with the note back on its card and a line saying it is waiting">
+</p>
+
+Only a new reading returns a note. A countdown reaching zero never does. If
+the app stops again before you dismiss the note, it is held again. A returned
+note leaves by itself after 24 hours. Notes stay on this PC with your
+preferences.
+
+### Where a limit is heading
+
+Once a window has some history, an app’s **History** chart adds a shaded
+wedge and one sentence. They span two paces you have actually kept: the
+average of the window so far, and the latest stretch, which is an hour of a
+5-hour session or a day of a week. For example, **At your pace it runs out
+between Fri 15:00 and Sat 07:00, before the reset** or **On course to reset
+with 20% to 44% unused**. A limit that could run out early also says so in
+its own row.
+
+<p align="center"><img src="docs/forecast.png" width="416" alt="A history chart with a shaded wedge from the latest reading to the two times the limit would run out"></p>
+
+It is a range and never a promise. Room Left gives no forecast in the first
+twentieth of a window, without enough recorded history, or from a reading
+that is old.
+
+## Status line
+
+`roomleft.exe --status` prints one line from the last saved readings and
+exits. Use it where output is captured, such as a shell prompt or a status bar.
+
+```text
+Claude 43% | Codex back 19:58 | Grok 9%! | Antigravity 61%
+```
+
+Each app shows the figure that decides whether you can use it: its tightest
+account-wide limit, or its best pool when it has none. **back** gives the
+time a blocked app returns and **!** marks 10% or less. **?** means the saved
+reading is too old to vouch for, which is what every app shows while Room
+Left is not running. The command reads two local files. It never starts a
+check, opens a window or wakes the running app, and the line is plain ASCII.
+
+The installer puts the program in `%LOCALAPPDATA%\Room Left`. PowerShell only
+waits for a windowed program inside a pipeline, so keep the `Out-String`:
+
+```powershell
+$room = & "$env:LOCALAPPDATA\Room Left\roomleft.exe" --status | Out-String
+```
 
 ## Readings and privacy
 
@@ -298,7 +416,7 @@ are designed to avoid prompts. If Claude Code or Antigravity reports a model
 turn or token use, Room Left rejects that result and pauses automatic checks for
 that provider. Check your CLI version before retrying.
 
-The readings, preferences and history are stored under
+The readings, preferences, held notes and history are stored under
 `%APPDATA%\io.github.faisalmahdy.sisa`. These files can include private usage
 and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends

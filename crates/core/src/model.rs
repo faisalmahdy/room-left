@@ -215,6 +215,45 @@ pub enum CreditBalance {
     Usage(f64),
 }
 
+/// Spending beyond the plan, as the provider reports it. Money stays apart
+/// from percentages and from credit units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExtraUsage {
+    /// Spent beyond the plan in the provider's current period, in US cents.
+    pub spent_usd_cents: Option<u64>,
+    /// The most that may be spent this way, in US cents, when one is set.
+    #[serde(default)]
+    pub cap_usd_cents: Option<u64>,
+    /// Whether spending beyond the plan is switched on at all.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// When that count starts over.
+    pub resets_at: Option<DateTime<Utc>>,
+    /// The provider's own word for the state of this allowance, unless it is "none".
+    pub state: Option<String>,
+    /// Top-ups draw on a saved payment method.
+    #[serde(default)]
+    pub saved_payment: bool,
+}
+
+/// A spend limit a workspace sets for one person.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SpendLimit {
+    pub reached: bool,
+    /// Percent of the limit left, when the provider reports it.
+    pub left: Option<f64>,
+}
+
+/// Why usage is refused, when it is not an ordinary limit running out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    OwnerCredits,
+    MemberCredits,
+    OwnerUsageLimit,
+    MemberUsageLimit,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub observed_at: DateTime<Utc>,
@@ -238,6 +277,15 @@ pub struct Reading {
     /// How the usage divides between the provider's products, in percent.
     #[serde(default)]
     pub split: Vec<ActivityItem>,
+    #[serde(default)]
+    pub extra: Option<ExtraUsage>,
+    #[serde(default)]
+    pub spend_limit: Option<SpendLimit>,
+    #[serde(default)]
+    pub refusal: Option<Refusal>,
+    /// What the provider says the usage runs on, in its words: "your subscription".
+    #[serde(default)]
+    pub runs_on: Option<String>,
 }
 
 impl Reading {
@@ -252,6 +300,10 @@ impl Reading {
             spare_resets: None,
             usage_allowed: None,
             split: vec![],
+            extra: None,
+            spend_limit: None,
+            refusal: None,
+            runs_on: None,
         }
     }
 }

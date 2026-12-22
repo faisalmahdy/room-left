@@ -226,6 +226,7 @@ impl Engine {
         let mut settings = inner.settings.clone();
         settings.accounts.extra.retain(|a| a.id != id);
         settings.off.retain(|other| *other != id);
+        settings.notes.remove(&id);
         let display = &mut settings.display;
         display.order.retain(|other| *other != id);
         display.hidden.retain(|quota| quota.provider != id);

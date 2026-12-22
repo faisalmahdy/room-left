@@ -124,10 +124,21 @@ pub fn parse_report(text: &str, now: DateTime<Utc>, local: FixedOffset) -> Readi
     let mut activity: Vec<ActivityPeriod> = Vec::new();
     let mut activity_note = None;
     let mut note_next = false;
+    let mut runs_on = None;
 
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() {
+            continue;
+        }
+        // "You are currently using your subscription to power your Claude Code usage".
+        if let Some(source) = line
+            .strip_prefix("You are currently using ")
+            .and_then(|rest| rest.split_once(" to power "))
+            .map(|(source, _)| source.trim())
+            .filter(|source| !source.is_empty() && source.chars().count() <= 60)
+        {
+            runs_on = Some(source.to_string());
             continue;
         }
         if let Some(window) = parse_window(line, now, local) {
@@ -165,7 +176,7 @@ pub fn parse_report(text: &str, now: DateTime<Utc>, local: FixedOffset) -> Readi
         _ => 2,
     });
 
-    Reading { plan: plan(text), activity, activity_note, ..Reading::new(now, windows) }
+    Reading { plan: plan(text), activity, activity_note, runs_on, ..Reading::new(now, windows) }
 }
 
 /// "Current week (Fable): 76% used · resets Dec 14, 11am (Asia/Bangkok)".
@@ -420,6 +431,7 @@ mod tests {
         let reading = read(FIXTURE, "", now, bangkok()).unwrap();
         assert_eq!(reading.observed_at, now);
         assert_eq!(reading.windows.len(), 2);
+        assert_eq!(reading.runs_on.as_deref(), Some("your subscription"));
 
         let weekly = &reading.windows[0];
         assert_eq!(weekly.id, "weekly");
