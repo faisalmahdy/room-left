@@ -68,7 +68,7 @@ After a sign-in or workspace change, tap **Sync now** in manual mode. On an auto
 
 ## Refresh settings
 
-In **Settings → Refresh**, set subscription and device updates separately. Both switches start off. A saved subscription preference carries over. Turning off both cancels the phone's background sync job.
+In **Settings → Refresh**, set subscription and device updates separately. Both switches start off, including after an upgrade from 0.3.1. The old phone schedule only read saved results. Enable it again if you want the phone to request fresh checks. Turning off both cancels the phone's background sync job.
 
 - **Sync now** requests a check from a manual 0.3.2 server. Simultaneous requests and taps within 30 seconds of completion share a result. Older servers and hosts in automatic mode supply their latest snapshot.
 - **Auto-refresh subscriptions** requests updates on open, every five minutes while visible and about every 15 minutes in the background. Android may delay background jobs. This switch can trigger checks even when the server has no schedule of its own.

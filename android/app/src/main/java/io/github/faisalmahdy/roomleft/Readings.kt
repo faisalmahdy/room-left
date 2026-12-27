@@ -122,7 +122,8 @@ object Store {
         appearance(context).edit().putBoolean("claudeWeekly", enabled).apply()
         RoomWidget.refresh(context)
     }
-    fun automatic(context: Context) = prefs(context).getBoolean("automatic", false)
+    // Old "automatic" only fetched a cached feed. Starting provider checks needs a new opt-in.
+    fun automatic(context: Context) = prefs(context).getBoolean("autoSubscriptions", false)
     internal fun devicesAutomatic(context: Context) = prefs(context).getBoolean("devicesAutomatic", false)
     internal fun capacityHost(context: Context) = host(context).takeIf { normalize(it) == it }
 
@@ -142,7 +143,7 @@ object Store {
     }
 
     fun setAutomatic(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("automatic", on).apply()
+        prefs(context).edit().remove("automatic").putBoolean("autoSubscriptions", on).apply()
         SyncJob.schedule(context)
     }
 

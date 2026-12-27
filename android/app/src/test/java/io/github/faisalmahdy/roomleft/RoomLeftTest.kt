@@ -317,6 +317,21 @@ class RoomLeftTest {
         assertTrue(Store.load(app).single().limits.isEmpty())
     }
 
+    @Test fun upgradingSnapshotOnlySyncDoesNotOptIntoRunningProviderChecks() {
+        save()
+        val scheduler = app.getSystemService(JobScheduler::class.java)!!
+        Store.setAutomatic(app, true)
+        assertEquals(1, scheduler.allPendingJobs.size)
+        app.getSharedPreferences("roomleft", Application.MODE_PRIVATE).edit()
+            .remove("autoSubscriptions").putBoolean("automatic", true).apply()
+        RoomWidget().onReceive(app, android.content.Intent(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse(Store.automatic(app))
+        assertFalse(Store.devicesAutomatic(app))
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        assertEquals(host, Store.host(app))
+        assertEquals("codex", Store.load(app).single().id)
+    }
+
     @Test fun schedulesAndCancelsPeriodicChecks() {
         save()
         val scheduler = app.getSystemService(JobScheduler::class.java)!!

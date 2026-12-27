@@ -8,6 +8,19 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // CI checks the large native test runtime against a pinned SHA-256 before Gradle starts.
+        def testRepo = System.getenv('ROOMLEFT_ROBOLECTRIC_REPO')
+        if (testRepo) {
+            exclusiveContent {
+                forRepository {
+                    maven {
+                        url = uri(testRepo)
+                        metadataSources { artifact() }
+                    }
+                }
+                filter { includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.20') }
+            }
+        }
         google()
         mavenCentral()
     }
