@@ -12,13 +12,14 @@ const devicePanel = (() => {
   let activity, activityError, activityBusy = false, sortBy = "memory", more = false;
   let localBusy = false, networkBusy = false, savingLink = false, pendingLink, connectionError = "";
   let selectedId, filter, setup, parent, listTop, copied;
-  let refreshRequested = false;
+  let refreshRequested = false, fleetPage = 0, direct = false, expiry;
   const windows = () => prefs.platform === "windows";
   const busy = () => localBusy || activityBusy || networkBusy || savingLink;
 
-  function reset(from) {
+  function reset(from, id) {
     parent = from;
-    selectedId = null;
+    direct = from === "mini" && !!id;
+    selectedId = id || null;
     filter = "all";
     setup = false;
     more = false;
@@ -91,6 +92,7 @@ const devicePanel = (() => {
       for (const id of points.keys()) {
         if (id !== LOCAL && !next.peers.some(p => p.id === id && p.sample)) points.delete(id);
       }
+      if (!next.error) next.checkedAt = Date.now();
       network = next;
       prefs.devices = next.link;
     } catch {
@@ -105,13 +107,14 @@ const devicePanel = (() => {
 
   function sample() {
     readHere();
-    readActivity();
+    if (active !== "fleet") readActivity();
   }
 
   // Navigating or restoring a widget never initiates a manual check.
   // Reuse the last snapshot in memory until it expires or the app exits.
   function visible(on) {
     const auto = on && !!prefs.devices_auto;
+    if (!on) clearTimeout(expiry);
     if (active === on && !!timer === auto) return;
     // A manual check may finish after the user closes the panel. Keep that
     // snapshot without starting new work or losing a slow network response.
@@ -123,12 +126,12 @@ const devicePanel = (() => {
     localBusy = activityBusy = networkBusy = refreshRequested = false;
     if (!auto) return;
     sample();
-    if (active === "devices") readNetwork();
+    if (active !== "pc") readNetwork();
     let tick = 0;
     timer = setInterval(() => {
       if (savingLink || setup && active === "devices") return;
       sample();
-      if (active === "devices" && ++tick % 2 === 0) readNetwork();
+      if (active !== "pc" && ++tick % 2 === 0) readNetwork();
     }, 5000);
   }
 
@@ -147,7 +150,7 @@ const devicePanel = (() => {
       networkBusy = localBusy = activityBusy = refreshRequested = false;
       for (const id of points.keys()) if (id !== LOCAL) points.delete(id);
       network = {...network, link, peers:(network?.peers || []).map(p => ({...p, sample:null})),
-        error:null, serverAddress:null, sentAt:null, shareError:null};
+        error:null, serverAddress:null, sentAt:null, shareError:null, checkedAt:null};
       filter = "all";
       selectedId = null;
     } catch (e) {
@@ -199,41 +202,78 @@ const devicePanel = (() => {
     const state = live(d) ? "now" : d.online && !d.sample ? "waiting" : "past";
     return `<span class="device-badge ${state}"><i></i>${status(d)}</span>`;
   }
-  function gauge(m, label, tone) {
+  // Use a single scale per table. Keep the available and reserved portions
+  // distinct even on volumes with per-user quotas or a root reserve.
+  const used = m => m.total - (m.free ?? m.available);
+  const reserved = m => (m.free ?? m.available) - m.available;
+  const amount = n => {
+    const value = n / 1024 ** 3;
+    if (value > 0 && value < 0.01) return "<0.01";
+    return Number(value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)).toLocaleString();
+  };
+  const volume = disk => disk.name === "/" ? "Root" : disk.name;
+  function values(m) {
+    return `${size(used(m))} used · ${size(m.available)} free · ${size(m.total)} total` +
+      (reserved(m) ? ` · ${size(reserved(m))} reserved` : "");
+  }
+  function bar(m, label, ram, fresh, swap = false) {
+    const tone = fresh ? swap ? "" : severity(m, ram) : "old";
     return `<span class="space-track ${tone}" role="meter" aria-label="${esc(label)} available" aria-valuemin="0"
-      aria-valuemax="100" aria-valuenow="${ratio(m).toFixed(2)}" aria-valuetext="${esc(size(m.available))} of ${esc(size(m.total))} available">
+      aria-valuemax="100" aria-valuenow="${ratio(m).toFixed(2)}" aria-valuetext="${esc(values(m))}">
       <i style="width:${ratio(m).toFixed(3)}%"></i></span>`;
   }
-  function meterLine(m, label, ram, fresh) {
-    if (!m) return `<span class="device-unavailable" title="${esc(label)} unavailable">—</span>`;
+  function capacityLine(m, label, ram, fresh) {
+    if (!m) return `<span class="capacity-line"><span>${label}</span><small>No reading</small></span>`;
     const tone = fresh ? severity(m, ram) : "old";
-    return `<span class="device-brief ${tone}" title="${esc(label)} · ${esc(percent(m))} · ${size(m.available)} of ${size(m.total)} available">
-      <strong>${size(m.available)}</strong>${gauge(m, label, tone)}</span>`;
+    const title = [label, m.format, values(m)].filter(Boolean).join(" · ");
+    return `<span class="capacity-line ${tone} ${ram ? "ram" : "disk"}" title="${esc(title)}" aria-label="${esc(title)}">
+      <span class="measure-label">${esc(label)}</span>
+      <span class="gauge-pair">${bar(m,label,ram,fresh)}<b>${esc(percent(m))}</b></span>
+      <span>${esc(amount(used(m)))}</span><strong>${esc(amount(m.available))}</strong><span>${esc(amount(m.total))}</span>
+    </span>`;
   }
 
   function deviceRow(d) {
-    const sample = d.sample, disk = scarcest(sample), fresh = live(d);
-    const hint = !d.online ? (d.lastSeen ? `Seen ${age(d.lastSeen)}` : "Disconnected")
-      : d.local ? localError || "Reading counters…" : network?.link ? "Waiting for a report" : "Set up readings";
-    const warning = pressure(d) ? `<span class="device-warning">${icon("low")}Low</span>` : "";
-    const title = `<b title="${esc(d.name)}">${esc(d.name)}</b>`;
-    return `<button class="device-row ${sample ? "sampled" : ""} ${fresh ? "" : "inactive"}" data-act="device-open" data-id="${esc(d.id)}" data-focus="machine-${esc(d.id)}">
-      ${sample ? `<span class="device-title">${symbol(d)}<span>${title}<span class="peer-status">${badge(d)}${warning}
-          ${fresh ? "" : `<small>${age(sample.at)}</small>`}</span></span></span>
-        <span class="device-readings">${meterLine(sample.memory, "RAM", true, fresh)}
-          ${meterLine(disk, disk?.name || "Disk", false, fresh)}</span>${icon("next")}`
-        : `<span class="device-title">${symbol(d)}<span>${title}<small>${esc(platform(d))} · ${esc(hint)}</small></span>${badge(d)}${icon("next")}</span>`}
+    const s = d.sample, fresh = live(d);
+    const attrs = `data-act="device-open" data-id="${esc(d.id)}" data-focus="machine-${esc(d.id)}"`;
+    const name = `<b title="${esc(d.name)}">${esc(d.name)}</b>`;
+    if (!s) {
+      const hint = !d.online ? (d.lastSeen ? `Seen ${age(d.lastSeen)}` : "Disconnected")
+        : d.local ? localError || "Reading counters…" : network?.link ? "Waiting for a report" : "Set up readings";
+      return `<button class="device-row inactive" ${attrs}>
+        <span class="device-title">${symbol(d)}<span>${name}<small>${esc(platform(d))} · ${esc(hint)}</small></span>${badge(d)}${icon("next")}</span>
+      </button>`;
+    }
+    const lowRam = severity(s.memory, true), lowDisk = severity(scarcest(s));
+    const warning = pressure(d) ? `<span class="device-warning">${icon("low")}${lowRam && lowDisk ? "Low" : lowRam ? "Low RAM" : "Low disk"}</span>` : "";
+    const cpu = d.local && activity && Date.now() - activity.checkedAt <= LIVE_MS && Number.isFinite(activity.cpuPercent)
+      ? ` · CPU ${cpuText(activity.cpuPercent)}` : "";
+    const sub = [platform(d) + cpu, fresh ? "" : age(s.at)].filter(Boolean).join(" · ");
+    return `<button class="device-row sampled panel ${fresh ? "" : "inactive"}" ${attrs}>
+      <span class="device-title">${symbol(d)}<span>${name}<small>${esc(sub)}</small></span>
+        ${warning}${badge(d)}${icon("next")}</span>
+      <span class="device-readings capacity-overview">
+        <span class="capacity-line capacity-legend"><span>GiB</span><span>Free %</span><span>Used</span><span>Free</span><span>Total</span></span>
+        ${capacityLine(s.memory,"RAM",true,fresh)}
+        ${s.disks.map(disk => capacityLine(disk,volume(disk),false,fresh)).join("")}
+        ${!s.disks.length ? `<small>${d.os === "iOS" ? "Storage on device only" : "No drives reported"}</small>` : ""}
+      </span>
+      ${d.local && localError ? `<small class="device-error">${esc(localError)}</small>` : ""}
     </button>`;
   }
 
   const cpuText = value => !Number.isFinite(value) ? "—" : value > 0 && value < 0.1 ? "<0.1%" : Number(value.toFixed(1)) + "%";
   const shortStamp = at => at ? new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"}) : "";
-  const latest = () => local?.at || activity?.checkedAt;
-  const readingTime = () => {
-    if (refreshRequested || (!latest() && busy())) return "Checking…";
+  const latest = () => active !== "pc" && network?.checkedAt || local?.at || activity?.checkedAt;
+  const readingTime = (compact = false) => {
+    if (busy() && (refreshRequested || !latest() || !prefs.devices_auto)) return "Checking…";
+    if (active === "fleet" && network?.error) return "Server unavailable";
     const at = latest();
     if (!at) return prefs.devices_auto ? "Automatic" : "Manual";
-    return (localError || Date.now()-at > LIVE_MS ? "Saved · " : prefs.devices_auto ? "Auto · " : "Manual · ") + shortStamp(at);
+    const saved = localError || (active !== "pc" && network?.error) || Date.now() - at > LIVE_MS;
+    const label = saved ? "Saved" : prefs.devices_auto ? "Auto" : "Manual";
+    const time = compact ? new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : shortStamp(at);
+    return label + " · " + time;
   };
 
   function dial(title, value, caption, amount, tone) {
@@ -262,21 +302,10 @@ const devicePanel = (() => {
     return `<span class="capacity-overview">${processor}${space("RAM free",memory,true)}${space(title,disk,false)}</span>`;
   }
 
-  function summary(d) {
-    return `<button class="device-row capacity-card panel" data-act="device-open" data-id="${LOCAL}" data-focus="machine-local">
-      <span class="device-title">${symbol(d)}<span><b>${esc(d.name)}</b><small>${d.sample?.disks.length > 1 ?
-        "Fullest of " + d.sample.disks.length + " drives shown" : esc(platform(d))}</small></span>
-        ${pressure(d) ? `<span class="device-warning">${icon("low")}Low</span>` : ""}${badge(d)}${icon("next")}
-      </span>
-      ${gauges(d)}
-      ${localError ? `<small class="device-error">${esc(localError)}</small>` : ""}
-    </button>`;
-  }
-
   function appList() {
     if (!windows()) return "";
     if (!activity?.apps.length) return activityBusy ? '<p class="hint">Measuring app activity…</p>' :
-      `<p class="hint">${activityError ? "App activity unavailable." : "No app readings."}</p>`;
+      `<p class="hint">${activityError ? "App activity unavailable." : "Refresh Devices to see this PC’s top apps."}</p>`;
     const byCPU = sortBy === "cpu";
     const value = a => (byCPU ? a.cpuPercent : a.memoryBytes) ?? -1;
     const apps = [...activity.apps].sort((a,b) => value(b)-value(a) || b.memoryBytes-a.memoryBytes || a.name.localeCompare(b.name));
@@ -318,27 +347,71 @@ const devicePanel = (() => {
       : startHere(true);
   }
 
+  const machines = () => [here(), ...(network?.peers || [])];
+  const rank = d => d.local ? 0 : pressure(d) ? 1 : live(d) ? 2 : d.sample ? 3 : d.online ? 4 : 5;
+  const least = d => Math.min(...[d.sample?.memory, scarcest(d.sample)].filter(Boolean).map(ratio), 100);
+  const orderedDevices = () => machines().sort((a,b) => rank(a) - rank(b) || (pressure(a) ? least(a) - least(b) : 0));
+  const reported = () => orderedDevices().filter(d => d.sample);
+
+  // Four rows fit in the native 160px widget. A row opens the full list of drives.
+  const PAGE_SIZE = 4;
+  function fleet() {
+    expire();
+    const rows = reported();
+    if (!rows.length || !network) {
+      return `<div class="device-intro compact">${icon("devices")}<span><b>Memory and drives</b>
+        <small>${busy() ? "Checking devices…" : "Read this PC and your linked devices."}</small></span>
+        <button class="action" data-act="device-check" data-focus="device-check" ${disabled(busy())}>Check now</button></div>`;
+    }
+    const pages = Math.ceil(rows.length / PAGE_SIZE);
+    fleetPage = Math.max(0,Math.min(fleetPage,pages-1));
+    const page = rows.slice(fleetPage*PAGE_SIZE, (fleetPage+1)*PAGE_SIZE);
+    const nav = pages > 1 ? `<span class="fleet-pages">
+      ${button("device-prev","Previous devices","next")}${fleetPage+1} / ${pages}${button("device-next","More devices","next")}
+    </span>` : `<span>${rows.length} ${rows.length === 1 ? "reading" : "readings"}</span>`;
+    const value = (m,ram,fresh) => {
+      if (!m) return '<span class="fleet-number">—</span>';
+      const tone = fresh ? severity(m,ram) : "old";
+      const n = ram ? used(m) : m.available;
+      const label = ram ? "" : volume(m).replace(/^Removable /,"Ext ").replace(/^Volume /,"Vol ");
+      return `<span class="fleet-number ${tone}">${label ? `<small>${esc(label)}</small>` : ""}<b>${esc(amount(n))}</b> / ${esc(amount(m.total))}</span>`;
+    };
+    const note = network.error ? "Check connection" : !network.link ? "Connect a server" : "";
+    return `<div class="fleet-body">
+      <div class="fleet-line fleet-legend">${nav}<span>RAM used · GiB</span><span title="Free space on the fullest drive. Open a device for every drive.">Disk free · GiB</span></div>
+      ${page.map(d => {
+        const ram = d.sample.memory, disk = scarcest(d.sample), fresh = live(d);
+        const stamp = fresh ? "" : !d.online ? "Offline" : "Saved";
+        const hint = [d.name, status(d), shortStamp(d.sample.at), ram && `RAM · ${values(ram)}`,
+          disk && `${volume(disk)} · ${values(disk)}`].filter(Boolean).join("\n");
+        return `<button class="fleet-line fleet-device ${fresh ? "" : "inactive"}" data-act="devices" data-id="${esc(d.id)}"
+          data-focus="fleet-${esc(d.id)}" title="${esc(hint)}" aria-label="${esc(hint)}">
+          <span>${pressure(d) ? icon("critical") : symbol(d)}<b>${esc(d.local ? "This PC" : d.name)}</b>${stamp ? `<small>${stamp}</small>` : ""}</span>
+          ${value(ram,true,fresh)}${value(disk,false,fresh)}</button>`;
+      }).join("")}
+      ${page.length < PAGE_SIZE ? `<button class="link fleet-expand" data-act="devices" data-focus="all-devices">${note || "All devices and drives"}${icon("next")}</button>` : ""}
+    </div>`;
+  }
+
   function header(title, subtitle, controls = true) {
     const refresh = button("device-refresh", onMac() ? "Refresh devices (⌘R)" : "Refresh devices (F5)",
       "check", disabled(refreshRequested || savingLink));
     return heading(esc(title), subtitle, (controls ? button("device-setup","Tailscale and sharing","network") +
-      button("mini-devices","Show computer widget","mini") : "") + refresh);
+      button(windows() ? "mini-fleet" : "mini-devices","Show devices widget","mini") : "") + refresh);
   }
 
   function list() {
-    const peers = network?.peers || [], all = [here(), ...peers];
+    const peers = network?.peers || [], all = orderedDevices();
     const counts = {all:all.length, live:all.filter(live).length, low:all.filter(pressure).length,
       offline:peers.filter(d => !d.online).length};
     const linked = network?.link && !network?.error;
-    const subtitle = readingTime();
     const names = {all:"All", live:prefs.devices_auto ? "Live" : "Recent", low:"Low", offline:"Offline"};
-    const show = d => filter === "offline" ? !d.online : filter === "low" ? pressure(d) : filter === "live" ? live(d) : true;
-    const rank = d => d.local ? 0 : pressure(d) ? 1 : live(d) ? 2 : d.sample ? 3 : d.online ? 4 : 5;
-    const sorted = all.filter(show).sort((a,b) => rank(a)-rank(b));
-    const measured = sorted.filter(d => !d.local && d.sample);
+    const sorted = all.filter(d => filter === "offline" ? !d.online : filter === "low" ? pressure(d) : filter === "live" ? live(d) : true);
+    const measured = sorted.filter(d => d.sample || d.local && localError);
     const rows = sorted.filter(d => !d.sample && !d.local);
-    return header("Devices", subtitle) + `
-      ${sorted.some(d => d.local) ? local || activity || localError ? summary(here()) + appList() : startHere(false) : ""}
+    const showLocal = sorted.some(d => d.local);
+    return header("Devices", readingTime()) + `
+      ${showLocal && !local && !localError ? startHere(false) : ""}
       ${!network && !networkBusy ? local ?
         '<button class="device-link link" data-act="device-check" data-focus="load-peers">Check all devices</button>' :
         '<button class="device-link link" data-act="device-setup" data-focus="setup-link">Tailscale and sharing</button>' : ""}
@@ -350,29 +423,29 @@ const devicePanel = (() => {
         ${Object.entries(names).map(([id,name]) => `<button data-act="device-filter" data-id="${id}" data-focus="show-${id}"
           aria-pressed="${id === filter}">${name} <b>${counts[id]}</b></button>`).join("")}
       </div>` : ""}
-      ${measured.length ? `<section class="device-samples panel" aria-label="Capacity readings">
-        <div class="peer-labels"><span>Other devices</span><span>RAM free</span><span title="Free space on the fullest drive">Disk free</span></div>
+      ${measured.length ? `<section class="device-samples" aria-label="Capacity readings">
         ${measured.map(deviceRow).join("")}</section>` : ""}
-      ${rows.length ? `<div class="device-caption"><span>${filter === "offline" ? "Offline devices" : "No readings yet"}</span><span>Tailscale</span></div>
+      ${showLocal && (local || activity) ? appList() : ""}
+      ${rows.length ? `<div class="device-caption"><span>No readings yet · ${rows.length}</span><span>Tailscale</span></div>
         <section class="panel device-others" aria-label="Devices without readings">${rows.map(deviceRow).join("")}</section>` : ""}
-      ${!sorted.length ? `<p class="device-empty">${filter === "low" ? (counts.live ? "No low readings on live devices." : "Waiting for live readings.")
-        : filter === "offline" ? "No offline devices." : "No live readings yet."}</p>` : ""}
-      ${peers.length ? '<p class="hint device-foot">Low means 10% or less RAM or 15% or less disk space free in the last 45 seconds.</p>' : ""}`;
+      ${!sorted.length ? `<p class="device-empty">${filter === "low" ? (counts.live ? "No low readings on recent devices." : "Check devices for current readings.")
+        : filter === "offline" ? "No offline devices." : "No recent readings yet."}</p>` : ""}
+      ${peers.length ? '<p class="hint device-foot">Only readings from the last 45 seconds count toward Low. Look for 10% or less RAM free or 15% or less space on any drive.</p>' : ""}`;
   }
 
   function metric(m, name, kind, fresh, extra = "") {
     const ram = kind === "memory", warn = fresh && kind !== "swap" && severity(m, ram);
-    const used = m.total - (m.free ?? m.available);
-    const reserved = (m.free ?? m.available) - m.available;
+    const taken = used(m);
+    const held = reserved(m);
     return `<section class="panel space-card ${warn || ""}" aria-label="${esc(name)}">
       <div class="line">${icon(ram ? "memory" : kind === "swap" ? "swap" : "drive")}
         <h2>${esc(name)}</h2><small>${esc(extra)}</small><b>${warn ? icon("low") : ""}${esc(percent(m))} left</b></div>
-      ${gauge(m, name, fresh ? warn || "" : "old")}
+      ${bar(m, name, ram, fresh, kind === "swap")}
       <div class="space-counters">
-        ${[["Available",m.available], ["Used",used], ["Total",m.total]].map(([title,n]) =>
+        ${[["Available",m.available], ["Used",taken], ["Total",m.total]].map(([title,n]) =>
           `<span title="${n.toLocaleString()} bytes"><small>${title}</small><strong>${size(n)}</strong></span>`).join("")}
       </div>
-      ${reserved > 0 ? `<small>${size(reserved)} reserved or unavailable to this user.</small>` : ""}
+      ${held > 0 ? `<small>${size(held)} reserved or unavailable to this user.</small>` : ""}
     </section>`;
   }
 
@@ -394,10 +467,22 @@ const devicePanel = (() => {
   function instructions(d) {
     if (!network?.link) return "Connect your Linux server here first. Then turn on sharing in Room Left on this device.";
     if (d.id === network.link.id) return "The Linux server is connected but could not read its own counters. Check the server’s local drives.";
-    if (d.os === "linux") return "Run the Room Left capacity reporter on this device, using the name of your connected server.";
+    if (d.os === "linux") return "Run the Room Left reporter with --once on this device to share a reading.";
     if (d.os === "iOS") return "Open Room Left on this iPhone or iPad, connect to the same server and turn on Share RAM. Keep the app open. Check storage on the device itself.";
-    if (d.os === "android") return "Open Devices in Room Left on Android. Connect to the same server and enable sharing. Keep Devices open for live readings.";
-    return "Open Devices in Room Left on that computer, connect to the same server and turn on sharing.";
+    if (d.os === "android") return "Open Devices in Room Left on Android. Connect to the same server, turn on sharing and tap Check now.";
+    return "Open Devices in Room Left on that computer, connect to the same server and turn on sharing. Refresh Devices there to send one report.";
+  }
+
+  function devicePicker(d) {
+    const rows = reported(), index = rows.findIndex(item => item.id === d.id);
+    if (index < 0 || rows.length < 2) return "";
+    const step = (n, label) => {
+      const next = rows[(index + n + rows.length) % rows.length];
+      const title = esc(label + " device · " + next.name);
+      return `<button class="icon" data-act="device-switch" data-focus="switch-${label}" data-id="${esc(next.id)}"
+        title="${title}" aria-label="${title}">${icon("next")}</button>`;
+    };
+    return `<div class="device-picker">${step(-1,"Previous")}<span>${index+1} / ${rows.length}</span>${step(1,"Next")}</div>`;
   }
 
   function detail(d) {
@@ -412,8 +497,8 @@ const devicePanel = (() => {
     const note = d.os === "macOS" || d.os === "iOS"
       ? "Available RAM is an estimate from free and inactive memory." : "Available RAM includes memory the system can reclaim.";
     return header("Device details", platform(d)) +
-      `<div class="device-identity">${symbol(d)}<b>${esc(d.name)}</b>${badge(d)}</div>
-      <p class="device-stamp">${s ? `${fresh ? "Updated" : "Last reading"} ${age(s.at)}${esc(when)}` :
+      `<div class="device-identity">${symbol(d)}<b>${esc(d.name)}</b>${devicePicker(d)}</div>
+      <p class="device-stamp">${badge(d)} ${s ? `${fresh ? "Updated" : "Last reading"} ${age(s.at)}${esc(when)}` :
         d.lastSeen ? `Last seen ${age(d.lastSeen)}` : ""}</p>
       ${!fresh ? `<section class="panel device-guide"><p>${esc(explanation)}</p>
         ${!d.local ? `<button class="link" data-act="device-setup" data-focus="setup-guide">Tailscale and sharing ${icon("next")}</button>` : ""}</section>` : ""}
@@ -458,16 +543,16 @@ const devicePanel = (() => {
         ${savingLink ? '<p role="status">Checking the server…</p>' : ""}
       </section>`}
       <section class="panel device-guide"><h2>${link ? "Add another device" : "Set up the service"}</h2>
-        <p>${link ? "On each device, open Room Left, connect to this server and enable sharing. Keep the mobile app open for live readings." :
+        <p>${link ? "On each device, open Room Left, connect to this server and enable sharing. On Android, tap Check now after enabling sharing." :
           "Install the Room Left Linux service with --devices-only, or use --upgrade on your existing server. Sign in to Tailscale with the same account on each device."}</p>
-        ${server && network.serverAddress ? `<p class="reporter-hint">For a Mac or Linux computer without the app, run this command from the folder with RoomLeft-Reporter.pyz.</p>
+        ${server && network.serverAddress ? `<p class="reporter-hint">For a single reading from a Mac or Linux computer without the app, run this command from the folder with RoomLeft-Reporter.pyz.</p>
           <button class="link" data-act="device-copy-reporter" data-focus="copy-reporter">${copied === "reporter" ? "Command copied" : "Copy reporter command"} ${icon("next")}</button>` : ""}
       </section>
       <p class="hint device-foot">Only your untagged Tailscale devices appear here. The server keeps each latest reading in memory for up to 24 hours. Sharing excludes files, disk labels, processes and AI accounts.</p>`;
   }
 
   function back() {
-    if (!setup && !selectedId) return go(parent);
+    if (!setup && (!selectedId || direct)) return go(parent);
     if (setup) setup = false;
     else selectedId = null;
     connectionError = copied = "";
@@ -481,10 +566,21 @@ const devicePanel = (() => {
       case "device-refresh":
         if (!active || savingLink || refreshRequested) return;
         sample();
-        if (active === "devices" && !networkBusy) {
+        if (active !== "pc" && !networkBusy) {
           refreshRequested = true;
-          readNetwork(true);
+          readNetwork(active === "devices");
         }
+        return;
+      case "device-prev":
+      case "device-next": {
+        const pages = Math.max(1, Math.ceil(reported().length / PAGE_SIZE));
+        fleetPage = (fleetPage + (act === "device-next" ? 1 : -1) + pages) % pages;
+        return;
+      }
+      case "device-switch":
+        selectedId = id;
+        if (direct) fleetPage = Math.max(0, Math.floor(reported().findIndex(d => d.id === id) / PAGE_SIZE));
+        document.scrollingElement.scrollTop = 0;
         return;
       case "device-sort": sortBy = id; return;
       case "device-more": more = !more; return;
@@ -495,7 +591,7 @@ const devicePanel = (() => {
           setup = true;
           if (!network) readNetwork();
         }
-        else selectedId = id;
+        else { direct = false; selectedId = id; }
         document.scrollingElement.scrollTop = 0;
         return;
       case "device-filter": filter = id; return;
@@ -510,7 +606,7 @@ const devicePanel = (() => {
       case "device-copy-reporter": {
         const machine = network?.serverAddress?.split(".")[0];
         if (/^[a-z0-9][a-z0-9-]{0,62}$/.test(machine || "")) {
-          return copyText(`python3 -I RoomLeft-Reporter.pyz ${machine}`).then(() => { copied = "reporter"; });
+          return copyText(`python3 -I RoomLeft-Reporter.pyz --once ${machine}`).then(() => { copied = "reporter"; });
         }
         return;
       }
@@ -526,6 +622,12 @@ const devicePanel = (() => {
     for (const d of network?.peers || []) {
       if (expired(d.sample)) { d.sample = null; points.delete(d.id); }
     }
+    // Age visible warnings without polling devices or starting a provider.
+    clearTimeout(expiry);
+    if (active && !timer) {
+      const due = machines().filter(live).map(d => d.sample.at + LIVE_MS + 1);
+      if (due.length) expiry = setTimeout(render, Math.max(1, Math.min(...due) - Date.now()));
+    }
   }
   function view() {
     expire();
@@ -533,5 +635,5 @@ const devicePanel = (() => {
     if (selectedId) return detail(selectedId === LOCAL ? here() : network?.peers.find(p => p.id === selectedId));
     return list();
   }
-  return {view, reset, visible, share, act, back, mini, readingTime, busy};
+  return {view, reset, visible, share, act, back, mini, fleet, readingTime, busy};
 })();

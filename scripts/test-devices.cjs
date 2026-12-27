@@ -84,7 +84,7 @@ module.exports = async function testDevices(browser, setup) {
   };
   const fit = async () => {
     const errors = await page.evaluate(() => {
-      const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.device-brief,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide")];
+      const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.capacity-line,.gauge-pair,.fleet-line,.fleet-number,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide")];
       return checked.filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.className || el.tagName);
     });
     assert.deepEqual(errors,[]);
@@ -99,7 +99,7 @@ module.exports = async function testDevices(browser, setup) {
   await shot("devices-manual");
   await key();
   await row("host").waitFor();
-  await page.locator(".capacity-overview").waitFor();
+  await row("this-computer").locator(".capacity-overview").waitFor();
   const firstCheck = await calls();
   const expected = mac ? ["get_capacity","get_devices"] : ["get_activity","get_capacity","get_devices"];
   assert.deepEqual([...firstCheck].sort(), expected, "one manual refresh checks each data source once");
@@ -124,7 +124,11 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await page.locator(".device-row").count(), 6);
   assert.equal(await page.locator(".device-badge.now").count(), 3);
   assert.equal(await page.locator(".device-warning").count(), 1, "stale readings are excluded");
-  assert.match(await row("this-computer").innerText(), /12.5 GiB/);
+  const measures = id => row(id).locator(".capacity-line:not(.capacity-legend)");
+  assert.equal(await measures("this-computer").count(), 3);
+  assert.match(await measures("this-computer").first().innerText(), /RAM\s+39%\s+19.5\s+12.5\s+32/);
+  assert.match(await measures("host").nth(1).innerText(), /Root\s+10%\s+228\s+26\s+256/);
+  assert.match(await measures("host").last().innerText(), /Removable 2/);
   assert.match(await row("tablet").innerText(), /Last reading/);
   assert.match(await row("phone").innerText(), /Waiting for a report/);
   assert.match(await row("long").innerText(), /Offline/);
@@ -145,7 +149,44 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await page.evaluate(() => fixture.check), undefined, "the Devices widget never refreshes AI");
   await click("minimize");
   await page.setViewportSize({width:172,height:40});
-  await click("mini-devices");
+  await click(mac ? "mini-devices" : "mini-fleet");
+  if (!mac) {
+    await page.setViewportSize({width:416,height:158});
+    await page.locator(".fleet-body").waitFor();
+    assert.equal(await page.locator(".fleet-device").count(), 4);
+    const host = page.locator('.fleet-device[data-id="host"]');
+    assert.match(await host.innerText(), /8\.75\s*\/\s*16\s+Root\s*26\s*\/\s*256/);
+    assert.match(await text(), /Saved/);
+    await fit();
+    await shot("widget-devices");
+    await host.click();
+    await page.setViewportSize({width:416,height:680});
+    await page.locator(".device-identity").waitFor();
+    assert.match(await text(), /workshop/);
+    assert.doesNotMatch(await text(), /Top apps|CPU used/);
+    await page.locator('[data-focus="switch-Next"]').click();
+    assert.match(await text(), /mac-studio/);
+    await page.locator('[data-focus="switch-Previous"]').click();
+    assert.match(await text(), /workshop/);
+    await esc();
+    await page.locator(".fleet-body").waitFor();
+    assert.equal(await page.evaluate(() => machines.peerReads), 1, "navigation never schedules a refresh");
+    await key();
+    assert.equal(await page.evaluate(() => machines.peerReads), 2);
+    assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), false, "widget refresh is read-only");
+    assert.equal(await page.evaluate(() => fixture.check), undefined);
+    await page.evaluate(() => machines.remote.peers[3].sample = { ...machines.local, at:Date.now() });
+    await key();
+    await click("device-next");
+    assert.match(await text(), /drawing-tablet/);
+    assert.match(await text(), /All devices and drives/);
+    await fit();
+    await click("device-prev");
+    assert.match(await text(), /pocket/);
+    await page.evaluate(() => machines.remote.peers[3].sample = null);
+    await key();
+    await click("mini-devices");
+  }
   await page.setViewportSize({width:416,height:148});
   await page.locator(".capacity-mini").waitFor();
   await fit();
@@ -154,7 +195,7 @@ module.exports = async function testDevices(browser, setup) {
   await row("host").waitFor();
   await esc();
   await page.locator(".capacity-mini").waitFor();
-  assert.equal(await page.evaluate(() => machines.localReads), 2, "the shortcut and Back keep the snapshot");
+  assert.equal(await page.evaluate(() => machines.localReads), mac ? 2 : 5, "the shortcut and Back keep the snapshot");
   await click("mini-ai");
   await click("expand");
   await click("settings");
@@ -224,7 +265,7 @@ module.exports = async function testDevices(browser, setup) {
   await click("device-copy");
   assert.equal(await page.evaluate(() => machines.clipboard), "server.example.ts.net:8443");
   await click("device-copy-reporter");
-  assert.equal(await page.evaluate(() => machines.clipboard), "python3 -I RoomLeft-Reporter.pyz server");
+  assert.equal(await page.evaluate(() => machines.clipboard), "python3 -I RoomLeft-Reporter.pyz --once server");
   await page.evaluate(() => { machines.holdSave = true; });
   await page.locator("#share-capacity").click();
   await page.waitForFunction(() => !!machines.finishSave);
@@ -316,9 +357,38 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await groups.count(), 0, "expired app activity is removed");
   await page.evaluate(() => { machines.localError = null; });
   await click("device-refresh");
-  await page.locator(".capacity-overview").waitFor();
+  await row("this-computer").locator(".capacity-overview").waitFor();
   assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), true);
   assert.equal(await page.locator("#message").innerText(), "");
+  if (!mac) {
+    // Start from a linked, sharing PC with no cached readings. Only the full
+    // dashboard may request a one-shot upload, even with sharing enabled.
+    await page.reload();
+    await page.locator(".device-entry").waitFor();
+    await page.evaluate(installDevices);
+    await page.evaluate(() => {
+      machines.remote.link.share = true;
+      fixture.prefs.devices = prefs.devices = machines.remote.link;
+    });
+    await click("minimize");
+    await click("mini-fleet");
+    await page.setViewportSize({width:416,height:158});
+    await page.clock.runFor(60000);
+    assert.deepEqual(await calls(), [], "no polling after opening the linked widget");
+    await click("device-check");
+    await page.locator(".fleet-body").waitFor();
+    assert.deepEqual((await calls()).sort(), ["get_capacity","get_devices"]);
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false]);
+    await page.evaluate(() => { machines.remote.error = "Server offline"; });
+    await key();
+    await page.getByText("Server unavailable").waitFor();
+    assert.match(await page.locator('.fleet-device[data-id="host"]').innerText(), /Saved/);
+    await fit();
+    await click("devices");
+    await key();
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true]);
+    assert.equal(await page.evaluate(() => fixture.check), undefined);
+  }
   assert.deepEqual(errors,[]);
   await page.close();
   console.log("Device capacity tests passed.");

@@ -3,7 +3,7 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.8.1 for Windows](../README.md#get-started-on-windows),
+the list. Use [Room Left 0.8.2 for Windows](../README.md#get-started-on-windows),
 the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
@@ -92,10 +92,10 @@ or expose the loopback listener.
 
 ## Other computers
 
-**Windows and macOS.** In Windows 0.8.1 or a macOS source build,
-choose the same server and enable capacity sharing
-on that computer. In 0.8.1, manual refresh sends one reading when you refresh
-the full Devices dashboard with sharing enabled. For regular reports about
+**Windows and macOS.** In Room Left for Windows or a macOS source build,
+choose the same server and enable capacity sharing on that computer.
+In manual mode, refreshing the full Devices dashboard sends one reading
+when sharing is enabled. For regular reports about
 every 15 seconds, also enable **Settings → Refresh → Auto-refresh Devices**.
 This includes time in the tray or menu bar. Quitting stops uploads. Disconnect or turn
 off the sharing switch to stop future uploads. A server change requires a
@@ -104,16 +104,16 @@ new opt-in.
 **Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
-name. The desktop can copy the command for you.
+name. The Windows 0.8.2 dashboard can copy this command for you.
 
 ```sh
-python3 -I RoomLeft-Reporter.pyz workshop
+python3 -I RoomLeft-Reporter.pyz --once workshop
 ```
 
-The reporter verifies the server and sends the first reading immediately.
-Keep the command running for updates about every 15 seconds. Use **Ctrl+C**
-to stop or append `--once` for a single reading. A closed terminal, sleep or a
-dropped connection can make a reading stale. Use only one reporter per device.
+The reporter verifies the server, sends one reading and exits. For updates
+about every 15 seconds, omit `--once` and keep the command running. Use **Ctrl+C**
+to stop. A closed terminal, sleep or a dropped connection can make a reading
+stale. Use only one reporter per device.
 
 From a checkout you can run `python3 -I android/server/report.py workshop`.
 To package the standalone reporter and installer, use
@@ -140,10 +140,19 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh
 
 ## Reading the dashboard
 
-On Windows 0.8.1, open **Devices** and choose **Check now** or press **F5**.
-The dashboard shows total CPU usage, available RAM and the fullest drive.
-Select this PC or another device to inspect its individual drives. Use the
-monitor icon on the floating button for a compact, local-only snapshot.
+Open **Devices** and choose **Check now** or press **F5**. With sharing on,
+refreshing the full dashboard also sends this PC’s capacity to the server.
+
+The **Windows 0.8.2 dashboard** shown above lists RAM and every reported
+drive together. Compare **Used**, **Free** and **Total** in GiB. Select a
+device for details and use the arrows to step through devices with readings.
+
+In the widget, **PC** checks this computer alone. **Devices** reads the latest
+reports without uploading this PC’s capacity. Each page compares up to four
+devices. **RAM used** shows used / total. **Disk free** shows free / total on
+the drive with the smallest percentage free. Select a row for every drive,
+or expand the widget to see which devices still need to send a reading.
+Press **Esc** in details to return to the widget if you opened the row there.
 
 **Top apps** groups running processes by app name in your current Windows
 session. Select **Memory** or **CPU** to sort, then expand from three apps to
@@ -157,8 +166,8 @@ starts empty after quitting. With automatic refresh enabled, local readings
 update every five seconds while visible and the dashboard checks other
 devices every ten seconds. These settings leave Android and Linux schedules unchanged.
 
-- **Available** is space left. The desktop list shows RAM and the drive with
-  the smallest percentage available. Open the row to inspect each drive.
+- **Available** is space the current user can use. Some volumes share the
+  same storage, so adding up drive totals can overstate physical capacity.
   Point at a value in the desktop detail view for the exact byte count.
   Reserved space is free to the filesystem but unavailable to the current user.
   Available, used and reserved add up to the total before rounding.

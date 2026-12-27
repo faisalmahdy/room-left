@@ -105,7 +105,7 @@ const customizeHint = () => onMac() ? "Meters, app order and menu bar percentage
 let page = "overview", current = null, previous = "overview";
 // An expanded widget returns to its compact layout on blur. The regular tray
 // flyout still disappears when it loses focus.
-let dock = null, suspended = null, miniDevices = false;
+let dock = null, suspended = null, miniMode = "ai";
 let historyData = [], charted = null, period = 0, activityOpen = false;
 let lastDraw = "", visible = false, lastSize = "", historyKey = "";
 let pending = false, queued = false, saving = false;
@@ -922,18 +922,25 @@ function miniItem(p, showLabels) {
     ${showLabels ? `<small>${esc(nickname)}</small>` : ""}</button>`;
 }
 
+function computerShortcut() {
+  return prefs.platform === "windows" && prefs.devices
+    ? button("mini-fleet", "Show devices widget", "devices")
+    : button("mini-devices", "Show computer widget", "system");
+}
+
 function miniView() {
   const apps = ordered(view.providers, "provider");
-  const computer = miniDevices || (!apps.length && !view.higgsfield?.enabled);
+  const computer = miniMode !== "ai", fleet = miniMode === "fleet";
   const tabs = `<div class="mini-switch" role="group" aria-label="Widget view">
     <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${!computer}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
-    <button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${computer}">${onMac() ? "Mac" : "PC"}</button></div>`;
-  const action = computer ? button("device-refresh","Refresh this computer","check",disabled(devicePanel.busy()))
+    <button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">${onMac() ? "Mac" : "PC"}</button>
+    ${prefs.platform === "windows" ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>` : ""}</div>`;
+  const action = computer ? button("device-refresh",fleet ? "Read all devices without sharing (F5)" : "Refresh this computer","check",disabled(devicePanel.busy()))
     : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
-  if (computer) return `<div class="dial-card pc-card">
-    <header>${grip()}${tabs}<span class="muted">${devicePanel.readingTime()}</span>${action}
+  if (computer) return `<div class="dial-card pc-card${fleet ? " fleet-card" : ""}">
+    <header>${grip()}${tabs}<span class="muted">${devicePanel.readingTime(true)}</span>${action}
       ${button("devices","Open Devices","expand")}${minimizeButton()}${hideButton()}</header>
-    ${devicePanel.mini()}</div>`;
+    ${fleet ? devicePanel.fleet() : devicePanel.mini()}</div>`;
   const strip = display.widget_strip;
   const named = apps.some(p => nicknameFor(p.provider));
   const items = apps.map(p => miniItem(p, !strip || named)).join("");
@@ -950,7 +957,7 @@ function miniView() {
     const rows = apps.length > 4;
     return `<div class="strip${rows ? " two-rows" : ""}">${grip()}
       <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>
-      ${action}${button("mini-devices","Show computer widget","system")}${actions}</div>`;
+      ${action}${computerShortcut()}${actions}</div>`;
   }
   const status = freshness(apps);
   return `<div class="dial-card">
@@ -995,7 +1002,7 @@ function widgetView() {
     <button class="restore ${nickname ? "named-pin" : ""} ${balanceId ? "balance-pin" : limit?.severity || ""}" data-act="restore" data-focus="restore"
       aria-label="${label}" title="${label}"><span class="widget-logos">${marks}${nickname ? `<span>${esc(nickname)}</span>` : balanceId ? esc(app?.balance?.unit || "balance") : ""}</span>
       <span class="widget-reading"><strong>${esc(value)}</strong>${badge}</span></button>
-    ${widgetApi()}${button("mini-devices", "Show computer widget", "system")}${hideButton()}</div>`;
+    ${widgetApi()}${computerShortcut()}${hideButton()}</div>`;
 }
 
 function pinButton(p, l) {
@@ -1527,12 +1534,12 @@ function customize() {
 function render() {
   if (!view || !prefs) return;
   if (page === "detail" && !provider(current)) page = "overview";
-  if (page === "mini" && !view.providers.length && !view.higgsfield?.enabled) miniDevices = true;
+  if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = "pc";
   document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
-  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniDevices ? "mini" : false));
+  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniMode !== "ai" && miniMode));
   const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
@@ -1577,7 +1584,7 @@ function go(next, id = null) {
   apiExpanded = false;
   if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
-  if (next === "devices") devicePanel.reset(["settings","mini"].includes(page) ? page : "overview");
+  if (next === "devices") devicePanel.reset(["settings","mini"].includes(page) ? page : "overview", id);
   page = next;
   current = id;
   historyData = [];
@@ -1774,11 +1781,12 @@ function act(d) {
     case "manage-api":
       apiExpanded = !apiExpanded;
       return;
-    case "mini-ai": case "mini-devices": case "mini":
+    case "mini-ai": case "mini-devices": case "mini-fleet": case "mini":
       suspended = null;
-      miniDevices = d.act === "mini-devices";
+      miniMode = d.act === "mini-fleet" ? "fleet" : d.act === "mini-devices" ? "pc" : "ai";
       return go("mini");
-    case "settings": case "customize": case "resets": case "devices": return go(d.act);
+    case "devices": return go("devices", d.id);
+    case "settings": case "customize": case "resets": return go(d.act);
     case "minimize": return minimize();
     case "restore": return restore();
     case "open-api":
@@ -1895,7 +1903,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    if (!e.repeat) dispatch(() => act({act: page === "devices" || (page === "mini" && miniDevices)
+    if (!e.repeat) dispatch(() => act({act: page === "devices" || (page === "mini" && miniMode !== "ai")
       ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
   }
 });
@@ -1964,7 +1972,7 @@ async function start() {
   // counters and polling the network are controlled separately in devicePanel.
   setInterval(() => {
     if (!visible) return;
-    if (page === "devices" || (page === "mini" && miniDevices)) render();
+    if (page === "devices" || (page === "mini" && miniMode !== "ai")) render();
     else refresh();
   }, 30000);
 }
