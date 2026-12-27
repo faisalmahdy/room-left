@@ -3,6 +3,7 @@
 
 mod alerts;
 mod console;
+mod devices;
 mod display;
 mod engine;
 mod exec;
@@ -440,7 +441,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let widget = MenuItemBuilder::with_id("widget", "Show desktop widget").build(app)?;
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
     let exit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&open, &widget, &check]);
+    let menu = MenuBuilder::new(app).items(&[&open, &widget, &check])
+        .text("devices", "Devices · Memory and storage");
     #[cfg(target_os = "macos")]
     let menu = menu.separator().text("resets", "Credits && Resets").text("settings", "Settings…");
     let menu = menu.separator().item(&exit).build()?;
@@ -454,6 +456,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_flyout(app, None, "overview"),
             "widget" => show_flyout(app, None, "widget"),
+            "devices" => show_flyout(app, None, "devices"),
             "resets" => show_flyout(app, None, "resets"),
             "settings" => show_flyout(app, None, "settings"),
             "check" => app.state::<Arc<Engine>>().check_now(None),
@@ -498,8 +501,18 @@ fn main() {
     if std::env::args().any(|a| a == "--status") {
         return print_status();
     }
+    if std::env::args().any(|a| a == "--capacity") {
+        // Read only. Only --all consults Tailscale and a previously selected server.
+        let all = std::env::args().any(|a| a == "--all");
+        let server = if all { data_dir().and_then(|dir| engine::saved_device_server(&dir)) } else { None };
+        let json = tauri::async_runtime::block_on(devices::capacity_json(all, server));
+        return exec::say(&json.to_string());
+    }
     let pinned = std::env::args().any(|a| a == "--pin");
     let widget = std::env::args().any(|a| a == "--widget");
+    let opening = if widget { "widget" } else if std::env::args().any(|a| a == "--devices") {
+        "devices"
+    } else { "overview" };
     let show = widget || pinned || !std::env::args().any(|a| a == "--quiet");
 
     let builder = tauri::Builder::default();
@@ -512,7 +525,10 @@ fn main() {
             if !widget && args.iter().any(|a| a == "--quiet") {
                 return;
             }
-            show_flyout(app, None, if widget { "widget" } else { "overview" });
+            let page = if widget { "widget" } else if args.iter().any(|a| a == "--devices") {
+                "devices"
+            } else { "overview" };
+            show_flyout(app, None, page);
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_notification::init())
@@ -522,10 +538,14 @@ fn main() {
             hidden_at: Mutex::new(None),
             mode: Mutex::new(Mode::Tray),
             dragging: AtomicBool::new(false),
-            opening: Mutex::new(show.then_some(if widget { "widget" } else { "overview" })),
+            opening: Mutex::new(show.then_some(opening)),
             pinned,
         })
         .invoke_handler(tauri::generate_handler![
+            devices::get_capacity,
+            devices::get_devices,
+            devices::connect_devices,
+            devices::manage_capacity,
             console::open_claude_console,
             #[cfg(windows)]
             console::resets::sync_claude_resets,
@@ -573,6 +593,9 @@ fn main() {
                 app.path().app_local_data_dir()?,
             );
             app.manage(engine.clone());
+            let devices = Arc::new(devices::Monitor::default());
+            app.manage(devices.clone());
+            tauri::async_runtime::spawn(devices.run(engine.clone()));
             #[cfg(windows)]
             comet::start(app.handle());
             build_tray(app.handle())?;
@@ -583,6 +606,7 @@ fn main() {
                 let handle = app.handle().clone();
                 macos::on_wake(move || {
                     handle.state::<Arc<Engine>>().resumed();
+                    handle.state::<Arc<devices::Monitor>>().resumed();
                     refresh_tray(&handle);
                     let _ = handle.emit("roomleft://changed", ());
                 });

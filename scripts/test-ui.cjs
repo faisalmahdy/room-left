@@ -4,6 +4,21 @@ const { chromium, webkit } = require("playwright-core");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const testDevices = require("./test-devices.cjs");
+const testDeviceWeb = require("./test-device-web.cjs");
+
+// Chromium inherits reduced transparency from the host OS. A real machine
+// can have it on, so set both states explicitly before testing the glass switch.
+const sessions = new WeakMap();
+async function mediaMode(page, scheme, transparency = "no-preference") {
+  if (process.env.WEBKIT) return page.emulateMedia({colorScheme:scheme});
+  if (!sessions.has(page)) sessions.set(page, await page.context().newCDPSession(page));
+  await sessions.get(page).send("Emulation.setEmulatedMedia", {features:[
+    {name:"prefers-color-scheme", value:scheme},
+    {name:"prefers-reduced-transparency", value:transparency},
+    {name:"prefers-reduced-motion", value:"reduce"},
+  ]});
+}
 
 function setup(platform = "windows") {
   const now = Date.parse("2026-11-09T08:00Z");
@@ -180,7 +195,9 @@ function setup(platform = "windows") {
           return;
         case "hide": state.hidden = true; return state.events["roomleft://hidden"]();
         case "quit": case "drag": return;
-        default: throw Error("Unexpected IPC " + cmd);
+        default:
+          if (state.deviceIPC) return state.deviceIPC(cmd, args);
+          throw Error("Unexpected IPC " + cmd);
       }
     }}
   };
@@ -192,6 +209,7 @@ async function testMac(browser) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(setup, "macos");
+  await mediaMode(page, "dark");
   await page.goto(pathToFileURL(path.resolve(__dirname, "../app/ui/index.html")).href);
   const action = id => page.locator(`[data-act="${id}"]`).first().click();
   const show = target => page.evaluate(payload => fixture.events["roomleft://shown"]({payload}), target);
@@ -222,7 +240,7 @@ async function testMac(browser) {
   }
   const ink = () => page.locator("body").evaluate(body => getComputedStyle(body).color);
   const dark = await ink();
-  await page.emulateMedia({colorScheme:"light"});
+  await mediaMode(page, "light");
   assert.notEqual(await ink(), dark, "Tide follows system appearance");
   await page.keyboard.press("Meta+r");
   assert.deepEqual(await page.evaluate(() => fixture.check), {provider:null});
@@ -320,6 +338,8 @@ async function run() {
   const browser = process.env.WEBKIT ? await webkit.launch()
     : await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
+    await testDeviceWeb(browser);
+    await testDevices(browser, setup);
     await testMac(browser);
     if (process.env.WEBKIT) return;
     const page = await browser.newPage({ viewport:{width:416,height:680}, colorScheme:"dark", timezoneId:"UTC", locale:"en-US",
@@ -331,6 +351,7 @@ async function run() {
       if (r.resourceType() === "image" && !r.url().startsWith("file:")) errors.push("External logo " + r.url());
     });
     await page.addInitScript(setup);
+    await mediaMode(page, "dark");
     const allLogos = ["claude.svg", "codex.png", "grok.png", "antigravity.svg"];
     const checkLogos = async (selector, expected) => {
       const loaded = await page.locator(selector + " img.ico").evaluateAll(images => Promise.all(images.map(async img => {
@@ -504,7 +525,7 @@ async function run() {
     assert.equal(await page.locator(".dial-card [data-open=codex] strong").innerText(), "48m");
     await assertCount(".dial-card [data-open=codex] strong .clock", 1);
     await screenshot("dial-dark");
-    await page.emulateMedia({colorScheme:"light"});
+    await mediaMode(page, "light");
     await screenshot("dial-light");
     await action("toggle-strip");
     await mini(48);
@@ -512,7 +533,7 @@ async function run() {
     await screenshot("strip-light");
     await action("toggle-strip");
     await mini(148);
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
     await action("minimize");
     await compact("widget-from-card");
     await action("restore");
@@ -700,7 +721,7 @@ async function run() {
     assert.equal(await page.evaluate(() => fixture.syncs),3);
     await screenshot("detail");
     await checkConsole();
-    await page.emulateMedia({colorScheme:"light"});
+    await mediaMode(page, "light");
     await page.evaluate(() => fixture.nextBalance = {
       credit_micros:1234567890, promotional_micros:null, synced_at:"2026-11-09T08:00:00Z"
     });
@@ -715,7 +736,7 @@ async function run() {
     await page.getByRole("button",{name:"Connect Comet"}).waitFor();
     await assertCount(".console-balance strong",0);
     await assertCount(".sync-stamp",0);
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
     await page.selectOption("#chart","weekly");
     assert.equal(await page.locator(".chart-panel .outlook").innerText(), "On course to reset with 12% to 30% unused.");
     await page.selectOption("#chart","session");
@@ -807,14 +828,11 @@ async function run() {
       const css = getComputedStyle(e);
       return [css.backgroundImage, css.backgroundColor];
     });
-    const media = await page.context().newCDPSession(page);
-    await media.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-transparency",value:"no-preference"}]});
+    await mediaMode(page, "dark");
     assert.match((await finish())[0], /linear-gradient/);
-    await media.send("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-transparency",value:"reduce"}]});
+    await mediaMode(page, "dark", "reduce");
     assert.equal((await finish())[0], "none", "respect reduced transparency");
-    await media.send("Emulation.setEmulatedMedia", {features:[]});
-    await media.detach();
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
     await page.selectOption("#widget-layout","card");
     assert.equal((await pref()).widget_strip,false);
     await screenshot("settings-glass");
@@ -851,10 +869,10 @@ async function run() {
     assert.deepEqual(await palette(), ["t3-code", "ledger"]);
     await click("[data-theme-choice=system]");
     await assertCount("html[data-palette=t3-code]", 1);
-    await page.emulateMedia({colorScheme:"light"});
+    await mediaMode(page, "light");
     await page.waitForSelector("html[data-palette=ledger] [data-palette-choice=ledger][aria-pressed=true]");
     await screenshot("palette-ledger");
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
     await page.waitForSelector("html[data-palette=t3-code]");
     await click("#split-palette");
     assert.deepEqual(await palette(), ["t3-code", null]);
@@ -1000,7 +1018,7 @@ async function run() {
     };
     await checkFit();
     await screenshot("coast-dark");
-    await page.emulateMedia({colorScheme:"light"});
+    await mediaMode(page, "light");
     await screenshot("coast-light");
     for (const style of ["compact","rings","blocks","bars"]) {
       await setStyle(style);
@@ -1008,7 +1026,7 @@ async function run() {
       await checkFit();
       if (style === "compact") await screenshot("coast-compact");
     }
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
     await action("focus-quotas");
     assert.equal((await pref()).focus_quotas,true);
     await assertCount(".quota",4);
@@ -1110,9 +1128,9 @@ async function run() {
     assert.match(tooltip,/\$22\.25 \(included\)/);
     assert.doesNotMatch(tooltip,/\$80\.30/);
     assert.match(tooltip,/Last sync.*07:45/i);
-    await page.emulateMedia({colorScheme:"light"});
+    await mediaMode(page, "light");
     await compact("widget-claude-light",true);
-    await page.emulateMedia({colorScheme:"dark"});
+    await mediaMode(page, "dark");
 
     // Background events must update both the reading and the window size
     // while the compact widget stays open.

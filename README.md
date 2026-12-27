@@ -11,10 +11,27 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
+**Devices preview** · [Check RAM and disk space across your Tailscale devices](docs/devices.md).
+This feature is in the current source and private preview builds. The public
+downloads above predate Devices.
+
 <p align="center">
   <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
   <img src="docs/compact.png" width="375" alt="Light theme with sample Claude API credits, Codex usage credits and Grok prepaid balance">
 </p>
+
+## Memory and storage
+
+Open **Devices** to see available RAM and the drive with the least space left
+by percentage. Select a computer to see every measured volume, usage, reserved
+space and a short RAM history. The **Low** filter uses live readings only.
+On Windows and macOS, the local device also opens the system's management tools.
+
+Local readings work offline. For other machines, connect one private Linux
+server and turn on sharing on each device you want to monitor. Tailscale
+provides device discovery and access control. Each device measures its own
+capacity. Choose **Copy dashboard link** to [view readings in a browser](docs/devices.md#view-from-a-browser)
+on your other devices. [Set up the server, Mac and Linux reporter, Android, or iPhone and iPad](docs/devices.md).
 
 ## Android preview
 
@@ -434,6 +451,10 @@ that is old.
 
 ## Status line
 
+For memory and disks, `--devices` opens the dashboard. `--capacity` prints local
+JSON and exits. Add `--all` to include your Tailscale list and fetch readings
+from the selected server. These queries do not upload readings or check quotas.
+
 Use `--status` to print the last saved readings for a shell prompt or status
 bar. This exits without opening the dashboard or checking providers. Run
 `roomleft.exe --status` on Windows. On macOS, use the installed app's binary.
@@ -482,8 +503,9 @@ and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
-Choose **Settings → Refresh → Manual** to pause all desktop background checks,
+Choose **Settings → Refresh → Manual** to pause desktop background quota checks,
 including startup, retries, checks after a reset and Windows Claude Billing sync.
+Capacity sharing has its own switch under **Devices → Tailscale and sharing**.
 Use **Refresh all** on the dashboard or **Check now** in the menu bar or tray.
 On an app's details page, **⌘R** on Mac or **F5** on Windows checks just that app.
 Countdown timers keep using saved readings.

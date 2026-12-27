@@ -166,7 +166,6 @@ pub async fn login(id: ProviderId, home: &Path, cwd: &Path) -> Result<(), String
 }
 
 /// Runs a command to completion and returns what it printed.
-#[cfg(any(windows, test))]
 pub async fn run(
     program: &Path,
     args: &[&str],

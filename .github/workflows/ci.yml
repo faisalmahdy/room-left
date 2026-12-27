@@ -28,6 +28,11 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build Windows installer
         run: ./scripts/build.ps1 bundle
+      - name: Check local capacity without starting the tray or contacting a server
+        shell: pwsh
+        run: |
+          $reading = & ./target/release/roomleft.exe --capacity | Out-String | ConvertFrom-Json
+          if ($reading.memory.total -le 0 -or $reading.disks.Count -lt 1) { throw "Missing local capacity" }
       - uses: actions/upload-artifact@v4
         with:
           name: room-left-windows-x64
@@ -52,6 +57,17 @@ jobs:
           WEBKIT=1 node scripts/test-ui.cjs
       - name: Test Rust workspace
         run: cargo test --workspace --locked
+      - name: Check the iPhone and iPad companion without signing
+        working-directory: ios
+        run: |
+          swiftc RoomLeft/Capacity.swift Tests/CapacityTests.swift -o "$RUNNER_TEMP/CapacityTests"
+          "$RUNNER_TEMP/CapacityTests"
+          for config in Debug Release
+          do
+            xcodebuild -project RoomLeft.xcodeproj -target RoomLeft \
+              -configuration "$config" -sdk iphoneos CODE_SIGNING_ALLOWED=NO \
+              SYMROOT="$RUNNER_TEMP/products" OBJROOT="$RUNNER_TEMP/objects" build
+          done
       - name: Build the universal app and disk image
         run: ./scripts/build-macos.sh universal
       - name: Check the bundled menu bar app without starting a provider
@@ -60,6 +76,7 @@ jobs:
           test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
           test -s "$app/Contents/Resources/icon.icns"
           test "$(HOME="$(mktemp -d)" "$app/Contents/MacOS/roomleft" --status)" = 'Room Left: no saved readings yet'
+          "$app/Contents/MacOS/roomleft" --capacity | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["memory"]["total"] > 0 and s["disks"]'
           cd target/release/bundle/dmg
           shasum -a 256 -c *.sha256
       - uses: actions/upload-artifact@v4

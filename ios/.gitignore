@@ -1,0 +1,5 @@
+xcuserdata/
+*.xcuserstate
+project.xcworkspace/
+DerivedData/
+build/

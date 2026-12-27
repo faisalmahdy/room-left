@@ -18,6 +18,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".DevicesActivity" android:exported="false" />
         <activity android:name=".WidgetStyleActivity" android:exported="true"
             android:label="@string/widget_style" android:theme="@style/WidgetStyleTheme">
             <intent-filter>

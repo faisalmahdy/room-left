@@ -19,6 +19,11 @@ const paletteNow = () => known((!isDark() && display.palette_light) || display.p
 // Minutes in each kind of window. A wait is drawn against the window that ran out.
 const windowMinutes = { session: 300, weekly: 10080, monthly: 43200 };
 const icons = {
+  devices: '<rect x="2" y="4" width="16" height="12" rx="2"/><path d="M6 20h5m-1-4v4"/><rect x="14" y="9" width="8" height="12" rx="1.7" fill="var(--bg)"/><path d="M17.5 18.5h1"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
+  drive: '<path d="M2 13 5 5h14l3 8"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.1m3.5 0h.1"/>',
+  memory: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v3m4-3v3m4-3v3m4-3v3M5 18v2m4-2v2m6-2v2m4-2v2"/>',
+  network: '<circle cx="5" cy="6" r="2.75"/><circle cx="19" cy="8" r="2.75"/><circle cx="11" cy="19" r="2.75"/><path d="m7.8 6.4 8.5 1.2M6 8.5l4 8M17.3 10.3l-4.6 6.4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6m2 3c2.4.7 4 2.3 4 5v1"/>',
   system: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
@@ -784,6 +789,7 @@ function overview() {
     ${scene(apps)}
     <header>
       ${icon("logo")}<h1>Room Left</h1>
+      <button class="device-entry" data-act="devices" data-focus="devices" title="Memory and storage on your Tailscale devices">${icon("devices")}Devices</button>
       ${button("check", onMac() ? "Refresh all (⌘R)" : "Refresh all (F5)", "check", disabled(checking))}
       ${button("mini", "Show floating widget", "mini", disabled(!apps.length))}
       ${button("settings", onMac() ? "Settings (⌘,)" : "Settings")}
@@ -1364,6 +1370,8 @@ function settings() {
     </select></label>
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
       <small>${customizeHint()}</small></span>${icon("next")}</button>
+    <button class="setting" data-act="devices" data-focus="devices"><span><b>Devices</b>
+      <small>Memory, storage and Tailscale sharing</small></span>${icon("next")}</button>
   </section>
   <section class="panel"><h2 class="line tracked-heading">Apps to track
     <button class="link" data-act="accounts" data-focus="accounts">Accounts ${icon("next")}</button></h2>
@@ -1429,7 +1437,8 @@ function render() {
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
-  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets,
+  devicePanel.visible(visible && page === "devices");
+  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -1473,6 +1482,7 @@ function go(next, id = null) {
   apiExpanded = false;
   if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
+  if (next === "devices") devicePanel.reset(page === "settings" ? "settings" : "overview");
   page = next;
   current = id;
   historyData = [];
@@ -1513,6 +1523,7 @@ function collapse() {
 }
 
 function back() {
+  if (page === "devices") return devicePanel.back();
   if (page === "accounts") {
     if (accountEditor) { accountEditor = null; return; }
     if (accountProvider && !accountFrom) { accountProvider = null; return go("accounts"); }
@@ -1595,6 +1606,7 @@ async function openConsole(target) {
 
 function act(d) {
   pendingPaste = null;
+  if (d.act?.startsWith("device-")) return devicePanel.act(d);
   if (d.console) return openConsole(d.console);
   if (d.act === "sync-resets" || d.act === "clear-resets") {
     updateResets(d.act === "clear-resets").catch(report);
@@ -1663,7 +1675,7 @@ function act(d) {
     case "manage-api":
       apiExpanded = !apiExpanded;
       return;
-    case "settings": case "customize": case "resets": case "mini": return go(d.act);
+    case "settings": case "customize": case "resets": case "mini": case "devices": return go(d.act);
     case "minimize": return minimize();
     case "restore": return restore();
     case "open-api":
@@ -1686,6 +1698,7 @@ function act(d) {
 async function change(el) {
   const { id, value, checked, dataset: d } = el;
   if (id === "period") period = Number(value);
+  if (id === "share-capacity") return devicePanel.share(checked);
   if (id === "chart") charted = value;
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
   if (id === "glass") return changeDisplay(o => o.solid = !checked);
@@ -1774,7 +1787,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    if (!e.repeat) dispatch(() => act({act: page === "detail" ? "check-one" : "check"}));
+    if (!e.repeat) dispatch(() => act({act: page === "devices" ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
   }
 });
 document.addEventListener("contextmenu", e => {
@@ -1801,6 +1814,7 @@ function openPage(target) {
   if (!visible) dock = null;
   visible = true;
   if (target === "widget") dock = "widget";
+  if (target === "devices") devicePanel.reset("overview");
   page = paste ? "resets" : target;
   apiExpanded = paste === "credits";
   suspended = null;
@@ -1824,7 +1838,7 @@ async function start() {
       applyConsole(payload);
       if (visible) render();
     }),
-    listen("roomleft://hidden", () => { visible = false; }),
+    listen("roomleft://hidden", () => { visible = false; devicePanel.visible(false); }),
     listen("roomleft://collapse", collapse),
     listen("roomleft://shown", ({payload}) => openPage(payload)),
   ]);

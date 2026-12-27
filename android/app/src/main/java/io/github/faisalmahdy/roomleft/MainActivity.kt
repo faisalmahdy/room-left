@@ -14,11 +14,11 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
 import android.widget.*
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val capacity by lazy { CapacitySync(this) }
     private lateinit var scroll: ScrollView
     private var demoAt = 0L
     private var syncingHost: String? = null
@@ -44,21 +44,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        @Suppress("DEPRECATION")
-        if (Build.VERSION.SDK_INT in 30..34) window.setDecorFitsSystemWindows(false)
         scroll = ScrollView(this).apply {
-            setBackgroundColor(night)
             isVerticalScrollBarEnabled = false
             isFillViewport = true
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                }
-                insets
-            }
         }
-        setContentView(scroll)
+        dashboardContent(scroll)
         val ui = getSharedPreferences("appearance", MODE_PRIVATE)
         widgetView = ui.getBoolean("lowest", false) // Preserve the condensed view across updates.
         clock = ui.getBoolean("clock", false)
@@ -94,17 +84,15 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         scroll.setBackgroundColor(night)
-        if (Build.VERSION.SDK_INT >= 30) {
-            val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (palette.dark) 0 else bars, bars)
-        }
+        dashboardBars()
         if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
             System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
+        if (!demo) capacity.refresh()
         handler.postDelayed(tick, MINUTE)
     }
 
     override fun onPause() {
+        capacity.stop()
         handler.removeCallbacks(tick)
         super.onPause()
     }
@@ -168,8 +156,9 @@ class MainActivity : Activity() {
         if (connected && !demo) toolbar.put(action("Settings") { settings() }, WRAP)
         content.put(hero(connected, list, now))
         val body = content.put(column()).apply { pad(16, 6) }
+        if (!demo) body.put(devicesLink { startActivity(Intent(this, DevicesActivity::class.java)) })
         if (!connected) {
-            body.put(text("Your quotas, anywhere", 23, ink, true), top = 8)
+            body.put(text("Your quotas, anywhere", 23, ink, true), top = 18)
             body.put(text("Connect your always-on server through Tailscale. Your phone can keep checking when your laptop is off.", 15, dim)
                 .apply { setLineSpacing(dp(4).toFloat(), 1f) }, top = 10)
             val box = body.put(column(), top = 20).apply { background = shape(panel, 20, border); pad(18) }
@@ -180,12 +169,12 @@ class MainActivity : Activity() {
             box.put(text("Claude, Codex, Grok Build and Antigravity", 17, ink, true), top = 16)
             box.put(text("Sign in to the tools on your server. Account credentials stay there.", 14, dim), top = 8)
             body.put(button("Connect server", true) { settings() }, top = 20)
-            body.put(button("Explore sample readings") { demoAt = now; render() }, top = 10)
+            body.put(button("Explore sample readings") { capacity.stop(); demoAt = now; render() }, top = 10)
         } else {
             if (demo) {
                 body.put(button("Sample readings   ·   Exit preview") { demoAt = 0; expanded = null; render() })
             } else {
-                val status = body.put(row())
+                val status = body.put(row(), top = 10)
                 val stamp = Store.synced(this)
                 val hostName = host.substringBefore(".")
                 val caption = when {
@@ -200,7 +189,11 @@ class MainActivity : Activity() {
                     body.put(text(explanation(error), 14, low).apply {
                         background = shape(palette.soft, 14); pad(14)
                     }, top = 12)
-                } else if (list.isEmpty()) body.put(text("Waiting for the first reading…", 15, dim), top = 22)
+                } else if (list.isEmpty()) {
+                    val empty = if (stamp == 0L) "Waiting for the first reading…" else
+                        "No AI accounts configured. Open Devices to check RAM and storage."
+                    body.put(text(empty, 15, dim), top = 18)
+                }
             }
             if (list.isNotEmpty()) {
                 val controls = body.put(row())
@@ -212,7 +205,7 @@ class MainActivity : Activity() {
                 controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
                 for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
             }
-            if (!demo) body.put(button("Add widget") { addWidget() }, top = 18)
+            if (!demo && list.isNotEmpty()) body.put(button("Add widget") { addWidget() }, top = 18)
             val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
             body.put(text("Room Left  ${BuildConfig.VERSION_NAME}$version", 12, dim).apply {
                 gravity = Gravity.CENTER
@@ -255,8 +248,10 @@ class MainActivity : Activity() {
         }
         val live = list.count { it.fresh(now) }
         val count = list.count { it.ready(now) }
+        val devicesOnly = connected && !demo && list.isEmpty() && Store.synced(this) > 0 && Store.error(this) == null
         val title = when {
             !connected -> "On your phone"
+            devicesOnly -> "Connected"
             list.isEmpty() && !busy && Store.error(this) != null -> "Offline"
             list.isEmpty() -> "Connecting"
             live == 0 -> "No live data"
@@ -281,6 +276,7 @@ class MainActivity : Activity() {
         } else {
             val caption = when {
                 !connected -> "Private sync via Tailscale"
+                devicesOnly -> "RAM and storage"
                 live == 0 -> "Waiting for updates"
                 else -> "$live recently checked"
             }
@@ -411,22 +407,14 @@ class MainActivity : Activity() {
         form.put(text("Tailscale server", 16, ink, true))
         form.put(text("Use the private HTTPS address printed by the Room Left server. Keep Tailscale connected.", 14, dim), top = 8)
         val original = Store.host(this)
-        val field = form.put(EditText(this).apply {
-            setText(original.ifEmpty { BuildConfig.DEFAULT_HOST })
-            hint = "machine.network.ts.net:8443"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setTextSize(15f)
-            setTextColor(ink)
-            setHintTextColor(dim)
-            minimumHeight = dp(52)
-        }, top = 10)
+        val field = form.put(serverField(original), top = 10)
         val automatic = form.put(Switch(this).apply {
             setText(R.string.automatic_sync)
             setTextColor(ink)
             isChecked = Store.automatic(this@MainActivity)
             minimumHeight = dp(48)
         })
-        form.put(text("Every 15 minutes when Android allows. Opening the app also checks for updates.", 13, dim))
+        form.put(text("Check quotas on open and every 15 minutes when Android allows. Scheduled sync includes this phone’s capacity if sharing is on in Devices.", 13, dim))
         val weekly = form.put(Switch(this).apply {
             setText(R.string.claude_weekly)
             setTextColor(ink)
@@ -437,11 +425,11 @@ class MainActivity : Activity() {
         form.put(text("Multiple subscriptions", 16, ink, true), top = 18)
         form.put(text("Sign in to each Claude, Codex, Grok Build or Antigravity account on your Room Left server. Tap Sync now to see them here. Widget numbers match each app’s account cards.", 13, dim), top = 6)
         form.put(button(if (original.isEmpty()) "Connect" else "Save and sync", true) {
-            val host = Store.normalize(field.text.toString())
-            if (host == null) {
-                field.error = "Enter a full .ts.net hostname with an optional port."
-            } else {
-                if (host != original) expanded = null
+            field.checkedHost()?.let { host ->
+                if (host != original) {
+                    expanded = null
+                    capacity.stop()
+                }
                 Store.connect(this, host)
                 Store.setAutomatic(this, automatic.isChecked)
                 Store.setClaudeWeekly(this, weekly.isChecked)
@@ -451,9 +439,10 @@ class MainActivity : Activity() {
         }, top = 20)
         if (original.isNotEmpty()) form.put(button("Disconnect and clear readings") {
             alert().setTitle("Disconnect this phone?")
-                .setMessage("This clears saved quotas and stops phone sync. Your server keeps running.")
+                .setMessage("This clears saved quotas and stops phone sync and capacity sharing. Your server keeps running.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
                     expanded = null
+                    capacity.stop()
                     Store.connect(this, "")
                     dialog?.dismiss()
                     render()
@@ -469,6 +458,20 @@ class MainActivity : Activity() {
             !manager.requestPinAppWidget(ComponentName(this, RoomWidget::class.java), null, null))
             Toast.makeText(this, "Long-press the home screen, open Widgets and select Room Left.", Toast.LENGTH_LONG).show()
     }
+}
+
+internal fun Activity.serverField(original: String) = EditText(this).apply {
+    setText(original.ifEmpty { BuildConfig.DEFAULT_HOST })
+    hint = "Private .ts.net address and port"
+    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+    setTextSize(15f)
+    setTextColor(ink)
+    setHintTextColor(dim)
+    minimumHeight = dp(52)
+}
+
+internal fun EditText.checkedHost() = Store.normalize(text.toString()).also {
+    if (it == null) error = "Enter a full .ts.net hostname with an optional port."
 }
 
 internal fun explanation(key: String) = when (key) {

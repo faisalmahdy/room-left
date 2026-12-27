@@ -1,0 +1,357 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1333" viewBox="0 0 1600 1333" role="img" aria-labelledby="title desc" xml:lang="en">
+  <title id="title">Room Left — five-computer architecture</title>
+  <desc id="desc">Three Macs and a Windows PC send local capacity readings to a private Linux service over Tailscale. It adds its own reading, so each desktop and the web dashboard can display all five computers. The browser is read-only. Android can share RAM and storage. iPhone and iPad can share RAM. Desktop quota checks are local to the desktop app, while the optional Android quota sync uses the separate Linux usage endpoint.</desc>
+  <g font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Arial, sans-serif">
+    <rect x="0" y="0" width="1600" height="1333" rx="0" fill="#f7faf9" />
+    <g id="heading">
+      <g transform="translate(70 51) scale(0.56)" >
+        <defs>
+          <linearGradient id="tideBase" x1="0.15" y1="0" x2="0.35" y2="1">
+            <stop offset="0" stop-color="#14373b"/>
+            <stop offset="0.5" stop-color="#0a252e"/>
+            <stop offset="1" stop-color="#071920"/>
+          </linearGradient>
+          <linearGradient id="glass" x1="0.32" y1="0" x2="0.48" y2="1">
+            <stop offset="0" stop-color="#d0fff1"/>
+            <stop offset="0.5" stop-color="#65f2ce"/>
+            <stop offset="1" stop-color="#14c996"/>
+          </linearGradient>
+          <linearGradient id="water" x1="0.23" y1="0.19" x2="0.78" y2="0.8">
+            <stop offset="0" stop-color="#3df2ca"/>
+            <stop offset="0.5" stop-color="#00c89f"/>
+            <stop offset="1" stop-color="#06a390"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="23.4" fill="url(#tideBase)"/>
+        <rect x=".7" y=".7" width="98.6" height="98.6" rx="22.7" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="1.4"/>
+        <path fill="url(#glass)" fill-rule="evenodd" d="M28 17H72A10 10 0 0 1 82 27V61C82 75 73 83 59 83H41C27 83 18 75 18 61V27A10 10 0 0 1 28 17ZM31 27A3 3 0 0 0 28 30V46C46 37 54 60 72 46V30A3 3 0 0 0 69 27Z"/>
+        <path fill="url(#water)" d="M18 60C44 76 56 36 82 48V61C82 75 73 83 59 83H41C27 83 18 75 18 61Z"/>
+        <path fill="#b8ffeb" opacity=".48" d="M18 60C44 76 56 36 82 48V49C55 40 45 78 18 62Z"/>
+      </g>
+      <text x="144" y="89" fill="#142f35" font-size="31" font-weight="670" text-anchor="start" letter-spacing="-.65">Room Left</text>
+      <path d="M327 60V99" fill="none" stroke="#cbdcda" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="353" y="86" fill="#486367" font-size="18" font-weight="600" text-anchor="start" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">SYSTEM ARCHITECTURE</text>
+      <text x="1528" y="73" fill="#142f35" font-size="21" font-weight="600" text-anchor="end" >Five-computer example</text>
+      <text x="1528" y="103" fill="#486367" font-size="19" font-weight="400" text-anchor="end" >Arrows show where the data goes</text>
+      <text x="68" y="182" fill="#142f35" font-size="51" font-weight="650" text-anchor="start" letter-spacing="-1.6">How Room Left connects five computers</text>
+      <text x="71" y="228" fill="#486367" font-size="24" font-weight="400" text-anchor="start" >Four desktop apps exchange readings with a private Linux server. AI subscription checks run separately.</text>
+      <path d="M71 266H1529" fill="none" stroke="#cbdcda" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <g id="device-capacity">
+      <text x="71" y="315" fill="#046655" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">DEVICE CAPACITY</text>
+      <g transform="translate(1499 287) scale(0.78)" >
+        <path d="M18 1Q24 6 34 7V20Q34 33 18 41Q2 33 2 20V7Q12 6 18 1Z" fill="#deefe8" stroke="#046655" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M12 18V15A6 6 0 0 1 24 15V18" fill="none" stroke="#046655" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="10" y="18" width="16" height="11" rx="2.4" fill="#046655" />
+        <circle cx="18" cy="23.5" r="1.5" fill="#deefe8" />
+      </g>
+      <text x="1480" y="313" fill="#046655" font-size="21" font-weight="600" text-anchor="end" >Private Tailscale Serve · HTTPS on port 8443 · Same owner</text>
+      <g transform="translate(111 375) scale(1.28)" >
+        <rect x="11" y="2" width="185" height="112" rx="7.5" fill="#203e47" stroke="#142f35" stroke-width="1.4"/>
+        <rect x="16" y="7" width="175" height="100" rx="4" fill="#fff" />
+        <rect x="17" y="8" width="34" height="98" rx="3" fill="#e1efeb" />
+        <rect x="21" y="13" width="26" height="18" rx="3" fill="#deefe8" />
+        <g transform="translate(27 15) scale(0.33)" >
+          <rect x="6" y="6" width="28" height="28" rx="5" fill="#baf1da" stroke="#046655" stroke-width="2.2"/>
+          <rect x="13" y="13" width="14" height="14" rx="2" fill="#046655" />
+          <path d="M11 6v-5 M11 34v5 M6 11h-5 M34 11h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M17 6v-5 M17 34v5 M6 17h-5 M34 17h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M23 6v-5 M23 34v5 M6 23h-5 M34 23h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M29 6v-5 M29 34v5 M6 29h-5 M34 29h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <path d="M24 39h19" fill="none" stroke="#9aafb0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M24 47h19" fill="none" stroke="#9aafb0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M24 55h19" fill="none" stroke="#9aafb0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M24 63h19" fill="none" stroke="#9aafb0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="58" y="15" width="124" height="40" rx="5" fill="#deefe8" />
+        <g transform="translate(65 20) scale(0.74)" >
+          <rect x="6" y="6" width="28" height="28" rx="5" fill="#deefe8" stroke="#046655" stroke-width="2.2"/>
+          <rect x="13" y="13" width="14" height="14" rx="2" fill="#046655" />
+          <path d="M11 6v-5 M11 34v5 M6 11h-5 M34 11h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M17 6v-5 M17 34v5 M6 17h-5 M34 17h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M23 6v-5 M23 34v5 M6 23h-5 M34 23h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M29 6v-5 M29 34v5 M6 29h-5 M34 29h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <path d="M105 29h46M105 39h25" fill="none" stroke="#12846e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="58" y="60" width="124" height="40" rx="5" fill="#d9ebff" />
+        <g transform="translate(65 66) scale(0.74)" >
+          <path d="M2 24L8 7Q9 5 12 5H28Q31 5 32 7L38 24" fill="#fff" stroke="#24649e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="2" y="21" width="36" height="14" rx="4" fill="#fff" stroke="#24649e" stroke-width="2.1"/>
+          <path d="M9 28H20" fill="none" stroke="#24649e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="31" cy="28" r="2" fill="#24649e" />
+        </g>
+        <path d="M105 74h53M105 84h36" fill="none" stroke="#24649e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M11 112H196L206 130H0Z" fill="#cbdcda" stroke="#62818a" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M0 130H206L201 134H5Z" fill="#9aafb0" stroke="#62818a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M26 115H181L185 123H21Z" fill="#395560" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M82 125H124L125 128H81Z" fill="#e1efeb" stroke="#9aafb0" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+      <g transform="translate(685 368) scale(1.25)" >
+        <g transform="translate(0 66) scale(1)" >
+          <path d="M14 42L51 8Q54 4 61 4H177L185 11V36Q185 42 179 47L148 77H25Z" fill="#cbdcda" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="6" y="39" width="145" height="38" rx="7" fill="#203e47" stroke="#142f35" stroke-width="1.4"/>
+          <path d="M6 46Q6 42 10 38L44 6Q49 1 55 1H175Q189 1 182 8L153 36Q149 41 141 41H14Q6 41 6 46Z" fill="#e1efeb" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="17" y="49" width="71" height="17" rx="3" fill="#203e47" stroke="#62818a" stroke-width=".8"/>
+          <path d="M22 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M27 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M32 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M37 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M42 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M47 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M52 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M57 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M62 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M67 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M72 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M77 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M82 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="108" cy="58" r="2.7" fill="#61eac4" />
+          <circle cx="120" cy="58" r="2.7" fill="#62818a" />
+          <circle cx="132" cy="58" r="2.7" fill="#62818a" />
+          <path d="M161 43l15 -14" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(0 33) scale(1)" >
+          <path d="M14 42L51 8Q54 4 61 4H177L185 11V36Q185 42 179 47L148 77H25Z" fill="#cbdcda" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="6" y="39" width="145" height="38" rx="7" fill="#203e47" stroke="#142f35" stroke-width="1.4"/>
+          <path d="M6 46Q6 42 10 38L44 6Q49 1 55 1H175Q189 1 182 8L153 36Q149 41 141 41H14Q6 41 6 46Z" fill="#e1efeb" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="17" y="49" width="71" height="17" rx="3" fill="#203e47" stroke="#62818a" stroke-width=".8"/>
+          <path d="M22 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M27 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M32 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M37 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M42 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M47 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M52 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M57 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M62 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M67 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M72 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M77 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M82 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="108" cy="58" r="2.7" fill="#61eac4" />
+          <circle cx="120" cy="58" r="2.7" fill="#61eac4" />
+          <circle cx="132" cy="58" r="2.7" fill="#61eac4" />
+          <path d="M161 43l15 -14" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(0 0) scale(1)" >
+          <path d="M14 42L51 8Q54 4 61 4H177L185 11V36Q185 42 179 47L148 77H25Z" fill="#cbdcda" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="6" y="39" width="145" height="38" rx="7" fill="#395560" stroke="#142f35" stroke-width="1.4"/>
+          <path d="M6 46Q6 42 10 38L44 6Q49 1 55 1H175Q189 1 182 8L153 36Q149 41 141 41H14Q6 41 6 46Z" fill="#fff" stroke="#62818a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="17" y="49" width="71" height="17" rx="3" fill="#203e47" stroke="#62818a" stroke-width=".8"/>
+          <path d="M22 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M27 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M32 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M37 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M42 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M47 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M52 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M57 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M62 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M67 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M72 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M77 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M82 53v9" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="108" cy="58" r="2.7" fill="#61eac4" />
+          <circle cx="120" cy="58" r="2.7" fill="#62818a" />
+          <circle cx="132" cy="58" r="2.7" fill="#62818a" />
+          <path d="M161 43l15 -14" fill="none" stroke="#62818a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="matrix(1 0 -.86 .83 58 11)">
+          <rect x="0" y="0" width="12" height="24" rx="2" fill="#12846e" />
+          <path d="M3 6h6 M3 11h3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="17" y="0" width="12" height="24" rx="2" fill="#12846e" />
+          <path d="M20 6h6 M20 11h3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="34" y="0" width="12" height="24" rx="2" fill="#12846e" />
+          <path d="M37 6h6 M37 11h3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="51" y="0" width="12" height="24" rx="2" fill="#12846e" />
+          <path d="M54 6h6 M54 11h3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="68" y="0" width="12" height="24" rx="2" fill="#24649e" />
+          <path d="M71 6h6 M71 11h3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+      </g>
+      <g transform="translate(1225 373) scale(1.29)" >
+        <rect x="9" y="11" width="160" height="111" rx="8" fill="#cbdcda" stroke="#9aafb0" stroke-width="1.4"/>
+        <rect x="0" y="2" width="160" height="111" rx="7" fill="#fff" stroke="#62818a" stroke-width="1.4"/>
+        <path d="M0 19V10Q0 2 8 2H152Q160 2 160 10V19Z" fill="#e1efeb" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M0 20H160" fill="none" stroke="#9aafb0" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="9" cy="11" r="1.8" fill="#62818a" />
+        <circle cx="16" cy="11" r="1.8" fill="#62818a" />
+        <circle cx="23" cy="11" r="1.8" fill="#62818a" />
+        <rect x="48" y="8" width="81" height="6" rx="3" fill="#fff" />
+        <g transform="translate(9 30) scale(1)" >
+          <rect x="0" y="0" width="130" height="20" rx="4" fill="#deefe8" />
+          <g transform="translate(5 3) scale(0.35)" >
+            <rect x="6" y="6" width="28" height="28" rx="5" fill="#deefe8" stroke="#046655" stroke-width="2.2"/>
+            <rect x="13" y="13" width="14" height="14" rx="2" fill="#046655" />
+            <path d="M11 6v-5 M11 34v5 M6 11h-5 M34 11h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M17 6v-5 M17 34v5 M6 17h-5 M34 17h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M23 6v-5 M23 34v5 M6 23h-5 M34 23h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M29 6v-5 M29 34v5 M6 29h-5 M34 29h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <path d="M26 7h40M26 13h23" fill="none" stroke="#62818a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="119" cy="10" r="3" fill="#12846e" />
+        </g>
+        <g transform="translate(9 56) scale(1)" >
+          <rect x="0" y="0" width="130" height="20" rx="4" fill="#f7faf9" />
+          <g transform="translate(5 3) scale(0.35)" >
+            <path d="M2 24L8 7Q9 5 12 5H28Q31 5 32 7L38 24" fill="#deefe8" stroke="#046655" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="2" y="21" width="36" height="14" rx="4" fill="#deefe8" stroke="#046655" stroke-width="2.1"/>
+            <path d="M9 28H20" fill="none" stroke="#046655" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="31" cy="28" r="2" fill="#046655" />
+          </g>
+          <path d="M26 7h40M26 13h23" fill="none" stroke="#62818a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="119" cy="10" r="3" fill="#12846e" />
+        </g>
+        <g transform="translate(9 82) scale(1)" >
+          <rect x="0" y="0" width="130" height="20" rx="4" fill="#deefe8" />
+          <g transform="translate(5 3) scale(0.35)" >
+            <rect x="6" y="6" width="28" height="28" rx="5" fill="#deefe8" stroke="#046655" stroke-width="2.2"/>
+            <rect x="13" y="13" width="14" height="14" rx="2" fill="#046655" />
+            <path d="M11 6v-5 M11 34v5 M6 11h-5 M34 11h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M17 6v-5 M17 34v5 M6 17h-5 M34 17h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M23 6v-5 M23 34v5 M6 23h-5 M34 23h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M29 6v-5 M29 34v5 M6 29h-5 M34 29h5" fill="none" stroke="#046655" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <path d="M26 7h40M26 13h23" fill="none" stroke="#62818a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="119" cy="10" r="3" fill="#12846e" />
+        </g>
+        <rect x="152" y="18" width="64" height="117" rx="10" fill="#203e47" stroke="#142f35" stroke-width="1.4"/>
+        <rect x="156" y="22" width="56" height="108" rx="7" fill="#fff" />
+        <rect x="173" y="24" width="21" height="3" rx="1.5" fill="#203e47" />
+        <rect x="162" y="33" width="44" height="19" rx="3" fill="#deefe8" />
+        <path d="M162 45C178 36 184 53 206 40V49Q206 52 203 52H165Q162 52 162 49Z" fill="#12846e" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <g transform="translate(162 60) scale(1)" >
+          <rect x="0" y="0" width="44" height="17" rx="2.8" fill="#e1efeb" />
+          <circle cx="7" cy="6" r="2" fill="#12846e" />
+          <path d="M13 6h17M5 12h33" fill="none" stroke="#62818a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(162 81) scale(1)" >
+          <rect x="0" y="0" width="44" height="17" rx="2.8" fill="#e1efeb" />
+          <circle cx="7" cy="6" r="2" fill="#12846e" />
+          <path d="M13 6h17M5 12h33" fill="none" stroke="#62818a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(162 102) scale(1)" >
+          <rect x="0" y="0" width="44" height="17" rx="2.8" fill="#e1efeb" />
+          <circle cx="7" cy="6" r="2" fill="#12846e" />
+          <path d="M13 6h17M5 12h33" fill="none" stroke="#62818a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <rect x="176" y="126" width="16" height="1.6" rx="0.8" fill="#9aafb0" />
+      </g>
+      <path d="M407 411H656 M644 403L656 411L644 419" fill="none" stroke="#12846e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="532" y="391" fill="#046655" font-size="17" font-weight="600" text-anchor="middle" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">PUT /v1/capacity</text>
+      <text x="532" y="441" fill="#486367" font-size="19" font-weight="400" text-anchor="middle" >About every 15 s</text>
+      <path d="M656 517H407 M419 509L407 517L419 525" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="532" y="497" fill="#24649e" font-size="17" font-weight="600" text-anchor="middle" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">GET /v1/capacity</text>
+      <text x="532" y="547" fill="#486367" font-size="19" font-weight="400" text-anchor="middle" >5 readings per refresh</text>
+      <path d="M940 411H1193 M1181 403L1193 411L1181 419" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="1067" y="391" fill="#24649e" font-size="17" font-weight="600" text-anchor="middle" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">GET /v1/capacity</text>
+      <text x="1067" y="441" fill="#486367" font-size="19" font-weight="400" text-anchor="middle" >Shared readings</text>
+      <path d="M1193 517H940 M952 509L940 517L952 525" fill="none" stroke="#12846e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="1067" y="497" fill="#046655" font-size="17" font-weight="600" text-anchor="middle" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">PUT /v1/capacity</text>
+      <text x="1067" y="547" fill="#486367" font-size="19" font-weight="400" text-anchor="middle" >Opt-in mobile upload</text>
+      <text x="245" y="615" fill="#142f35" font-size="28" font-weight="650" text-anchor="middle" >3 Macs + 1 Windows PC</text>
+      <text x="245" y="650" fill="#046655" font-size="21" font-weight="550" text-anchor="middle" >Tauri · Rust · WebView</text>
+      <text x="245" y="694" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >All four desktops share capacity.</text>
+      <text x="245" y="724" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >With Devices open, local data refreshes</text>
+      <text x="245" y="754" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >every 5 s and remote data every 10 s.</text>
+      <text x="800" y="615" fill="#142f35" font-size="28" font-weight="650" text-anchor="middle" >Linux server</text>
+      <text x="800" y="650" fill="#046655" font-size="21" font-weight="550" text-anchor="middle" >Python · systemd user service</text>
+      <text x="800" y="694" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >Four uploads plus one local reading.</text>
+      <text x="800" y="724" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >Linux keeps only the latest upload per</text>
+      <text x="800" y="754" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >device in memory for up to 24 hours.</text>
+      <text x="1360" y="615" fill="#142f35" font-size="28" font-weight="650" text-anchor="middle" >Optional clients</text>
+      <text x="1360" y="650" fill="#046655" font-size="21" font-weight="550" text-anchor="middle" >Browser · Android · iOS</text>
+      <text x="1360" y="694" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >Browser at /devices · view only</text>
+      <text x="1360" y="724" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >Android · share RAM and storage</text>
+      <text x="1360" y="754" fill="#486367" font-size="21" font-weight="400" text-anchor="middle" >iPhone and iPad · share RAM only</text>
+    </g>
+    <g id="subscriptions">
+      <path d="M71 800H1529" fill="none" stroke="#cbdcda" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="71" y="851" fill="#24649e" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">AI SUBSCRIPTIONS AND CREDITS</text>
+      <text x="1529" y="851" fill="#486367" font-size="21" font-weight="500" text-anchor="end" >Claude · Codex · Grok · Antigravity</text>
+      <g transform="translate(70 911) scale(1.04)" >
+        <rect x="0" y="5" width="60" height="45" rx="6" fill="#203e47" />
+        <path d="M1 16H59" fill="none" stroke="#62818a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="8" cy="11" r="1.45" fill="#61eac4" />
+        <circle cx="13" cy="11" r="1.45" fill="#62818a" />
+        <path d="M11 25l7 6 -7 6M24 37h13" fill="none" stroke="#61eac4" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+      <text x="152" y="938" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Desktop sign-ins</text>
+      <text x="152" y="970" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Provider tools and credit imports</text>
+      <g transform="translate(626 911) scale(1.04)" >
+        <g transform="translate(3 0) scale(1.32)" >
+          <rect x="6" y="6" width="28" height="28" rx="5" fill="#d9ebff" stroke="#24649e" stroke-width="2.2"/>
+          <rect x="13" y="13" width="14" height="14" rx="2" fill="#24649e" />
+          <path d="M11 6v-5 M11 34v5 M6 11h-5 M34 11h5" fill="none" stroke="#24649e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M17 6v-5 M17 34v5 M6 17h-5 M34 17h5" fill="none" stroke="#24649e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M23 6v-5 M23 34v5 M6 23h-5 M34 23h5" fill="none" stroke="#24649e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M29 6v-5 M29 34v5 M6 29h-5 M34 29h5" fill="none" stroke="#24649e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+      </g>
+      <text x="708" y="938" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Rust quota engine</text>
+      <text x="708" y="970" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Local history and forecasts</text>
+      <g transform="translate(1172 911) scale(1.04)" >
+        <rect x="2" y="4" width="52" height="42" rx="5" fill="#fff" stroke="#9aafb0" stroke-width="1.4"/>
+        <path d="M2 15V9Q2 4 7 4H49Q54 4 54 9V15Z" fill="#d9ebff" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="8" cy="9.7" r="1.5" fill="#24649e" />
+        <circle cx="13" cy="9.7" r="1.5" fill="#24649e" />
+        <path d="M9 23h18M9 30h34M9 37h24" fill="none" stroke="#24649e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+      <text x="1254" y="938" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Desktop views</text>
+      <text x="1254" y="970" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Limits, credits and resets</text>
+      <path d="M451 940H589 M577 932L589 940L577 948" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M986 940H1139 M1127 932L1139 940L1127 948" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M71 1009H1529" fill="none" stroke="#cbdcda" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+      <g transform="translate(70 1054) scale(1.04)" >
+        <rect x="0" y="5" width="60" height="45" rx="6" fill="#203e47" />
+        <path d="M1 16H59" fill="none" stroke="#62818a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="8" cy="11" r="1.45" fill="#61eac4" />
+        <circle cx="13" cy="11" r="1.45" fill="#62818a" />
+        <path d="M11 25l7 6 -7 6M24 37h13" fill="none" stroke="#61eac4" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+      </g>
+      <text x="152" y="1081" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Linux sign-ins</text>
+      <text x="152" y="1113" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Optional provider checks</text>
+      <g transform="translate(626 1054) scale(1.04)" >
+        <g transform="translate(1 5) scale(1)" >
+          <rect x="0" y="0" width="52" height="15" rx="3" fill="#fff" stroke="#62818a" stroke-width="1.4"/>
+          <path d="M7 7h21" fill="none" stroke="#9aafb0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="43" cy="7.5" r="2.45" fill="#24649e" />
+        </g>
+        <g transform="translate(1 18) scale(1)" >
+          <rect x="0" y="0" width="52" height="15" rx="3" fill="#fff" stroke="#62818a" stroke-width="1.4"/>
+          <path d="M7 7h21" fill="none" stroke="#9aafb0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="43" cy="7.5" r="2.45" fill="#24649e" />
+        </g>
+        <g transform="translate(1 31) scale(1)" >
+          <rect x="0" y="0" width="52" height="15" rx="3" fill="#fff" stroke="#62818a" stroke-width="1.4"/>
+          <path d="M7 7h21" fill="none" stroke="#9aafb0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="43" cy="7.5" r="2.45" fill="#24649e" />
+        </g>
+      </g>
+      <text x="708" y="1081" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Linux usage service</text>
+      <text x="708" y="1113" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Separate quota snapshot</text>
+      <g transform="translate(1172 1054) scale(1.04)" >
+        <rect x="11" y="1" width="30" height="53" rx="5" fill="#fff" stroke="#62818a" stroke-width="1.4"/>
+        <rect x="20" y="4" width="12" height="2" rx="1" fill="#62818a" />
+        <rect x="15" y="11" width="22" height="13" rx="2" fill="#d9ebff" />
+        <path d="M19 15h13M19 19h9M16 31h18M16 37h13" fill="none" stroke="#24649e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="21" y="49" width="11" height="1.5" rx="0.75" fill="#62818a" />
+      </g>
+      <text x="1254" y="1081" fill="#142f35" font-size="23" font-weight="650" text-anchor="start" >Android sync</text>
+      <text x="1254" y="1113" fill="#486367" font-size="19.5" font-weight="400" text-anchor="start" >Dashboard and widget</text>
+      <path d="M451 1081H589 M577 1073L589 1081L577 1089" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M962 1081H1139 M1127 1073L1139 1081L1127 1089" fill="none" stroke="#24649e" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="1050" y="1059" fill="#24649e" font-size="17" font-weight="600" text-anchor="middle" font-family="Consolas, SFMono-Regular, monospace" letter-spacing="1.1">GET /v1/usage</text>
+    </g>
+    <g id="data-boundary">
+      <rect x="70" y="1181" width="1460" height="91" rx="15" fill="#deefe8" />
+      <g transform="translate(98 1204) scale(1.04)" >
+        <path d="M18 1Q24 6 34 7V20Q34 33 18 41Q2 33 2 20V7Q12 6 18 1Z" fill="#fff" stroke="#046655" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M12 18V15A6 6 0 0 1 24 15V18" fill="none" stroke="#046655" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="10" y="18" width="16" height="11" rx="2.4" fill="#046655" />
+        <circle cx="18" cy="23.5" r="1.5" fill="#fff" />
+      </g>
+      <text x="157" y="1236" fill="#046655" font-size="23" font-weight="570" text-anchor="start" >Capacity reports exclude AI usage, login details, file lists and processes. Room Left cannot control other devices.</text>
+    </g>
+  </g>
+</svg>
