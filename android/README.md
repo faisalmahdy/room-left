@@ -2,12 +2,11 @@
 
 This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
 
-**Looking for Devices?** Use the [capacity setup guide](../docs/devices.md)
-and a current source build of the app and server. The published 0.3.0 downloads
-below are for subscriptions and predate Devices. The updated service identifies
-itself with `(Devices v1)` when you run `server.py --version`.
+**New in 0.3.1** · Track [Higgsfield credits](#higgsfield-credits) and see
+[available memory and storage](../docs/devices.md). Update the app and the
+Linux service to use these features. Existing connections carry over.
 
-**[Download the Android 0.3.0 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.1 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Android-0.3.1-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -49,10 +48,25 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 sh android/server/install.sh --providers codex,claude,grok,antigravity
 ```
 
-   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Devices-Server.sh`.
+   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.1.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
+
+## Higgsfield credits
+
+Use the 0.3.1 or newer app and server. Install the [official Higgsfield CLI](https://github.com/higgsfield-ai/cli) on the Linux host. As the same user who runs Room Left, sign in there and approve the CLI in the browser. For an existing subscription server, run these commands from the source checkout.
+
+```sh
+higgsfield auth login
+sh android/server/install.sh --upgrade --enable-higgsfield
+```
+
+The upgrade adds Higgsfield to the enabled providers, backs up changed files and preserves the existing accounts and Tailscale connection. With a standalone installer use its filename in place of `android/server/install.sh`. On a new server, include `higgsfield` in the `--providers` list.
+
+Tap **Sync now** on Android. **Subscription credits** shows the plan when recognized, remaining credits and the time of the server check. If you have several workspaces, select one in the CLI. Room Left reads only the selected or sole workspace. The server sends no workspace names, IDs or credentials to Android. Higgsfield has no quota window, so its balance stays out of the ready count, forecasts and widget.
+
+After a sign-in or workspace change, run `systemctl --user restart room-left.service` for an immediate check. A saved balance is marked **Saved** when a check fails or gets old. Signing out, losing the CLI or needing to select a workspace clears that balance on the next successful sync with the server.
 
 ## Multiple subscriptions
 
@@ -116,6 +130,7 @@ new slot for a different subscription.
 | Claude | `claude -p "/usage"` | Session and weekly limits plus the billing source when reported |
 | Grok Build | `grok agent stdio` | Billing period quota, prepaid balance and reported extra spending through `_x.ai/billing` or legacy `x.ai/billing` |
 | Antigravity | `agy -p "/usage" --output-format json` | Model group quotas. Enabling this check can start MCP servers configured in the CLI |
+| Higgsfield | `higgsfield workspace list --json --no-color` | Remaining credits and plan for one workspace |
 
 The server uses one private working directory at `~/.local/state/room-left/claude-work` for Claude checks to avoid creating a new project on every check. Existing Claude project records are left alone.
 

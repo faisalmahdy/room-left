@@ -59,12 +59,13 @@ class Accounts(unittest.TestCase):
             self.assertEqual(accounts.load(self.state), old)
             data = server.Readings(list(check.COMMANDS), self.state)
             with patch.object(check, "collect", return_value={"error": "signed_out"}) as collect:
-                for provider in check.COMMANDS:
+                for provider in accounts.NAMES:
                     data.update(provider + "-work")
                     collect.assert_called_with(provider, home=self.state / provider / "work")
             packet = json.loads(data.payload())
             self.assertEqual(packet["version"], 1)
-            self.assertEqual(len(packet["providers"]), 8)
+            self.assertEqual(len(packet["providers"]), 9)
+            self.assertEqual(packet["providers"]["higgsfield"], {"error": "pending"})
             self.assertEqual(packet["providers"]["codex-work"]["label"], "Work")
             self.assertEqual(packet["providers"]["claude-work"],
                              {"label": "Studio", "error": "signed_out"})
@@ -152,7 +153,7 @@ class Accounts(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "redirects"):
                     self.change("add", "work", "--provider", "grok")
                 self.assertEqual(check.collect("grok", home=home), {"error": "signed_out"})
-            for provider in check.COMMANDS:
+            for provider in accounts.NAMES:
                 self.assertEqual(check.collect(provider, home=self.state / provider / "removed"),
                                  {"error": "signed_out"})
                 if provider != "codex":

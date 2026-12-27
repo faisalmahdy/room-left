@@ -93,7 +93,7 @@ class Readings:
                 return
             if error == "spent":
                 return
-            stop.wait(1800 if error in ("missing", "signed_out") else 300)
+            stop.wait(1800 if error in ("missing", "signed_out", "choose_workspace") else 300)
 
     def payload(self):
         with self.lock:

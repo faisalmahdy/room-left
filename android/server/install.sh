@@ -19,7 +19,8 @@ PORT = 38761
 TARGET = f"http://127.0.0.1:{PORT}"
 UNIT = "room-left.service"
 SOURCES = ("check.py", "accounts.py", "capacity.py", "devices.html", "server.py")
-PROVIDERS = {"codex": "codex", "claude": "claude", "grok": "grok", "antigravity": "agy"}
+PROVIDERS = {"codex": "codex", "claude": "claude", "grok": "grok", "antigravity": "agy",
+             "higgsfield": "higgsfield"}
 CONFLICT = "A Serve or Funnel route conflicts with Room Left. Check ports 8443 and 38761."
 SYSTEMD = "Cannot manage the user service. Run in a signed-in Linux session with systemd --user."
 TAILSCALE = ("Cannot manage Tailscale Serve. Check Tailscale sign-in, HTTPS enablement and "
@@ -130,7 +131,29 @@ def wait_ready():
     raise SystemExit("Room Left did not start. Check systemctl --user status room-left.service.")
 
 
-def upgrade(source, home):
+def with_higgsfield(content):
+    """Edit only the exact provider assignment written by this installer."""
+    lines = content.splitlines(keepends=True)
+    assignments = [i for i, line in enumerate(lines) if re.match(rb"[ \t]*ROOMLEFT_PROVIDERS[ \t]*=", line)]
+    invalid = "Check ROOMLEFT_PROVIDERS in service.env before enabling Higgsfield."
+    if len(assignments) != 1:
+        raise SystemExit(invalid)
+    index = assignments[0]
+    match = re.fullmatch(rb"ROOMLEFT_PROVIDERS=([a-z,]+)(\r?\n)?", lines[index])
+    if not match:
+        raise SystemExit(invalid)
+    current = match[1].decode("ascii")
+    if current == "none":
+        raise SystemExit("Devices-only service unchanged. Use --providers to start tracking subscriptions.")
+    names = current.split(",")
+    if not set(names) <= PROVIDERS.keys() or len(set(names)) != len(names):
+        raise SystemExit(invalid)
+    if "higgsfield" not in names:
+        lines[index] = b"ROOMLEFT_PROVIDERS=" + match[1] + b",higgsfield" + (match[2] or b"")
+    return b"".join(lines)
+
+
+def upgrade(source, home, *, enable_higgsfield=False):
     """Replace only the managed reader. Leave the service unit, owner and proxy alone."""
     root = home / ".local/share/room-left"
     unit = home / ".config/systemd/user" / UNIT
@@ -147,6 +170,10 @@ def upgrade(source, home):
             compile(content, str(file), "exec")
         elif b"<script>" not in content or b"<style>" not in content:
             raise SystemExit("The Room Left dashboard is incomplete.")
+    if enable_higgsfield:
+        # Include the env edit in the same private backup and rollback as the reader.
+        original[env] = env.read_bytes()
+        updated[env] = with_higgsfield(original[env])
     active = systemctl("show", "--property=ActiveState", "--value", UNIT)
     if active not in ("active", "inactive", "failed"):
         raise SystemExit("Room Left is changing state. Try the upgrade again shortly.")
@@ -157,7 +184,7 @@ def upgrade(source, home):
         for file, content in original.items():
             if content is not None:
                 write(backup / file.name, content)
-        print(f"Backed up previous reader code in {backup}")
+        print(f"Backed up previous reader files in {backup}")
         try:
             for file, content in updated.items():
                 write(file, content)
@@ -174,6 +201,8 @@ def upgrade(source, home):
                 systemctl("restart", UNIT)
             raise SystemExit("Upgrade failed. Restored the previous Room Left files.") from None
     print("Room Left with Devices v1 is up to date. Existing connections are unchanged.")
+    if enable_higgsfield:
+        print("Higgsfield checks enabled. Sign in separately with the official Higgsfield CLI.")
     if active != "active":
         print("To start the reader, run systemctl --user start room-left.service.")
     print("Add a subscription with python3 -I ~/.local/share/room-left/accounts.py add work Work")
@@ -238,10 +267,14 @@ def install(source, home, providers):
 def main():
     parser = argparse.ArgumentParser(prog="sh install.sh", allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--providers", help="Choose from codex,claude,grok,antigravity")
+    mode.add_argument("--providers", help="Choose from " + ",".join(PROVIDERS))
     mode.add_argument("--devices-only", action="store_true", help="Track devices without starting any AI tools")
     mode.add_argument("--upgrade", action="store_true", help="Update a managed server in place")
+    parser.add_argument("--enable-higgsfield", action="store_true",
+                        help="Add Higgsfield to an existing subscription server during --upgrade")
     args = parser.parse_args(sys.argv[2:])
+    if args.enable_higgsfield and not args.upgrade:
+        parser.error("--enable-higgsfield requires --upgrade. For first setup, use --providers higgsfield.")
     if args.devices_only:
         args.providers = "none"
     elif not args.upgrade:
@@ -253,7 +286,7 @@ def main():
     try:
         source = Path(sys.argv[1]).resolve().parent
         if args.upgrade:
-            upgrade(source, Path.home())
+            upgrade(source, Path.home(), enable_higgsfield=args.enable_higgsfield)
         else:
             install(source, Path.home(), args.providers)
     except (ValueError, TypeError, AttributeError, KeyError):

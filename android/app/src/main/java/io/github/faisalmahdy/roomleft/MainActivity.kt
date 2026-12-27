@@ -147,6 +147,7 @@ class MainActivity : Activity() {
         val host = Store.host(this)
         val connected = host.isNotEmpty() || demo
         val list = if (demo) preview() else Store.load(this)
+        val subscription = if (demo) Higgsfield(325.5, "Pro", demoAt, null) else Store.higgsfield(this)
         val error = if (demo) null else Store.error(this)
         val content = column()
         val toolbar = content.put(row()).apply { pad(16, 5) }
@@ -154,7 +155,7 @@ class MainActivity : Activity() {
         toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
         toolbar.put(action("Style") { style() }, WRAP)
         if (connected && !demo) toolbar.put(action("Settings") { settings() }, WRAP)
-        content.put(hero(connected, list, now))
+        content.put(hero(connected, list, now, subscription))
         val body = content.put(column()).apply { pad(16, 6) }
         if (!demo) body.put(devicesLink { startActivity(Intent(this, DevicesActivity::class.java)) })
         if (!connected) {
@@ -163,10 +164,10 @@ class MainActivity : Activity() {
                 .apply { setLineSpacing(dp(4).toFloat(), 1f) }, top = 10)
             val box = body.put(column(), top = 20).apply { background = shape(panel, 20, border); pad(18) }
             val logos = box.put(row())
-            providers.keys.forEachIndexed { i, id ->
+            (providers.keys + HIGGSFIELD).forEachIndexed { i, id ->
                 logos.put(logo(id), dp(34), dp(34), start = if (i == 0) 0 else 12)
             }
-            box.put(text("Claude, Codex, Grok Build and Antigravity", 17, ink, true), top = 16)
+            box.put(text("Claude, Codex, Grok Build, Antigravity and Higgsfield", 17, ink, true), top = 16)
             box.put(text("Sign in to the tools on your server. Account credentials stay there.", 14, dim), top = 8)
             body.put(button("Connect server", true) { settings() }, top = 20)
             body.put(button("Explore sample readings") { capacity.stop(); demoAt = now; render() }, top = 10)
@@ -189,11 +190,15 @@ class MainActivity : Activity() {
                     body.put(text(explanation(error), 14, low).apply {
                         background = shape(palette.soft, 14); pad(14)
                     }, top = 12)
-                } else if (list.isEmpty()) {
+                } else if (list.isEmpty() && subscription == null) {
                     val empty = if (stamp == 0L) "Waiting for the first reading…" else
                         "No AI accounts configured. Open Devices to check RAM and storage."
                     body.put(text(empty, 15, dim), top = 18)
                 }
+            }
+            if (subscription != null) {
+                body.put(text("Subscription credits", 14, dim, true), top = 14)
+                body.put(subscriptionCard(subscription, now), top = 7)
             }
             if (list.isNotEmpty()) {
                 val controls = body.put(row())
@@ -238,7 +243,7 @@ class MainActivity : Activity() {
         tap(click)
     }
 
-    private fun hero(connected: Boolean, list: List<Reading>, now: Long): View {
+    private fun hero(connected: Boolean, list: List<Reading>, now: Long, subscription: Higgsfield?): View {
         val hero = FrameLayout(this)
         hero.addView(Harbor(this, list, now), FULL, FULL)
         val overlay = column().apply {
@@ -248,13 +253,13 @@ class MainActivity : Activity() {
         }
         val live = list.count { it.fresh(now) }
         val count = list.count { it.ready(now) }
-        val devicesOnly = connected && !demo && list.isEmpty() && Store.synced(this) > 0 && Store.error(this) == null
+        val noQuotas = connected && !demo && list.isEmpty() && Store.synced(this) > 0 && Store.error(this) == null
         val title = when {
             !connected -> "On your phone"
-            devicesOnly -> "Connected"
+            noQuotas -> "Connected"
             list.isEmpty() && !busy && Store.error(this) != null -> "Offline"
             list.isEmpty() -> "Connecting"
-            live == 0 -> "No live data"
+            live == 0 -> if (subscription?.fresh(now) == true) "No live quotas" else "No live data"
             else -> "$count of ${list.size} ready"
         }
         val width = (resources.configuration.screenWidthDp * .62).toInt()
@@ -276,7 +281,7 @@ class MainActivity : Activity() {
         } else {
             val caption = when {
                 !connected -> "Private sync via Tailscale"
-                devicesOnly -> "RAM and storage"
+                noQuotas -> if (subscription != null) "Subscription credits" else "RAM and storage"
                 live == 0 -> "Waiting for updates"
                 else -> "$live recently checked"
             }
@@ -414,7 +419,7 @@ class MainActivity : Activity() {
             isChecked = Store.automatic(this@MainActivity)
             minimumHeight = dp(48)
         })
-        form.put(text("Check quotas on open and every 15 minutes when Android allows. Scheduled sync includes this phone’s capacity if sharing is on in Devices.", 13, dim))
+        form.put(text("Check quotas and credits on open and every 15 minutes when Android allows. Scheduled sync includes this phone’s capacity if sharing is on in Devices.", 13, dim))
         val weekly = form.put(Switch(this).apply {
             setText(R.string.claude_weekly)
             setTextColor(ink)
@@ -424,6 +429,7 @@ class MainActivity : Activity() {
         form.put(text(getString(R.string.claude_weekly_hint), 13, dim))
         form.put(text("Multiple subscriptions", 16, ink, true), top = 18)
         form.put(text("Sign in to each Claude, Codex, Grok Build or Antigravity account on your Room Left server. Tap Sync now to see them here. Widget numbers match each app’s account cards.", 13, dim), top = 6)
+        form.put(text("For Higgsfield credits, sign in to the official CLI and enable Higgsfield on your server.", 13, dim), top = 6)
         form.put(button(if (original.isEmpty()) "Connect" else "Save and sync", true) {
             field.checkedHost()?.let { host ->
                 if (host != original) {

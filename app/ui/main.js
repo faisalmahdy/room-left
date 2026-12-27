@@ -58,7 +58,8 @@ const icons = {
   critical: '<path fill="currentColor" d="M12 3.5 21.5 20h-19Z"/><path stroke="var(--bg)" stroke-width="2.3" d="M12 10v4m0 3.2v.1"/>',
 };
 // The Room Left mark and provider logos are local. The labels carry the names.
-const logos = { logo: "tide.svg", claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg" };
+const logos = { logo: "tide.svg", claude: "claude.svg", codex: "codex.png", grok: "grok.png", antigravity: "antigravity.svg",
+  higgsfield: "higgsfield.png" };
 const extraAccount = id => /^(?:codex|claude|grok|antigravity)-[1-9]\d*$/.test(id);
 const brand = id => extraAccount(id) ? id.split("-")[0] : id;
 function icon(key) {
@@ -462,6 +463,72 @@ function cometControls({available, enabled, phase}) {
   </div>`;
 }
 
+// This subscription reports credits, without an allowance or reset window.
+// Keep it out of the ready count, quota controls, and floating widget.
+const creditNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits:4 });
+let higgsfieldAction = "";
+function higgsfieldRow() {
+  const state = view.higgsfield;
+  const setup = page === "settings";
+  if (!state || (!setup && !state.enabled)) return "";
+  const phase = higgsfieldAction === "login" ? "login" : higgsfieldAction ? "loading" : state.phase;
+  const busy = phase === "loading" || phase === "login";
+  const reading = state.enabled && !["login", "signed_out", "choose_workspace", "off"].includes(state.phase) ? state.reading : null;
+  const at = Date.parse(reading?.checked_at);
+  const saved = phase !== "ready" || Date.parse(view.now) - at > 15 * 60_000;
+  const count = reading && reading.credits > 0 && reading.credits < .0001 ? "<0.0001" : creditNumber.format(reading?.credits ?? 0);
+  const amount = reading ? count + (reading.credits === 1 ? " credit left" : " credits left") : "";
+  const stamp = Number.isFinite(at) ? (saved ? "Saved" : "Checked") + " " +
+    (new Date(at).toDateString() === new Date(view.now).toDateString() ? shortTime : creditDate).format(at) : "";
+  const caption = [stamp, reading?.plan, reading?.workspace].filter(Boolean).join(" · ");
+  const hint = {
+    off:"Check subscription credits with the Higgsfield CLI.",
+    loading:higgsfieldAction === "disconnect" ? "Disconnecting…" : "Checking credits…",
+    login:"Finish signing in to Higgsfield in your browser.",
+    signed_out:"Sign in to check subscription credits.",
+    choose_workspace:"Select a workspace in the Higgsfield CLI, then refresh.",
+    failed:"Couldn’t refresh credits. Try again.",
+    idle:reading ? "" : "Refresh to check subscription credits.",
+  }[phase];
+  const action = (id, label, title) => `<button class="link" data-act="higgsfield-${id}" data-focus="higgsfield-${id}"
+    aria-label="${title}" title="${title}" ${disabled(higgsfieldAction || (busy && id !== "disconnect"))}>${label}</button>`;
+  const sync = !state.enabled ? action("connect","Connect","Connect Higgsfield")
+    : phase === "signed_out" || phase === "login" ? action("login","Sign in","Sign in to Higgsfield")
+    : button("higgsfield-refresh", "Refresh Higgsfield credits", "check", disabled(busy));
+  return `<div class="higgsfield-row" aria-label="Higgsfield subscription" role="group">
+    <div class="line">
+      ${icon("higgsfield")}
+      <span class="higgsfield-name"><b>Higgsfield</b>
+        ${caption ? `<small title="${esc(caption)}">${esc(caption)}</small>` : ""}
+        ${!state.enabled ? `<small>${esc(hint)}</small>` : ""}
+      </span>
+      ${amount ? `<strong class="${saved ? "saved" : ""}" aria-live="polite">${esc(amount)}</strong>` : ""}
+      ${sync}
+    </div>
+    ${state.enabled && (setup || hint || phase === "missing") ? `<div class="line higgsfield-help">
+      <small role="status">${phase === "missing" ? "Install the Higgsfield CLI, then refresh. <code>npm install -g @higgsfield/cli</code>"
+        : esc(hint || "Uses the CLI’s active workspace.")}</small>
+      ${setup ? action("disconnect", "Disconnect", "Disconnect Higgsfield and forget its saved balance") : ""}
+    </div>` : ""}
+  </div>`;
+}
+
+async function updateHiggsfield(action) {
+  if (higgsfieldAction) return;
+  higgsfieldAction = action;
+  render();
+  try {
+    view.higgsfield = await invoke(action + "_higgsfield");
+  } catch {
+    report("Couldn’t update Higgsfield. Please try again.");
+  } finally {
+    higgsfieldAction = "";
+    if (visible) render();
+    // Reconcile a changed event that arrived while the command was pending.
+    await refresh();
+  }
+}
+
 function apiRow() {
   const api = consoleReading();
   const when = creditDate.format(Date.parse(prefs.console_balance.synced_at));
@@ -775,6 +842,7 @@ function macSetup() {
 
 function overview() {
   const apps = view.providers;
+  const subscription = view.higgsfield?.enabled ? `<section class="panel subscription">${higgsfieldRow()}</section>` : "";
   const checking = apps.some(p => p.checking);
   const ready = apps.filter(p => ["ready", "partial"].includes(p.availability)).length;
   const uninstalled = view.not_set_up.join(", ");
@@ -807,12 +875,15 @@ function overview() {
       <button data-act="time-mode" data-focus="time-mode" aria-pressed="${!!clock}"
         title="${clock ? "Show time until each reset" : "Show local reset times"}">${clock ? "Resets at" : "Resets in"}${icon("swap")}</button>
     </div>
-    <section class="list">${ordered(apps,"provider").map(providerRow).join("")}</section>
+    <section class="list">${ordered(apps,"provider").map(providerRow).join("")}${subscription}</section>
     ${uninstalled ? `<p class="missing">Not set up · ${esc(uninstalled)}</p>` : ""}
     <footer>
       <button class="link" data-act="resets" data-focus="resets" title="View balances, saved resets and scheduled resets">${icon("ticket")}Credits &amp; resets</button>
-      <span class="fresh" title="When the oldest reading on this page was taken">${esc(freshness(apps))}</span>
+      <span class="fresh" title="When the oldest quota reading was taken">${esc(freshness(apps))}</span>
       <button class="link" data-act="customize" data-focus="customize" title="${customizeHint()}">${icon("sliders")}Customize</button>
+    </footer>` : subscription ? `${subscription}<footer>
+      <button class="link" data-act="resets" data-focus="resets">${icon("ticket")}Credits &amp; resets</button>
+      <button class="link" data-act="settings">Manage apps</button>
     </footer>` : onMac() && uninstalled ? macSetup() :
     `<section class="empty"><h2>Choose apps to track</h2><p>${uninstalled ? esc("Install and sign in to a command-line app for " + uninstalled + ".") : "Turn on an app to see its quotas here."}</p>
     <button class="action" data-act="settings">Manage apps</button>
@@ -1156,11 +1227,12 @@ function runway() {
 function resets() {
   const apps = ordered(view.providers, "provider");
   const balances = apps.filter(p => p.balance || (p.provider === "claude" && prefs.console_balance));
-  const funds = balances.length ? `<section class="panel"><h2>Balances</h2>
+  const subscription = higgsfieldRow();
+  const funds = balances.length || subscription ? `<section class="panel"><h2>Balances</h2>
     ${balances.map(p => p.provider === "claude" && prefs.console_balance ? apiRow() : `<button class="line reset-row balance-row" data-open="${p.provider}" data-focus="funds-${p.provider}">
       ${icon(p.provider)}<span><b>${esc(p.name)}</b><small>${esc(p.balance.label)}</small></span>
       <strong>${esc(p.balance.exact)}</strong>${icon("next")}
-    </button>`).join("")}</section>` : "";
+    </button>`).join("")}${subscription}</section>` : "";
   const spares = apps.filter(p => p.reset_credits);
   const credits = spares.length ? `<section class="panel"><h2>Reset credits</h2>
     ${spares.map(p => `<button class="reset-row credits" ${details(p)}>
@@ -1378,6 +1450,7 @@ function settings() {
     ${ordered(prefs.apps,"id").map(a => `<label class="setting">${icon(a.id)}<span><b>${esc(a.name)}</b>
       <small>${esc(a.cli)}${a.installed ? "" : " · Not installed"}</small></span>
       <input type="checkbox" role="switch" data-app="${a.id}" data-focus="app-${a.id}" ${checked(a.tracked)}></label>`).join("")}
+    ${higgsfieldRow()}
   </section>
   <section class="panel">
     <label class="setting"><span>Refresh${prefs.interval_secs === 0
@@ -1606,6 +1679,10 @@ async function openConsole(target) {
 
 function act(d) {
   pendingPaste = null;
+  if (["higgsfield-connect", "higgsfield-login", "higgsfield-refresh", "higgsfield-disconnect"].includes(d.act)) {
+    updateHiggsfield(d.act.slice("higgsfield-".length)).catch(report);
+    return;
+  }
   if (d.act?.startsWith("device-")) return devicePanel.act(d);
   if (d.console) return openConsole(d.console);
   if (d.act === "sync-resets" || d.act === "clear-resets") {
@@ -1791,6 +1868,7 @@ document.addEventListener("keydown", e => {
   }
 });
 document.addEventListener("contextmenu", e => {
+  if (e.target.closest(".higgsfield-help code")) return;
   if (!onMac() || !e.target.closest('input[type="text"], .note, .mac-setup code')) e.preventDefault();
 });
 

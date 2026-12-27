@@ -26,6 +26,77 @@ ROUTE = {"TCP": {"8443": {"HTTPS": True}},
 
 
 class Install(unittest.TestCase):
+    def test_higgsfield_is_explicit_for_first_setup_and_upgrades(self):
+        with patch.object(installer.sys, "platform", "linux"), \
+                patch.object(installer.os, "geteuid", return_value=1000, create=True), \
+                patch.object(installer, "install") as install, \
+                patch.object(installer, "upgrade") as upgrade, \
+                contextlib.redirect_stderr(io.StringIO()):
+            argv = ["-", str(script)]
+            with patch.object(installer.sys, "argv", argv + ["--providers", "grok,higgsfield"]):
+                installer.main()
+                install.assert_called_once_with(script.parent, Path.home(), "grok,higgsfield")
+            with patch.object(installer.sys, "argv", argv + ["--upgrade", "--enable-higgsfield"]):
+                installer.main()
+                upgrade.assert_called_once_with(script.parent, Path.home(), enable_higgsfield=True)
+            for invalid in (["--devices-only", "--enable-higgsfield"],
+                            ["--providers", "codex", "--enable-higgsfield"],
+                            ["--providers", "higgsfield,higgsfield"]):
+                with patch.object(installer.sys, "argv", argv + invalid), self.assertRaises(SystemExit):
+                    installer.main()
+            self.assertEqual((install.call_count, upgrade.call_count), (1, 1))
+
+    def test_higgsfield_upgrade_is_private_atomic_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(installer, "run", return_value="active") as command, \
+                patch.object(installer, "wait_ready") as ready, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            home = Path(tmp)
+            root = home / ".local/share/room-left"
+            root.mkdir(parents=True)
+            unit = home / ".config/systemd/user" / installer.UNIT
+            unit.parent.mkdir(parents=True)
+            unit.write_bytes(installer.SERVICE.encode())
+            env = root / "service.env"
+            original = (installer.environment(OWNER, "grok,codex", "/usr/bin:/custom dir")
+                        + b"# preserve this line\r\nEXTRA=private")
+            env.write_bytes(original)
+            (root / "check.py").write_bytes(b"# original")
+            ready.side_effect = SystemExit("failed")
+            with self.assertRaisesRegex(SystemExit, "Restored"):
+                installer.upgrade(script.parent, home, enable_higgsfield=True)
+            self.assertEqual(env.read_bytes(), original)
+            self.assertEqual((root / "check.py").read_bytes(), b"# original")
+            self.assertFalse((root / "server.py").exists())
+            ready.side_effect = None
+            command.reset_mock()
+            for _ in range(2):
+                installer.upgrade(script.parent, home, enable_higgsfield=True)
+                self.assertEqual(env.read_bytes(), original.replace(b"grok,codex", b"grok,codex,higgsfield"))
+            self.assertEqual(unit.read_bytes(), installer.SERVICE.encode())
+            backups = list(root.glob("before-upgrade-*"))
+            self.assertEqual(len(backups), 2)
+            for saved in backups:
+                self.assertEqual((saved / "service.env").read_bytes(), original)
+                self.assertEqual((saved / "check.py").read_bytes(), b"# original")
+                if os.name == "posix":
+                    self.assertEqual((saved / "service.env").stat().st_mode & 0o077, 0)
+                    self.assertEqual(saved.stat().st_mode & 0o077, 0)
+            self.assertNotIn(OWNER, output.getvalue())
+            self.assertNotIn("EXTRA=private", output.getvalue())
+            self.assertEqual([c.args[2] for c in command.call_args_list], ["show", "restart", "show"])
+            self.assertTrue(all(c.args[:2] == ("systemctl", "--user") for c in command.call_args_list))
+
+    def test_higgsfield_upgrade_rejects_devices_only_or_ambiguous_settings(self):
+        for content in (b"", b"ROOMLEFT_PROVIDERS=none\n", b"ROOMLEFT_PROVIDERS=grok,grok",
+                        b"ROOMLEFT_PROVIDERS=unknown", b"ROOMLEFT_PROVIDERS=none,higgsfield",
+                        b"ROOMLEFT_PROVIDERS=codex\n ROOMLEFT_PROVIDERS=none\n"):
+            with self.assertRaises(SystemExit):
+                installer.with_higgsfield(content)
+        for end in (b"", b"\r\n", b"\n"):
+            self.assertEqual(installer.with_higgsfield(b"ROOMLEFT_PROVIDERS=grok" + end),
+                             b"ROOMLEFT_PROVIDERS=grok,higgsfield" + end)
+
     def test_devices_only_uses_no_providers(self):
         with patch.object(installer.sys, "argv", ["-", str(script), "--devices-only"]), \
                 patch.object(installer.sys, "platform", "linux"), \

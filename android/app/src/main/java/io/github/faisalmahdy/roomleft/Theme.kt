@@ -91,6 +91,7 @@ internal fun logoResource(id: String) = when (providerOf(id)) {
     "claude" -> R.drawable.logo_claude
     "grok" -> R.drawable.logo_grok
     "antigravity" -> R.drawable.logo_antigravity
+    HIGGSFIELD -> R.drawable.logo_higgsfield
     else -> R.drawable.tide
 }
 internal fun Context.logo(id: String) = ImageView(this).apply { setImageResource(logoResource(id)) }

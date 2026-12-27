@@ -9,12 +9,13 @@ import re
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 TIMEOUT = 42
 MAX_INPUT = 512 * 1024
 MAX_OUTPUT = 48 * 1024
@@ -26,7 +27,11 @@ COMMANDS = {
                "json", "--strict-mcp-config", "--tools", "", "--settings", '{"disableAllHooks":true}'),
     # agy can still start user-configured MCP servers. Enable it only on a trusted host.
     "antigravity": ("agy", "-p", "/usage", "--output-format", "json"),
+    # Account status can fail even with a single personal workspace.
+    "higgsfield": ("higgsfield", "workspace", "list", "--json", "--no-color"),
 }
+HIGGSFIELD_PLANS = {"Free", "Standby", "Basic", "Plus", "Pro", "Ultimate", "Ultra", "Creator",
+                    "Team", "Enterprise", "Business"}
 PROFILE_VARS = {"codex": "CODEX_HOME", "grok": "GROK_HOME", "claude": "CLAUDE_CONFIG_DIR"}
 SIGN_IN = re.compile(
     r"not (?:logged|signed) in|sign in|log ?in|unauth|401|invalid api key|oauth token", re.I
@@ -225,6 +230,59 @@ def _claude(text):
     return {"result": "\n".join(rows)}
 
 
+def _higgsfield(rows):
+    """Return one balance. Discard workspace IDs, names, roles and account details."""
+    if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or type(row.get("is_selected")) is not bool for row in rows):
+        return {"error": "failed"}
+    selected = rows if len(rows) == 1 else [row for row in rows if row["is_selected"]]
+    if len(selected) != 1:
+        return {"error": "choose_workspace"}
+    current = selected[0]
+    amount = current.get("credits")
+    if type(amount) not in (int, float) or not 0 <= amount <= 3.4028234663852886e38:
+        return {"error": "failed"}
+    # The CLI widens single-precision credits before encoding JSON. Find the
+    # shortest equivalent decimal without imposing a fixed number of cents.
+    if type(amount) is float and not amount.is_integer():
+        packed = struct.pack("f", amount)
+        if struct.unpack("f", packed)[0] == amount:
+            for digits in range(1, 10):
+                candidate = float(format(amount, f".{digits}g"))
+                if struct.pack("f", candidate) == packed:
+                    amount = candidate
+                    break
+    plan = current.get("plan_type")
+    plan = plan.strip().capitalize() if isinstance(plan, str) else None
+    return {"credits": amount, "plan": plan if plan in HIGGSFIELD_PLANS else None}
+
+
+def _workspace_report(proc):
+    # Keep CLI diagnostics out of the JSON. Drain both pipes under the same
+    # timeout so even a noisy CLI cannot block a read or fill unbounded memory.
+    diagnostic = b""
+
+    def read_diagnostic():
+        nonlocal diagnostic
+        with proc.stderr:
+            diagnostic = proc.stderr.read(MAX_INPUT + 1)
+
+    reader = threading.Thread(target=read_diagnostic, daemon=True)
+    reader.start()
+    raw = proc.stdout.read(MAX_INPUT + 1)
+    if len(raw) > MAX_INPUT:
+        return {"error": "failed"}
+    reader.join()
+    if len(diagnostic) > MAX_INPUT:
+        return {"error": "failed"}
+    if proc.wait() != 0:
+        message = (diagnostic or raw).decode("utf-8", errors="replace")
+        if "not authenticated" in message.lower():
+            return {"error": "signed_out"}
+        return _failure(message)
+    return _higgsfield(json.loads(raw))
+
+
 def _usage(provider, proc):
     raw = proc.stdout.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
@@ -289,6 +347,13 @@ def _stop(proc):
 
 def environment(home=None, provider="codex"):
     """Use the same isolated environment for sign-in and every later check."""
+    if provider == "higgsfield":
+        # Only the CLI's saved login. Exclude endpoint, API key and session overrides.
+        env = {k: v for k, v in os.environ.items() if k.upper() in {
+            "HOME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMP", "TEMP", "TMPDIR",
+            "SYSTEMROOT", "WINDIR"}}
+        env["HIGGSFIELD_DISABLE_TELEMETRY"] = "1"
+        return env
     if home is None:
         return {k: v for k, v in os.environ.items() if k.upper() != "CLAUDECODE"
                 and not k.upper().endswith(("_API_KEY", "_TOKEN"))
@@ -333,14 +398,18 @@ def _run(provider, command, cwd, home=None):
     if home is not None and provider == "antigravity":
         if not agy_supports_profiles(command[0], cwd, env):
             return {"error": "failed"}
+    errors = subprocess.PIPE if provider == "higgsfield" else subprocess.DEVNULL
     proc = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=os.name != "nt",
                             stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.PIPE, stderr=errors)
     replies = queue.Queue()
 
     def read():
         try:
-            replies.put((_rpc if interactive else _usage)(provider, proc))
+            if provider == "higgsfield":
+                replies.put(_workspace_report(proc))
+            else:
+                replies.put((_rpc if interactive else _usage)(provider, proc))
         except Exception:
             replies.put({"error": "failed"})
         finally:
@@ -373,17 +442,35 @@ def _workspace(provider):
     return nullcontext(work)
 
 
+def _executable(name):
+    if name != "higgsfield":
+        return shutil.which(name)
+    # Older units can omit ~/.local/bin. Prefer the official npm package's
+    # native binary to its Node launcher. Never search PATH for the generic hf.
+    vendor = "node_modules/@higgsfield/cli/vendor/hf"
+    for directory in [*map(Path, os.get_exec_path()), Path.home() / ".local/bin"]:
+        if not directory.is_absolute():
+            continue
+        candidates = [directory / vendor, directory / name]
+        if directory.name == "bin":
+            candidates.insert(0, directory.parent / "lib" / vendor)
+        for candidate in candidates:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+    return None
+
+
 def collect(provider, *, home=None):
     """Return a sanitized CLI envelope, or a small stable error object."""
     try:
         if home is not None:
-            if not os.path.isabs(home):
+            if provider == "higgsfield" or not os.path.isabs(home):
                 return {"error": "failed"}
             if (not os.path.isdir(home) or os.path.realpath(home) != os.fspath(home)
                     or (provider == "grok" and not grok_signed_in(home))):
                 return {"error": "signed_out"}
         name, *args = COMMANDS[provider]
-        path = shutil.which(name)
+        path = _executable(name)
         if not path:
             return {"error": "missing"}
         with _workspace(provider) as work:

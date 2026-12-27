@@ -1,6 +1,7 @@
 """Exercise real subprocess pipes with synthetic CLI replies only."""
 
 import json
+import os
 import sys
 import tempfile
 import time
@@ -42,11 +43,11 @@ print('Starting up', flush=True)
 print('{"id":9,"result":{"accountId":"private"}}', flush=True)
 print('{"id":1,"result":{}}', flush=True)
 if "jsonrpc" in init:
-    assert init["params"]["_meta"]["clientVersion"] == "0.3.0"
+    assert init["params"]["_meta"]["clientVersion"] == "0.3.1"
     assert not init["params"]["clientCapabilities"]["terminal"]
     assert json.loads(input()) == {"id":2,"jsonrpc":"2.0","method":"_x.ai/billing","params":{}}
 else:
-    assert init["params"]["clientInfo"]["version"] == "0.3.0"
+    assert init["params"]["clientInfo"]["version"] == "0.3.1"
     assert json.loads(input()) == {"method":"initialized"}
     assert json.loads(input()) == {"id":2,"method":"account/rateLimits/read"}
 print('{"method":"notification","params":{"private":true}}', flush=True)
@@ -174,6 +175,68 @@ print('{"id":3,"result":{"config":{},"subscriptionTier":"Example"}}', flush=True
                          {"window": "5h", "remaining_fraction": 0.6})
         self.assertNotIn("private", json.dumps(reply))
 
+    def test_higgsfield_uses_saved_login_and_returns_only_balance_and_plan(self):
+        private = {name: "private" for name in (
+            "HIGGSFIELD_API_KEY", "HIGGSFIELD_ENDPOINT", "HIGGSFIELD_DISABLE_TELEMETRY",
+            "HIGGSFIELD_WORKSPACE", "HIGGSFIELD_ACCESS_TOKEN", "OPENAI_API_KEY", "CODEX_HOME",
+            "ROOMLEFT_OWNER", "HTTP_PROXY", "NODE_OPTIONS", "XDG_CONFIG_HOME",
+        )}
+        with patch.dict(os.environ, private):
+            reply = self.probe("higgsfield", r"""
+import os, sys
+assert not os.listdir() and not sys.stdin.read()
+assert os.environ["HIGGSFIELD_DISABLE_TELEMETRY"] == "1"
+assert "private" not in os.environ.values()
+print("private warning", file=sys.stderr)
+print('[{"id":"private","name":"private","plan_type":"ultra","credits":12.34000015258789,'
+      '"is_selected":false,"user_role":"private","email":"private@example.test"}]')
+""")
+        self.assertEqual(reply, {"credits": 12.34, "plan": "Ultra"})
+        self.assertEqual(check._higgsfield([{"is_selected": False, "credits": 0,
+                                             "plan_type": "Private"}]), {"credits": 0, "plan": None})
+
+    def test_higgsfield_never_combines_workspaces_or_guesses_a_balance(self):
+        first = {"is_selected": False, "credits": 5, "plan_type": "private@example.test"}
+        second = {"is_selected": True, "credits": 0.00125, "plan_type": "standby"}
+        self.assertEqual(check._higgsfield([first, second]), {"credits": 0.00125, "plan": "Standby"})
+        for rows in ([], [first, first], [second, second]):
+            self.assertEqual(check._higgsfield(rows), {"error": "choose_workspace"})
+        for rows in ({"workspaces": [first]}, None, [None], [{"is_selected": True}],
+                     [first, {"is_selected": 1}], [{"credits": 0}]):
+            self.assertEqual(check._higgsfield(rows), {"error": "failed"})
+        for value in (None, True, -1, "12.50", {}, float("nan"), float("inf"), 1e39):
+            self.assertEqual(check._higgsfield([{**second, "credits": value}]), {"error": "failed"})
+
+    def test_higgsfield_errors_redact_cli_text_and_reject_failed_output(self):
+        script = 'import sys; print(\'[{"is_selected":true,"credits":8}]\'); '
+        for message, code in (("private", "failed"), ("Run higgsfield auth login", "signed_out"),
+                              ("Not authenticated as private", "signed_out")):
+            reply = self.probe("higgsfield", script + f"sys.exit({message!r})")
+            self.assertEqual(reply, {"error": code})
+        for command in ("print('private')", "print('x' * 600000)", script + "print('[]')",
+                        script + "print('x' * 600000, file=sys.stderr)"):
+            self.assertEqual(self.probe("higgsfield", command), {"error": "failed"})
+
+    def test_higgsfield_native_paths_never_use_bare_hf_or_a_relative_path(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(Path, "home", return_value=Path(tmp)), \
+                patch.dict(os.environ, {"PATH": os.pathsep.join((".", str(Path(tmp) / "bin")))}):
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            generic = root / "bin/hf"
+            generic.touch()
+            generic.chmod(0o700)
+            self.assertEqual(check.collect("higgsfield"), {"error": "missing"})
+            self.assertEqual(check.collect("higgsfield", home=root), {"error": "failed"})
+            for path in (root / ".local/bin/higgsfield", root / "lib/node_modules/@higgsfield/cli/vendor/hf"):
+                path.parent.mkdir(parents=True)
+                path.touch()
+                path.chmod(0o700)
+                with patch.object(check, "_run", return_value={"credits": 1, "plan": None}) as run:
+                    self.assertEqual(check.collect("higgsfield"), {"credits": 1, "plan": None})
+                    self.assertEqual(run.call_args.args[1],
+                                     [str(path), "workspace", "list", "--json", "--no-color"])
+
     def test_no_unverified_usage(self):
         for provider in ("claude", "antigravity"):
             self.assertEqual(self.usage(provider, num_turns=1), {"error": "spent"})
@@ -198,7 +261,9 @@ print('{"id":3,"result":{"config":{},"subscriptionTier":"Example"}}', flush=True
             self.assertEqual(check.collect("codex"), {"error": "missing"})
 
     def test_only_fixed_usage_commands(self):
-        self.assertEqual(set(check.COMMANDS), {"codex", "claude", "antigravity", "grok"})
+        self.assertEqual(set(check.COMMANDS), {"codex", "claude", "antigravity", "grok", "higgsfield"})
+        self.assertEqual(check.COMMANDS["higgsfield"],
+                         ("higgsfield", "workspace", "list", "--json", "--no-color"))
         self.assertEqual(check.COMMANDS["grok"], ("grok", "agent", "stdio"))
         self.assertEqual(check.COMMANDS["codex"][-1], "app-server")
         self.assertEqual(check.COMMANDS["antigravity"], ("agy", "-p", "/usage", "--output-format", "json"))

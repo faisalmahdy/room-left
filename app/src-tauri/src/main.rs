@@ -29,6 +29,7 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use engine::Engine;
+use engine::higgsfield::{Action as CreditAction, Status as CreditStatus};
 #[cfg(windows)]
 use console::comet;
 use widget::{Corner, Mode};
@@ -83,11 +84,34 @@ struct Page {
     #[serde(flatten)]
     view: View,
     notes: place::Notes,
+    higgsfield: CreditStatus,
 }
 
 #[tauri::command]
 fn get_view(engine: State<'_, Arc<Engine>>) -> Page {
-    Page { view: engine.view(), notes: engine.settings().notes }
+    Page { view: engine.view(), notes: engine.settings().notes, higgsfield: engine.higgsfield_status() }
+}
+
+#[tauri::command]
+fn connect_higgsfield(engine: State<'_, Arc<Engine>>) -> Result<CreditStatus, String> {
+    engine.higgsfield_action(CreditAction::Connect)
+}
+
+#[tauri::command]
+fn login_higgsfield(engine: State<'_, Arc<Engine>>) -> Result<CreditStatus, String> {
+    engine.higgsfield_action(CreditAction::Login)
+}
+
+#[tauri::command]
+fn refresh_higgsfield(engine: State<'_, Arc<Engine>>) -> Result<CreditStatus, String> {
+    engine.higgsfield_action(CreditAction::Refresh)
+}
+
+#[tauri::command]
+fn disconnect_higgsfield(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Result<CreditStatus, String> {
+    let status = engine.higgsfield_action(CreditAction::Disconnect)?;
+    let _ = app.emit("roomleft://changed", ());
+    Ok(status)
 }
 
 #[tauri::command]
@@ -563,6 +587,10 @@ fn main() {
             #[cfg(windows)]
             comet::set_console_auto,
             get_view,
+            connect_higgsfield,
+            login_higgsfield,
+            refresh_higgsfield,
+            disconnect_higgsfield,
             set_note,
             check_now,
             get_preferences,
@@ -593,6 +621,11 @@ fn main() {
                 app.path().app_local_data_dir()?,
             );
             app.manage(engine.clone());
+            // A local setup can opt into a single check without changing the
+            // refresh schedule or starting any browser login on launch.
+            if std::env::args().any(|arg| arg == "--connect-higgsfield") {
+                engine.higgsfield_action(CreditAction::Connect).map_err(std::io::Error::other)?;
+            }
             let devices = Arc::new(devices::Monitor::default());
             app.manage(devices.clone());
             tauri::async_runtime::spawn(devices.run(engine.clone()));

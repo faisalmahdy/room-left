@@ -3,8 +3,8 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. The public desktop 0.7.0 and Android 0.3.0 downloads predate this
-feature. Use a Devices preview or a build from this source tree.
+the list. Use [Room Left 0.8.0 for Windows](../README.md#get-started-on-windows),
+the [Android 0.3.1 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample list with three live computers, a low drive and other devices awaiting readings">
@@ -53,7 +53,8 @@ capacity. To add readings from that device, follow the steps below.
 Use a trusted single-user Linux host with Python 3.10+, systemd user services,
 Tailscale, MagicDNS and HTTPS. Run one of the following commands at the
 repository root as the regular user, without sudo. For the bundled installer,
-replace `android/server/install.sh` with `./RoomLeft-Devices-Server.sh`.
+download [RoomLeft-Server-0.3.1.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh)
+and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.1.sh`.
 
 **Already running the Room Left service for Android?** Upgrade as the original
 user. This backs up the managed server code when it changes, preserves your
@@ -90,14 +91,14 @@ or expose the loopback listener.
 
 ## Other computers
 
-**Windows and macOS.** Use the [desktop source build](../README.md#build-locally)
-or a Devices preview. Choose the same server and enable capacity sharing
+**Windows and macOS.** In Windows 0.8.0 or a macOS source build,
+choose the same server and enable capacity sharing
 on that computer. Sharing runs about every 15 seconds while Room Left runs,
 including in the tray or menu bar. Quitting stops uploads. Disconnect or turn
 off the sharing switch to stop future uploads. A server change requires a
 new opt-in.
 
-**Mac or Linux without the desktop app.** Copy `RoomLeft-Reporter.pyz` to the
+**Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
 name. The desktop can copy the command for you.
@@ -116,12 +117,12 @@ To package the standalone reporter and installer, use
 
 ```sh
 python3 -I android/server/bundle.py --reporter RoomLeft-Reporter.pyz
-python3 -I android/server/bundle.py RoomLeft-Devices-Server.sh
+python3 -I android/server/bundle.py RoomLeft-Server-0.3.1.sh
 ```
 
 ## Phones and tablets
 
-- **Android 8+** on ARM64 or x86-64. Install the [current preview APK](../android/README.md#build-and-test).
+- **Android 8+** on ARM64 or x86-64. Install the [current preview APK](../android/README.md#install-on-your-phone).
   Open **Devices**, choose **Connect server** if necessary, and enter the
   copied address. Turn on **Share this phone’s capacity** for RAM and internal
   storage. Readings refresh every 12 seconds in the foreground. When automatic

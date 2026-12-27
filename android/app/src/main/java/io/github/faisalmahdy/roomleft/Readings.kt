@@ -88,6 +88,14 @@ object Store {
     fun error(context: Context) = prefs(context).getString("error", null)
     fun serverVersion(context: Context) = prefs(context).getString("serverVersion", null)
     fun synced(context: Context) = prefs(context).getLong("synced", 0)
+    internal fun higgsfield(context: Context): Higgsfield? {
+        val saved = prefs(context).getString(HIGGSFIELD, null) ?: return null
+        return runCatching {
+            val row = JSONObject(saved)
+            Higgsfield(row.optDouble("credits").takeIf { it.isFinite() && it >= 0 },
+                row.stringOrNull("plan"), row.optLong("checkedAt"), row.stringOrNull("error") ?: error(context))
+        }.getOrNull()
+    }
     private fun appearance(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
     internal fun widgetAppearance(context: Context): WidgetAppearance {
@@ -227,6 +235,8 @@ object Store {
             entry.nickname()?.let { row.put("label", it) }
             rows[id] = row.put("id", id)
         }
+        // A credit balance has no usage windows or account readiness.
+        if (data.has(HIGGSFIELD)) rows[HIGGSFIELD] = decodeHiggsfield(data.optJSONObject(HIGGSFIELD), now)
         val server = packet.optString("serverVersion").takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) }
         // A server explicitly configured with no AI providers sends an empty, versioned feed.
         require(rows.isNotEmpty() || data.length() == 0 && server != null)
@@ -242,6 +252,15 @@ object Store {
         if (rows != null) {
             edit.putLong("synced", System.currentTimeMillis()).putString("serverVersion", version)
                 .putBoolean("devicesOnly", rows.isEmpty())
+            val balance = rows[HIGGSFIELD]
+            if (balance == null) edit.remove(HIGGSFIELD)
+            else {
+                val issueCode = balance.stringOrNull("error")
+                val previous = if (issueCode in setOf("failed", "timeout", "pending", "unreadable"))
+                    saved.getString(HIGGSFIELD, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                else null
+                edit.putString(HIGGSFIELD, (previous?.put("error", issueCode) ?: balance).toString())
+            }
         }
         // Pausing all provider checks hides saved quotas without pruning history or notes.
         if (!rows.isNullOrEmpty()) {

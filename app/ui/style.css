@@ -715,6 +715,18 @@ button.way-row { width: calc(100% + 28px); margin-inline: -14px; padding-inline:
 .balance-panel .coins { color: var(--accent) }
 .balance-panel strong, .balance-row strong { font-size: 14px; margin-left: auto; text-align: right }
 .balance-row .next { margin-left: 0 }
+.panel.subscription { margin: 0; padding-inline: var(--inset) }
+.higgsfield-row { padding-block: 9px }
+.setting + .higgsfield-row, .reset-row + .higgsfield-row { border-top: 1px solid var(--line) }
+.higgsfield-name { flex: 1 }
+.higgsfield-name small { margin-top: 2px }
+.higgsfield-name small[title] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.higgsfield-row strong { color: var(--accent); font-size: 14px; text-align: right; max-width: 49% }
+.higgsfield-row strong.saved, .higgsfield-help .link { color: var(--muted) }
+.higgsfield-row .link { flex: none; padding-block: 6px }
+.higgsfield-row .icon { margin-right: -6px }
+.higgsfield-help { margin: 4px 0 0 27px; justify-content: space-between }
+.higgsfield-help code { display: block; margin-top: 2px; -webkit-user-select: all; user-select: all; cursor: text }
 .api-row .coins { color: var(--accent) }
 .api-row .next { transform: rotate(90deg) }
 .api-row[aria-expanded=true] .next { transform: rotate(-90deg) }

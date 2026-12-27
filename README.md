@@ -1,19 +1,19 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.7.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.7.0/RoomLeft_0.7.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.7.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.8.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.8.0/RoomLeft_0.8.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.8.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
-**[Download Android 0.3.0 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
+**[Download Android 0.3.1 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Android-0.3.1-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**Devices preview** · [Check RAM and disk space across your Tailscale devices](docs/devices.md).
-This feature is in the current source and private preview builds. The public
-downloads above predate Devices.
+**New on Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
+and [check RAM and disk space across your Tailscale devices](docs/devices.md).
+On macOS, these features require a [source build](#build-on-macos).
 
 <p align="center">
   <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
@@ -40,8 +40,8 @@ Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
-The 0.3.0 preview adds a harbor overview, 15 palettes, a 24-hour reset
-schedule and per-account history. Tap a quota to see its pace or **Hold my
+The 0.3.1 preview adds **Subscription credits** for Higgsfield and **Devices**
+for memory and storage. Tap a quota to see its pace or **Hold my
 place** on a blocked account to save a private reminder on your phone.
 
 Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
@@ -103,6 +103,29 @@ automatic unless you select Manual. Comet auto-sync is available on Windows.
    Left back. The tray still shows live availability or a pinned quota. Under
    **Settings**, choose your apps, theme, check interval and whether to start
    with Windows. Right-click the tray icon to quit.
+
+## Higgsfield subscription credits
+
+Windows 0.8.0 and macOS source builds show your remaining Higgsfield
+plan credits on the overview and under **Credits & resets → Balances**.
+
+1. Install the [official Higgsfield CLI](https://github.com/higgsfield-ai/cli)
+   using `npm install -g @higgsfield/cli` or its standalone installer.
+2. Open **Settings → Apps to track → Higgsfield → Connect**. If prompted,
+   choose **Sign in** and approve the CLI in your browser.
+3. Use the refresh button beside the balance or **Refresh all**. This follows
+   your desktop refresh schedule, including **Manual**.
+
+Room Left uses `higgsfield workspace list --json --no-color`. It reads the
+selected workspace or your only workspace. If you have several and none is
+selected, choose one with the CLI. Room Left never changes your selection or
+adds balances together. It saves only the credit count, plan and check time.
+**Disconnect** clears that reading and leaves your CLI sign-in intact.
+Credits have no quota window and do not affect the ready count or widget.
+
+On Android, [connect Higgsfield on the Linux server](android/README.md#higgsfield-credits)
+with the 0.3.1 app and reader. **Subscription credits** shows the server’s
+balance even when your Windows laptop is off.
 
 ## Multiple subscriptions
 

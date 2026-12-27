@@ -19,6 +19,7 @@ use macos as job;
 pub struct Output {
     pub stdout: String,
     pub stderr: String,
+    pub code: Option<i32>,
 }
 
 pub enum ExecError {
@@ -178,7 +179,10 @@ pub async fn run(
 pub async fn run_profile(
     program: &Path, args: &[&str], cwd: &Path, timeout: Duration, profile: Profile<'_>,
 ) -> Result<Output, ExecError> {
-    let mut command = profile_command(program, args, cwd, profile);
+    capture(profile_command(program, args, cwd, profile), timeout).await
+}
+
+async fn capture(mut command: tokio::process::Command, timeout: Duration) -> Result<Output, ExecError> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = command.spawn().map_err(|e| ExecError::Spawn(e.to_string()))?;
     #[cfg(any(windows, target_os = "macos"))]
@@ -188,12 +192,58 @@ pub async fn run_profile(
     // closing the job ends everything it started.
     match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(Ok(output)) => Ok(Output {
+            code: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         }),
         Ok(Err(e)) => Err(ExecError::Spawn(e.to_string())),
         Err(_) => Err(ExecError::TimedOut),
     }
+}
+
+// The bare "hf" command is also used by Hugging Face. Only look for
+// Higgsfield's own executable or the native binary inside its npm package.
+pub fn find_higgsfield() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return macos::find_cli("higgsfield");
+    #[cfg(not(target_os = "macos"))]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let local = home().map(|dir| dir.join(".local").join("bin"));
+        let npm = std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("npm"));
+        let dirs = std::env::split_paths(&path).chain(local).chain(npm);
+        let suffix = std::env::consts::EXE_SUFFIX;
+        dirs.filter(|dir| dir.is_absolute()).find_map(|dir| {
+            [dir.join(format!("higgsfield{suffix}")),
+             dir.join(format!("node_modules/@higgsfield/cli/vendor/hf{suffix}"))]
+                .into_iter().find(|file| file.is_file())
+        })
+    }
+}
+
+fn higgsfield_command(cli: &Path, args: &[&str], cwd: &Path) -> tokio::process::Command {
+    let mut child = command(cli, args, cwd);
+    // Use the official CLI's saved browser login and default service endpoints.
+    for key in std::env::vars_os().map(|(key, _)| key) {
+        if key.to_string_lossy().to_ascii_uppercase().starts_with("HIGGSFIELD_") {
+            child.env_remove(key);
+        }
+    }
+    child.env("HIGGSFIELD_DISABLE_TELEMETRY", "1");
+    child
+}
+
+pub async fn higgsfield_login(cli: &Path, cwd: &Path) -> bool {
+    // Browser authorization happens only on a Sign in click. Discard all output.
+    let child = higgsfield_command(cli, &["auth", "login", "--no-color"], cwd);
+    matches!(exit_code(child, 300).await, Ok(0))
+}
+
+pub async fn higgsfield_status(cli: &Path, cwd: &Path) -> Result<Output, ExecError> {
+    // "account status" can report no selection even with one personal plan.
+    // Listing is read-only and doesn't alter the CLI's active workspace.
+    let args = &["workspace", "list", "--json", "--no-color"];
+    capture(higgsfield_command(cli, args, cwd), Duration::from_secs(25)).await
 }
 
 /// A CLI kept running to answer JSON-RPC requests, one JSON message per line.

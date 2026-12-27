@@ -5,6 +5,7 @@
 //! whether or not the flyout is open; the window only ever looks at a snapshot.
 
 pub mod accounts;
+pub mod higgsfield;
 mod history;
 
 use std::collections::{HashMap, HashSet};
@@ -73,6 +74,9 @@ pub struct Settings {
     /// addresses, counters or tailnet inventory are persisted here.
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub devices: Option<crate::devices::Link>,
+    /// Credit-only subscriptions don't contribute quota windows or readiness.
+    #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
+    pub higgsfield: Option<higgsfield::Subscription>,
     /// One line per app about what its limit interrupted. See `place`.
     #[serde(default, deserialize_with = "read_or_default", skip_serializing_if = "HashMap::is_empty")]
     pub notes: place::Notes,
@@ -120,6 +124,7 @@ impl Default for Settings {
             console_auto: false,
             accounts: accounts::Accounts::default(),
             devices: None,
+            higgsfield: None,
             notes: place::Notes::new(),
         }
     }
@@ -136,6 +141,7 @@ enum Request {
 struct Inner {
     snapshot: Snapshot,
     settings: Settings,
+    higgsfield: higgsfield::Tracker,
     failures_in_a_row: HashMap<ProviderId, u32>,
     requested: HashMap<ProviderId, Request>,
     signing_in: Option<ProviderId>,
@@ -383,6 +389,10 @@ impl Engine {
         // Keep the read-modify-write together so two UI actions can't race to
         // rename the same temporary file or lose one another's changes.
         let mut inner = self.inner.lock().unwrap();
+        self.change_locked(&mut inner, change)
+    }
+
+    fn change_locked(&self, inner: &mut Inner, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
         let mut settings = inner.settings.clone();
         change(&mut settings);
         write_json(&self.data_dir.join("settings.json"), &settings).map_err(|_| {
@@ -397,6 +407,9 @@ impl Engine {
     /// Asks for a check now: of one provider, or of all. Also the way out of a paused state.
     pub fn check_now(&self, provider: Option<ProviderId>) {
         let mut inner = self.inner.lock().unwrap();
+        if provider.is_none() && inner.settings.higgsfield.is_some() {
+            inner.higgsfield.request(false);
+        }
         let request = if provider.is_some() { Request::RefreshOne } else { Request::RefreshAll };
         for id in inner.settings.accounts.ids() {
             if provider.is_none_or(|target| target == id) {
@@ -409,6 +422,10 @@ impl Engine {
     /// Runs until the app exits. `changed` is called after every change to the snapshot.
     pub async fn run(self: Arc<Self>, changed: impl Fn() + Send + Sync + 'static) {
         let changed = Arc::new(changed);
+        tokio::join!(self.watch_higgsfield(changed.as_ref()), self.watch_providers(changed.clone()));
+    }
+
+    async fn watch_providers(self: &Arc<Self>, changed: Arc<impl Fn() + Send + Sync + 'static>) {
         let mut workers = tokio::task::JoinSet::new();
         let mut active = HashSet::new();
         let mut events = self.wake.subscribe();

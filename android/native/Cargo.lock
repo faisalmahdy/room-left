@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "roomleft-android"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "jni",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "roomleft-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "chrono-tz",

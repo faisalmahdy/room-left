@@ -68,7 +68,8 @@ function setup(platform = "windows") {
       sign_in:["claude auth login", "codex login", "grok login", "agy"][i]})),
     autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null,
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
-  const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, notes:{}, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[]}, historyReads:0, reads:0, events:{}};
+  const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, notes:{}, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[],
+    higgsfield:{enabled:false, phase:"off", reading:null}}, historyReads:0, reads:0, events:{}};
   // Forecasts come with the recorded history. A range, in the app's own words.
   const outlooks = {
     "claude:weekly:fable":{low:0, high:0, out_first:iso(1500), out_last:iso(2600),
@@ -83,6 +84,13 @@ function setup(platform = "windows") {
       switch(cmd) {
         case "get_view": state.reads++; return structuredClone({...state.view, providers:providers.filter((p,i) => prefs.apps[i].tracked)});
         case "get_preferences": return structuredClone(prefs);
+        case "connect_higgsfield": case "refresh_higgsfield": case "login_higgsfield": case "disconnect_higgsfield": {
+          (state.creditCalls ||= []).push(cmd);
+          if (state.creditError) throw "private CLI output";
+          const phase = cmd === "disconnect_higgsfield" ? "off" : cmd === "login_higgsfield" ? "login" : "loading";
+          state.view.higgsfield = {phase, enabled:phase !== "off", reading:phase === "loading" ? state.view.higgsfield.reading : null};
+          return structuredClone(state.view.higgsfield);
+        }
         case "get_history":
           state.historyReads++;
           return providers.find(p => p.provider===args.provider).limits.filter(l => l.resets_at).map(l => {
@@ -334,10 +342,92 @@ async function testMac(browser) {
   console.log("Mac flyout smoke tests passed.");
 }
 
+async function testHiggsfield(browser) {
+  const page = await browser.newPage({viewport:{width:416,height:680}, timezoneId:"UTC", locale:"en-US"});
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(setup, process.env.WEBKIT ? "macos" : "windows");
+  await page.goto(pathToFileURL(path.resolve(__dirname, "../app/ui/index.html")).href);
+  const action = id => page.locator(`[data-act="${id}"]`).first().click();
+  const row = page.locator(".higgsfield-row");
+  const reading = {credits:1234.5678, plan:"Ultra", workspace:"Team <studio>", checked_at:"2026-11-09T07:58:00Z"};
+  const update = (phase, value = null) => page.evaluate(([phase,reading]) => {
+    fixture.view.higgsfield = {enabled:true, phase, reading};
+    return fixture.events["roomleft://changed"]();
+  }, [phase, value]);
+  await page.waitForSelector(".provider");
+  assert.equal(await row.count(), 0);
+  await action("settings");
+  await action("higgsfield-connect");
+  await row.getByText("Checking credits…").waitFor();
+  assert.ok(await row.locator("button").first().isDisabled());
+  await update("missing");
+  assert.equal(await row.locator("code").innerText(), "npm install -g @higgsfield/cli");
+  await action("higgsfield-refresh");
+  await update("signed_out", reading);
+  assert.equal(await row.locator("strong").count(), 0);
+  await action("higgsfield-login");
+  await row.getByText(/Finish signing in/).waitFor();
+  assert.ok(await row.locator("[data-act=higgsfield-disconnect]").isEnabled());
+  await action("back");
+  await update("ready", reading);
+  assert.equal(await row.locator("strong").innerText(), "1,234.5678 credits left");
+  assert.equal(await row.locator("small").textContent(), "Checked 07:58 · Ultra · Team <studio>");
+  assert.equal(await row.locator("studio").count(), 0);
+  assert.equal(await page.locator(".tally").innerText(), "3 of 4 ready");
+  assert.equal(await page.locator(".provider").count(), 4);
+  await row.locator("img").evaluate(img => img.decode());
+  await action("resets");
+  assert.match(await row.innerText(), /1,234\.5678 credits left/);
+  await update("failed", reading);
+  assert.match(await row.innerText(), /Saved 07:58/);
+  assert.match(await row.innerText(), /Couldn’t refresh/);
+  await update("choose_workspace", reading);
+  assert.equal(await row.locator("strong").count(), 0);
+  assert.match(await row.innerText(), /Select a workspace/);
+  await update("ready", {...reading, credits:12.34000015258789});
+  assert.equal(await row.locator("strong").innerText(), "12.34 credits left");
+  await update("ready", {...reading, credits:0.00001});
+  assert.equal(await row.locator("strong").innerText(), "<0.0001 credits left");
+  await update("idle", reading);
+  assert.match(await row.innerText(), /Saved 07:58/);
+  await action("higgsfield-refresh");
+  await row.getByText("Checking credits…").waitFor();
+  await update("ready", {...reading,credits:0});
+  assert.equal(await row.locator("strong").innerText(), "0 credits left");
+  await action("back");
+  await action("mini");
+  assert.doesNotMatch(await page.locator("#app").innerText(), /Higgsfield/);
+  await page.evaluate(() => {
+    fixture.prefs.apps.forEach(app => app.tracked = false);
+    fixture.view.resets = [];
+    return fixture.events["roomleft://shown"]({payload:"overview"});
+  });
+  assert.equal(await page.locator(".tally").count(), 0);
+  await action("resets");
+  assert.equal(await row.locator("strong").innerText(), "0 credits left");
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await action("back");
+  await action("settings");
+  await action("higgsfield-disconnect");
+  await row.getByText("Connect", {exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(() => fixture.creditCalls),
+    ["connect_higgsfield","refresh_higgsfield","login_higgsfield","refresh_higgsfield","disconnect_higgsfield"]);
+  await page.evaluate(() => { fixture.creditError = true; });
+  await action("higgsfield-connect");
+  await page.getByText(/Couldn’t update Higgsfield/).waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(), /private CLI output/);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Higgsfield credit tests passed.");
+}
+
 async function run() {
   const browser = process.env.WEBKIT ? await webkit.launch()
     : await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
+    await testHiggsfield(browser);
     await testDeviceWeb(browser);
     await testDevices(browser, setup);
     await testMac(browser);

@@ -56,11 +56,28 @@ class FeedTests(unittest.TestCase):
             check.assert_called_once_with("codex")
         packet = json.loads(body)
         self.assertEqual(packet["version"], 1)
-        self.assertEqual(packet["serverVersion"], "0.3.0")
+        self.assertEqual(packet["serverVersion"], "0.3.1")
         entry = packet["providers"]["codex"]
         self.assertEqual(entry["report"], report)
         self.assertGreater(entry["checkedAt"], 0)
         self.assertEqual(packet["providers"]["claude"], {"error": "pending"})
+
+    def test_higgsfield_is_opt_in_and_never_keeps_a_previous_workspace(self):
+        self.assertNotIn("higgsfield", json.loads(self.data.payload())["providers"])
+        self.assertEqual(json.loads(server.Readings([], self.state).payload())["providers"], {})
+        data = server.Readings(["codex", "higgsfield"], self.state)
+        report = {"credits": 0, "plan": "Ultra"}
+        issue = {"error": "choose_workspace"}
+        with patch.object(server.check, "collect", side_effect=[report, issue]) as check:
+            data.update("higgsfield")
+            providers = json.loads(data.payload())["providers"]
+            self.assertEqual(providers["codex"], {"error": "pending"})
+            entry = providers["higgsfield"]
+            self.assertEqual(set(entry), {"report", "checkedAt", "offsetSecs"})
+            self.assertEqual(entry["report"], report)
+            data.update("higgsfield")
+            self.assertEqual(json.loads(data.payload())["providers"]["higgsfield"], issue)
+            self.assertEqual([call.args for call in check.call_args_list], [("higgsfield",)] * 2)
 
     def test_pause_outlives_a_restart(self):
         with patch.object(server.check, "collect", return_value={"error": "spent"}) as check:

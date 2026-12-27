@@ -59,6 +59,67 @@ class RoomLeftTest {
         assertEquals("54 credits", rows["codex"]!!.getString("balance"))
     }
 
+    private fun receiveBalance(entry: String, codex: Boolean = false) {
+        val other = if (codex) ""","codex":{"checkedAt":$now,"offsetSecs":0,"report":{}}""" else ""
+        val body = """{"version":1,"providers":{"higgsfield":$entry$other}}"""
+        val rows = Store.decode(body, now) { id, _, _, _ ->
+            assertEquals("codex", id)
+            reading().toString()
+        }
+        Store.finish(app, host, rows, null, "0.3.1")
+    }
+
+    @Test fun subscriptionIsIsolatedFromQuotasAndClearedOnRemovalOrHostChange() {
+        Store.connect(app, host)
+        val entry = """{"checkedAt":$now,"report":{"credits":12.34000015258789,"plan":"Standby",
+            "email":"private@example.test","name":"secret"},"label":"private"}"""
+        receiveBalance(entry, true)
+        assertEquals(listOf("codex"), Store.load(app).map { it.id })
+        assertEquals(Higgsfield(12.34, "Standby", now, null), Store.higgsfield(app))
+        val prefs = app.getSharedPreferences("roomleft", 0)
+        val json = JSONObject(prefs.getString(HIGGSFIELD, null)!!)
+        assertEquals(setOf("checkedAt", "credits", "plan"), json.keys().asSequence().toSet())
+        assertFalse(Store.higgsfield(app)!!.fresh(now + FRESH + 1))
+        Store.finish(app, host, null, "offline")
+        assertFalse(Store.higgsfield(app)!!.fresh(now))
+        receiveBalance("""{"error":"timeout"}""", true)
+        assertEquals(Higgsfield(12.34, "Standby", now, "timeout"), Store.higgsfield(app))
+        assertTrue(app.subscriptionCard(Store.higgsfield(app)!!, now).labels().any { "Saved" in it.text })
+        for (problem in listOf("signed_out", "choose_workspace", "missing")) {
+            receiveBalance(entry)
+            receiveBalance("""{"error":"$problem"}""")
+            assertNull(Store.higgsfield(app)!!.credits)
+        }
+        receiveBalance(entry)
+        save()
+        assertNull(Store.higgsfield(app))
+        receiveBalance(entry)
+        Store.finish(app, host, emptyMap(), null, "0.3.1")
+        assertNull(Store.higgsfield(app))
+        receiveBalance(entry)
+        Store.connect(app, "other.tail123.ts.net:8443")
+        assertNull(Store.higgsfield(app))
+    }
+
+    @Test fun creditOnlyDashboardDisplaysZeroAndRejectsInvalidReports() {
+        Store.connect(app, host)
+        Store.setAutomatic(app, false)
+        for (amount in listOf("-1", "true", "null", "\"20\"")) {
+            receiveBalance("""{"checkedAt":$now,"report":{"credits":$amount}}""")
+            assertEquals("unreadable", Store.higgsfield(app)!!.issue)
+        }
+        receiveBalance("""{"checkedAt":${now + 2 * MINUTE},"report":{"credits":1}}""")
+        assertEquals("unreadable", Store.higgsfield(app)!!.issue)
+        receiveBalance("""{"checkedAt":$now,"report":{"credits":0,"plan":"private@example.test"}}""")
+        assertEquals(Higgsfield(0.0, null, now, null), Store.higgsfield(app))
+        assertTrue(Store.load(app).isEmpty())
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val labels = controller.get().window.decorView.labels().map { it.text.toString() }
+        assertTrue(labels.containsAll(listOf("Connected", "Higgsfield", "0", "credits left")))
+        assertFalse(labels.any { "No AI accounts" in it || "ready" in it || "Next 24h" in it })
+        controller.pause().stop().destroy()
+    }
+
     @Test fun expireLimitsAndUndatedCreditsIndependently() {
         save()
         val entry = Store.load(app).single()
