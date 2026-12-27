@@ -19,20 +19,22 @@ internal fun Context.widgetDial(id: String, percent: Int?, stale: Boolean, accou
         // A neutral translucent track works on both backgrounds with one shared bitmap.
         color = 0x5481848D
     }
-    canvas.drawCircle(32f, 32f, 29f, paint)
-    if (percent != null && percent > 0) {
+    // A credit balance has no denominator, so it gets the mark and no quota track.
+    if (id != HIGGSFIELD) canvas.drawCircle(32f, 32f, 29f, paint)
+    if (id != HIGGSFIELD && percent != null && percent > 0) {
         paint.color = if (stale) colors.dim else colors.meter(percent)
         paint.strokeCap = Paint.Cap.ROUND
         canvas.drawArc(3f, 3f, 61f, 61f, -90f, percent * 3.6f, false, paint)
     }
     val logo = requireNotNull(getDrawable(logoResource(id))).mutate()
     val inset = when (providerOf(id)) {
+        HIGGSFIELD -> 7
         "antigravity" -> 11
         "claude" -> 15
         else -> 16
     }
     logo.setBounds(inset, inset, 64 - inset, 64 - inset)
-    if (stale || percent == null) logo.alpha = 165
+    if (stale || (percent == null && id != HIGGSFIELD)) logo.alpha = 165
     logo.draw(canvas)
     // A number remains legible when two subscriptions share a logo and names
     // are hidden. Keep the opposite corner free for the stale clock.

@@ -2,7 +2,7 @@ package io.github.faisalmahdy.roomleft
 
 import android.content.Context
 import android.view.Gravity
-import android.view.View
+import android.widget.LinearLayout
 import org.json.JSONObject
 import java.text.NumberFormat
 
@@ -33,9 +33,14 @@ internal data class Higgsfield(val credits: Double?, val plan: String?, val chec
     fun fresh(now: Long) = credits != null && issue == null && now - checkedAt in -MINUTE..FRESH
 }
 
-internal fun Context.subscriptionCard(balance: Higgsfield, now: Long): View {
-    val card = column().apply { background = shape(panel, 19, border); pad(15, 13) }
-    val header = card.put(row())
+internal fun creditAmount(value: Double): String {
+    val format = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 4 }
+    return if (value > 0 && value < .0001) "<${format.format(.0001)}" else format.format(value)
+}
+
+internal fun Context.subscriptionCard(balance: Higgsfield, now: Long): LinearLayout {
+    val card = column().apply { background = shape(panel, 19, border); pad(15, 11) }
+    val header = card.put(row()).apply { minimumHeight = dp(48) }
     header.put(logo(HIGGSFIELD), dp(30), dp(30))
     val name = header.put(column(), 0, WRAP, 1f, start = 10)
     val fresh = balance.fresh(now)
@@ -47,9 +52,7 @@ internal fun Context.subscriptionCard(balance: Higgsfield, now: Long): View {
     if (detail.isNotEmpty()) name.put(text(detail, 12, dim), top = 3)
     balance.credits?.let { value ->
         val figures = header.put(column(), WRAP, start = 8).apply { gravity = Gravity.END }
-        val format = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 4 }
-        val amount = if (value > 0 && value < .0001) "<${format.format(.0001)}" else format.format(value)
-        figures.put(text(amount, 21, if (!fresh) dim else if (value == 0.0) coral else mint, true)
+        figures.put(text(creditAmount(value), 21, if (!fresh) dim else if (value == 0.0) coral else mint, true)
             .apply { maxWidth = dp(resources.configuration.screenWidthDp * 2 / 5) }, WRAP)
         figures.put(text("credits left", 12, dim), WRAP, top = 2)
     }

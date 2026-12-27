@@ -36,6 +36,62 @@ class Accounts(unittest.TestCase):
     def change(self, *args):
         return accounts.change(self.state, accounts.parse(args))
 
+    def test_dates_follow_account_ids_and_do_not_restart_or_trigger_checks(self):
+        with patch.object(accounts, "signed_in"):
+            self.change("add", "work-1", "Office")
+            self.change("add", "work-1", "Studio", "--provider", "claude")
+        data = server.Readings(list(check.COMMANDS), self.state, automatic=False)
+        self.assertEqual(json.loads(data.payload())["subscriptions"], {})
+        with patch.object(check, "collect") as read, patch.object(accounts.subprocess, "run") as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            for provider in check.COMMANDS:
+                self.assertFalse(self.change("set-date", provider, "monthly", "2027-01-31"))
+            self.assertFalse(self.change("set-date", "codex-work-1", "ends", "2028-02-29"))
+            expected = {key: {"kind": "monthly", "date": "2027-01-31"} for key in check.COMMANDS}
+            expected["codex-work-1"] = {"kind": "ends", "date": "2028-02-29"}
+            self.assertEqual(json.loads(data.payload())["subscriptions"], expected)
+            self.change("rename", "work-1", "Business")
+            enabled = server.Readings(["codex"], self.state, automatic=False)
+            self.assertEqual(json.loads(enabled.payload())["subscriptions"],
+                             {key: expected[key] for key in ("codex", "codex-work-1")})
+            self.assertFalse(self.change("clear-date", "codex"))
+            self.assertFalse(self.change("clear-date", "codex"))
+            read.assert_not_called()
+            run.assert_not_called()
+        self.change("remove", "work-1")
+        with patch.object(accounts, "signed_in"):
+            self.change("add", "work-1", "Another")
+        self.assertEqual(json.loads(server.Readings(["codex"], self.state).payload())["subscriptions"], {})
+
+    def test_invalid_account_and_date_inputs_leave_other_settings_untouched(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.change("set-date", "higgsfield", "ends", "2000-02-29")
+            self.change("set-date", "grok", "monthly", "2199-12-31")
+        service = server.Readings(["grok", "higgsfield"], self.state, automatic=False)
+        original = service.payload()
+        for bad in ("1999-12-31", "2200-01-01", "2027-02-29", "2028-04-31", "2028-1-1",
+                    "20280101", "2028-W05-4", "2028-01-01T00:00:00Z", ""):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.change("set-date", "higgsfield", "monthly", bad)
+        for unknown in ("missing", "codex-default", "grok-", "claude-work", "higgsfield-work",
+                        "codex-../path", "../codex"):
+            with self.subTest(unknown=unknown), self.assertRaises(ValueError):
+                self.change("set-date", unknown, "ends", "2028-01-01")
+            with self.assertRaises(ValueError):
+                self.change("clear-date", unknown)
+        with patch.object(os, "replace", side_effect=OSError()), self.assertRaises(OSError):
+            self.change("set-date", "grok", "ends", "2028-01-01")
+        self.assertEqual(service.payload(), original)
+        self.assertEqual(len(list(self.state.iterdir())), 2)
+        path = self.state / "grok.subscription"
+        if os.name == "posix":
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        for raw in (b"weekly 2028-01-01", b"ends 2028-01-01 private", b"monthly 2027-02-29",
+                    b"private" * 20, b"\xff"):
+            path.write_bytes(raw)
+            self.assertEqual(json.loads(service.payload())["subscriptions"],
+                             {"higgsfield": {"kind": "ends", "date": "2000-02-29"}})
+
     def test_existing_codex_slots_survive_other_providers_and_share_one_limit(self):
         self.work.mkdir(parents=True)
         old = {"default": {"label": "Personal"}, "work": {"label": "Work", "home": str(self.work)}}

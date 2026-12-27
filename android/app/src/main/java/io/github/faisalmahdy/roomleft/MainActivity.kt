@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private var expanded: String? = null
     private var limitId: String? = null
     private var dialog: AlertDialog? = null
+    private val dates by lazy { SubscriptionControls(this, { dialog = it }, ::render) }
     private var pendingAccount: String? = null
     private val demo get() = demoAt > 0
 
@@ -67,7 +68,7 @@ class MainActivity : Activity() {
 
     private fun openAccount(intent: Intent) {
         val id = intent.getStringExtra(RoomWidget.ACCOUNT) ?: return
-        if (providerOf(id) !in providers) return
+        if (id != HIGGSFIELD && providerOf(id) !in providers) return
         demoAt = 0
         widgetView = false
         expanded = null
@@ -196,9 +197,10 @@ class MainActivity : Activity() {
                     body.put(text(empty, 15, dim), top = 18)
                 }
             }
-            if (subscription != null) {
-                body.put(text("Subscription credits", 14, dim, true), top = 14)
-                body.put(subscriptionCard(subscription, now), top = 7)
+            if (!demo && (list.isNotEmpty() || subscription != null)) {
+                val accounts = list.associateTo(linkedMapOf()) { it.id to it.name }
+                if (subscription != null) accounts[HIGGSFIELD] = "Higgsfield"
+                body.put(dates.overview(accounts, now), top = 12)
             }
             if (list.isNotEmpty()) {
                 val controls = body.put(row())
@@ -209,6 +211,11 @@ class MainActivity : Activity() {
                 controls.put(selector(if (clock) "Resets at" else "Resets in") { clock = !clock }, WRAP)
                 controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
                 for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
+            }
+            if (subscription != null) {
+                val card = body.put(subscriptionCard(subscription, now), top = 9)
+                card.tag = HIGGSFIELD
+                if (!demo) card.put(dates.link(HIGGSFIELD, "Higgsfield", now))
             }
             if (!demo) body.put(button("Add widget") { addWidget() }, top = 18)
             val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
@@ -391,6 +398,7 @@ class MainActivity : Activity() {
                 .maxByOrNull { it.featured(now, weekly)?.left ?: 0 }
             if (alternative != null) box.put(action("Try ${alternative.shortName()}  ›") { go(alternative.id) })
         }
+        val dateLink = if (demo) null else dates.link(reading.id, reading.name, now)
         if (quotas.isNotEmpty() || reading.spend.isNotEmpty()) {
             header.tap { expand(selected) }
             if (open) showDetails(box, reading, selected, now)
@@ -399,11 +407,12 @@ class MainActivity : Activity() {
                 hidden.isNotEmpty() -> "${hidden.size} full  ·  History  ›"
                 else -> "History  ›"
             }
-            val foot = box.put(row())
             val pace = selected?.pace?.takeIf { fresh && !open && selected.active(now) }
-            foot.put(text(pace ?: "", 12, dim), 0, WRAP, 1f)
+            if (pace != null && dateLink != null) box.put(text(pace, 12, dim), top = 6)
+            val foot = box.put(row())
+            foot.put(dateLink ?: text(pace ?: "", 12, dim), 0, WRAP, 1f)
             foot.put(action(label) { expand(selected) }, WRAP)
-        }
+        } else if (dateLink != null) box.put(dateLink)
         return box
     }
 
@@ -460,7 +469,7 @@ class MainActivity : Activity() {
         }, top = 20)
         if (original.isNotEmpty()) form.put(button("Disconnect and clear readings") {
             alert().setTitle("Disconnect this phone?")
-                .setMessage("This clears saved quotas and stops phone sync and capacity sharing. Your server keeps running.")
+                .setMessage("This clears saved quotas and subscription dates on this phone and stops sync and capacity sharing. Your server keeps running.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
                     expanded = null
                     capacity.stop()

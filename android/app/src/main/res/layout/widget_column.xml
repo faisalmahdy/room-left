@@ -47,4 +47,19 @@
         android:maxLines="1"
         android:textColor="@color/widget_muted"
         android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_date"
+        android:layout_width="match_parent"
+        android:layout_height="15dp"
+        android:autoSizeMaxTextSize="11sp"
+        android:autoSizeMinTextSize="8sp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/widget_mint"
+        android:visibility="gone" />
 </LinearLayout>

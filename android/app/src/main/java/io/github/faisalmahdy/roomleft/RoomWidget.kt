@@ -18,7 +18,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
 
-/** One snapshot for every widget. Balances and reset credits stay in the app. */
+/** One snapshot for every widget. API balances and reset credits stay in the app. */
 class RoomWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
         refresh(context)
@@ -42,12 +42,15 @@ class RoomWidget : AppWidgetProvider() {
         context.getSystemService(AlarmManager::class.java)?.cancel(resetIntent(context))
     }
 
-    private data class Entry(
-        val reading: Reading, val quota: Quota?, val stale: Boolean, val dial: (RemoteViews) -> Unit,
-        val time: String, val reset: String?, val weekly: Boolean
+    private class Entry(
+        val id: String, val name: String, val checkedAt: Long, val stale: Boolean,
+        val dial: (RemoteViews) -> Unit, val time: String, val date: PlanEvent?,
+        val value: String, val color: Int, val summary: String, val detail: String,
+        val nickname: String? = null, val resetAt: Long? = null, val reset: String? = null,
+        val credits: Double? = null
     )
 
-    private enum class Style { STRIP, COMPACT, GRID, MICRO, LABELED, DETAILS }
+    private enum class Style { STRIP, COMPACT, GRID, MICRO, LABELED, CARDS, DETAILS }
 
     companion object {
         private const val RESET = "io.github.faisalmahdy.roomleft.WIDGET_RESET"
@@ -68,9 +71,9 @@ class RoomWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(context, RoomWidget::class.java))
             if (ids.isEmpty()) return
             val now = System.currentTimeMillis()
-            val readings = Store.load(context)
-            val weekly = Store.claudeWeekly(context)
-            val sizes = layouts(context, readings, now, weekly)
+            val palette = WidgetPalette(context, Store.widgetAppearance(context))
+            val entries = snapshot(context, Store.load(context), now, Store.claudeWeekly(context), palette)
+            val sizes = layouts(context, entries, palette)
             if (Build.VERSION.SDK_INT >= 31) {
                 val views = RemoteViews(sizes)
                 manager.updateAppWidget(ids, views)
@@ -83,10 +86,16 @@ class RoomWidget : AppWidgetProvider() {
                 }
             }
 
-            // Expire the visible limit or mark a retained reading as stale without waking the phone.
-            val next = readings.flatMap { reading ->
-                listOfNotNull(reading.featured(now, weekly)?.resetAt,
-                    (reading.checkedAt + FRESH + 1).takeIf { it > now })
+            // Redraw from disk at the next change. This never wakes the phone or starts a sync.
+            val next = buildList {
+                for (entry in entries) {
+                    entry.resetAt?.let { add(it) }
+                    if (!entry.stale) add(entry.checkedAt + FRESH + 1)
+                }
+                if (entries.any { it.date != null }) {
+                    add(Subscriptions.today(now).plusDays(1).atStartOfDay(ZoneId.systemDefault())
+                        .toInstant().toEpochMilli())
+                }
             }.minOrNull()
             val alarms = context.getSystemService(AlarmManager::class.java) ?: return
             val pending = resetIntent(context)
@@ -97,16 +106,51 @@ class RoomWidget : AppWidgetProvider() {
             sizes.filterKeys { it.width <= width && it.height <= height }
                 .maxByOrNull { it.key.width * it.key.height }?.value ?: sizes.values.first()
 
-        private fun snapshot(context: Context, readings: List<Reading>, now: Long, weekly: Boolean, palette: WidgetPalette) =
-            readings.filter { it.checkedAt > 0 || it.accountNumber != null }.map { reading ->
+        private fun snapshot(
+            context: Context, readings: List<Reading>, now: Long, weekly: Boolean, palette: WidgetPalette
+        ) = buildList {
+            fun stampAt(at: Long) = if (at > 0) stamp(context, at, now) else ""
+            val dash = context.getString(R.string.widget_dash)
+            for (reading in readings) {
+                val date = Subscriptions.next(context, reading.id, now)
+                if (reading.checkedAt <= 0 && reading.accountNumber == null && date == null) continue
                 val quota = reading.featured(now, weekly)
                 val stale = !reading.fresh(now)
                 val reset = quota?.resetAt?.let { context.getString(R.string.widget_reset, stamp(context, it, now)) }
-                val time = if (reading.checkedAt > 0) stamp(context, reading.checkedAt, now) else ""
-                Entry(reading, quota, stale,
-                    palette.dial(reading, quota?.left, stale),
-                    time, reset, reading.usesWeekly(weekly))
+                val value = quota?.percentText() ?: dash
+                val color = when {
+                    quota == null || stale -> R.color.widget_muted
+                    quota.left <= 10 -> R.color.widget_critical
+                    quota.left <= 30 -> R.color.widget_low
+                    else -> R.color.widget_text
+                }
+                val detail = quota?.label ?: context.getString(when {
+                    reading.usesWeekly(weekly) -> R.string.widget_no_week
+                    reading.limits.isEmpty() -> R.string.widget_missing
+                    else -> R.string.widget_expired
+                })
+                val summary = if (quota == null) detail else context.getString(R.string.widget_summary, detail, value)
+                add(Entry(reading.id, reading.name, reading.checkedAt, stale,
+                    palette.dial(reading, quota?.left, stale), stampAt(reading.checkedAt), date,
+                    value, color, summary, detail, reading.nickname, quota?.resetAt, reset))
             }
+            Store.higgsfield(context)?.let { balance ->
+                val stale = !balance.fresh(now)
+                val amount = balance.credits?.let(::creditAmount)
+                val color = when {
+                    stale -> R.color.widget_muted
+                    balance.credits == 0.0 -> R.color.widget_critical
+                    else -> R.color.widget_text
+                }
+                val dial = palette.image(R.id.widget_logo) { context.widgetDial(HIGGSFIELD, null, stale, null, it) }
+                add(Entry(HIGGSFIELD, context.getString(R.string.widget_higgsfield), balance.checkedAt, stale,
+                    dial, stampAt(balance.checkedAt), Subscriptions.next(context, HIGGSFIELD, now),
+                    amount?.let { context.getString(R.string.widget_credits, it) } ?: dash, color,
+                    amount?.let { context.getString(R.string.widget_credits_left, it) }
+                        ?: context.getString(R.string.widget_credits_missing),
+                    context.getString(R.string.widget_credits_label), credits = balance.credits))
+            }
+        }
 
         internal fun stylePreview(context: Context): (WidgetAppearance) -> RemoteViews {
             val readings = Store.load(context)
@@ -126,13 +170,16 @@ class RoomWidget : AppWidgetProvider() {
         ): Map<SizeF, RemoteViews> {
             val palette = WidgetPalette(context, Store.widgetAppearance(context))
             val entries = snapshot(context, readings, now, weekly, palette)
-            // Only the coordinates change with size. Keep the same provider order and bitmaps.
+            return layouts(context, entries, palette)
+        }
+
+        private fun layouts(context: Context, entries: List<Entry>, palette: WidgetPalette): Map<SizeF, RemoteViews> {
+            // All sizes share provider order and bitmaps.
             return buildMap {
                 fun add(width: Float, height: Int, style: Style) {
                     put(SizeF(width, height.toFloat()), layout(context, entries, style, width == NARROW, palette))
                 }
-                // Beyond four readings, a square uses two rows. A wide strip can
-                // still fit all eight. Never drop the last provider for a new account.
+                // Beyond four readings, a square uses two rows. Never drop an account.
                 add(NARROW, STRIP, if (entries.size > 5) Style.MICRO else Style.STRIP)
                 if (entries.size > 5) add(WIDE, STRIP, Style.STRIP)
                 add(NARROW, COMPACT, if (entries.size > 4) Style.GRID else Style.COMPACT)
@@ -141,7 +188,12 @@ class RoomWidget : AppWidgetProvider() {
                     add(NARROW, LABELED, Style.GRID)
                     add(WIDE, LABELED, Style.LABELED)
                 }
-                val rowsAt = maxOf(COMPACT, 46 + 48 * entries.size)
+                if (entries.size > 4) {
+                    add(NARROW, 190, Style.CARDS)
+                    add(WIDE, 190, Style.CARDS)
+                }
+                val rowHeight = if (entries.any { it.date != null }) 56 else 48
+                val rowsAt = maxOf(COMPACT, 46 + rowHeight * entries.size)
                 if (rowsAt > COMPACT) add(WIDE, COMPACT, Style.COMPACT)
                 add(WIDE, rowsAt, Style.DETAILS)
             }
@@ -152,7 +204,7 @@ class RoomWidget : AppWidgetProvider() {
             preview: Boolean = false
         ) = RemoteViews(context.packageName, R.layout.widget).apply {
             val strip = style == Style.STRIP
-            val grid = style == Style.GRID || style == Style.MICRO
+            val grid = style == Style.GRID || style == Style.MICRO || style == Style.CARDS
             val rows = style == Style.DETAILS
             if (!preview) {
                 val open = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
@@ -175,7 +227,7 @@ class RoomWidget : AppWidgetProvider() {
                 setTextViewText(R.id.widget_empty, context.getString(prompt))
                 setTextViewText(R.id.widget_subtitle, "")
             } else {
-                val time = entries.filter { it.time.isNotEmpty() }.minByOrNull { it.reading.checkedAt }?.time
+                val time = entries.filter { it.time.isNotEmpty() }.minByOrNull { it.checkedAt }?.time
                 val status = if (entries.any { it.stale }) R.string.widget_saved else R.string.widget_updated
                 setTextViewText(R.id.widget_subtitle, when {
                     time == null -> context.getString(R.string.widget_setup)
@@ -189,14 +241,20 @@ class RoomWidget : AppWidgetProvider() {
             }
             val parent = if (rows || grid) R.id.widget_rows else R.id.widget_columns
             if (entries.isNotEmpty()) setViewVisibility(parent, View.VISIBLE)
+            val dated = entries.any { it.date != null }
+            fun column(item: Entry, count: Int): RemoteViews {
+                val width = ((if (narrow) NARROW else WIDE) - (if (dense) 8 else 20)) / count
+                return entry(context, item, style, palette, preview, dated,
+                    compact = style == Style.MICRO || (!rows && width < 42))
+            }
             if (grid) {
                 for (pair in entries.chunked((entries.size + 1) / 2)) {
                     val group = RemoteViews(context.packageName, R.layout.widget_pair)
-                    for (item in pair) group.addView(R.id.widget_pair, entry(context, item, style, palette, preview))
+                    for (item in pair) group.addView(R.id.widget_pair, column(item, pair.size))
                     addView(parent, group)
                 }
             } else {
-                for (item in entries) addView(parent, entry(context, item, style, palette, preview))
+                for (item in entries) addView(parent, column(item, entries.size))
             }
         }
 
@@ -208,58 +266,65 @@ class RoomWidget : AppWidgetProvider() {
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
         }
 
+        // Very small cells show whole credits, rounded down. Tapping opens the exact amount.
+        private fun compactCredits(value: Double) = when {
+            value > 0 && value < 1 -> "<1cr"
+            value < 1_000 -> "${value.toInt()}cr"
+            value < 100_000 -> "${(value / 1_000).toInt()}kcr"
+            else -> "99k+"
+        }
+
         private fun entry(
-            context: Context, item: Entry, style: Style, palette: WidgetPalette, preview: Boolean
+            context: Context, item: Entry, style: Style, palette: WidgetPalette,
+            preview: Boolean, dated: Boolean, compact: Boolean
         ): RemoteViews {
-            val (reading, quota, stale, dial, time, reset) = item
             val rows = style == Style.DETAILS
-            val value = quota?.percentText() ?: context.getString(R.string.widget_dash)
-            val color = when {
-                quota == null || stale -> R.color.widget_muted
-                quota.left <= 10 -> R.color.widget_critical
-                quota.left <= 30 -> R.color.widget_low
-                else -> R.color.widget_text
-            }
-            val captured = if (time.isEmpty()) context.getString(R.string.widget_setup)
-                else context.getString(R.string.widget_saved, time)
-            val missing = context.getString(when {
-                item.weekly -> R.string.widget_no_week
-                reading.limits.isEmpty() -> R.string.widget_missing
-                else -> R.string.widget_expired
-            })
-            val summary = quota?.let { context.getString(R.string.widget_summary, it.label, value) } ?: missing
+            val named = style == Style.LABELED || style == Style.CARDS
+            val captured = if (item.time.isEmpty()) context.getString(R.string.widget_setup)
+                else context.getString(R.string.widget_saved, item.time)
             val layout = when (style) {
                 Style.DETAILS -> R.layout.widget_row
                 Style.MICRO -> R.layout.widget_micro
                 else -> R.layout.widget_column
             }
             return RemoteViews(context.packageName, layout).apply {
-                if (!preview && reading.accountNumber != null) {
+                if (!preview) {
                     // PendingIntent ignores extras when matching. Unique actions keep
                     // taps on two subscriptions from opening the same card.
                     val intent = Intent(context, MainActivity::class.java)
-                        .setAction("$ACCOUNT.${reading.id}").putExtra(ACCOUNT, reading.id)
+                        .setAction("$ACCOUNT.${item.id}").putExtra(ACCOUNT, item.id)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     setOnClickPendingIntent(R.id.widget_entry,
                         PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
                 }
-                dial(this)
+                item.dial(this)
+                val value = if (compact && item.credits != null) compactCredits(item.credits) else item.value
                 setTextViewText(R.id.widget_value, value)
-                palette.text(this, R.id.widget_value, color)
+                palette.text(this, R.id.widget_value, item.color)
                 setContentDescription(R.id.widget_entry,
-                    listOfNotNull(reading.name, summary, captured, reset).joinToString(". "))
+                    listOfNotNull(item.name, item.summary, captured, item.reset, item.date?.label).joinToString(". "))
                 if (style == Style.MICRO) return@apply
                 palette.text(this, R.id.widget_provider, if (rows) R.color.widget_text else R.color.widget_muted)
-                setTextViewText(R.id.widget_provider, if (rows) reading.name else reading.nickname ?: reading.name)
+                setTextViewText(R.id.widget_provider, if (rows) item.name else item.nickname ?: item.name)
+                if (rows || (named && dated)) {
+                    // Reserve equal space under each name to align the logos in a row.
+                    palette.text(this, R.id.widget_date, R.color.widget_mint)
+                    setTextViewText(R.id.widget_date, if (rows) item.date?.title else item.date?.shortLabel)
+                    setViewVisibility(R.id.widget_date, when {
+                        item.date != null -> View.VISIBLE
+                        rows -> View.GONE
+                        else -> View.INVISIBLE
+                    })
+                }
                 if (rows) {
                     palette.text(this, R.id.widget_saved, R.color.widget_muted)
                     palette.text(this, R.id.widget_reset, R.color.widget_muted)
-                    setTextViewText(R.id.widget_saved, if (stale) captured else quota?.label ?: missing)
-                    setTextViewText(R.id.widget_reset, reset.orEmpty())
-                    setViewVisibility(R.id.widget_reset, if (reset == null) View.GONE else View.VISIBLE)
+                    setTextViewText(R.id.widget_saved, if (item.stale) captured else item.detail)
+                    setTextViewText(R.id.widget_reset, item.reset.orEmpty())
+                    setViewVisibility(R.id.widget_reset, if (item.reset == null) View.GONE else View.VISIBLE)
                 } else {
-                    setViewVisibility(R.id.widget_provider, if (style == Style.LABELED) View.VISIBLE else View.GONE)
+                    setViewVisibility(R.id.widget_provider, if (named) View.VISIBLE else View.GONE)
                 }
             }
         }

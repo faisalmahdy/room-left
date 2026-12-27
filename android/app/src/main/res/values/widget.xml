@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Remaining quota for each app. Make the widget taller to see reset times.</string>
+    <string name="widget_description">Quotas and Higgsfield credits. Make the widget taller to see subscription dates and reset times.</string>
+    <string name="widget_higgsfield">Higgsfield</string>
+    <string name="widget_credits">%1$s cr</string>
+    <string name="widget_credits_left">%1$s credits left</string>
+    <string name="widget_credits_missing">Credits unavailable</string>
+    <string name="widget_credits_label">Credits left</string>
     <string name="widget_connect">Connect your server</string>
     <string name="widget_start">Open Room Left to sync</string>
     <string name="widget_setup">Check setup</string>

@@ -66,7 +66,7 @@ class FeedTests(unittest.TestCase):
             check.assert_called_once_with("codex")
         packet = json.loads(body)
         self.assertEqual(packet["version"], 1)
-        self.assertEqual(packet["serverVersion"], "0.3.2")
+        self.assertEqual(packet["serverVersion"], "0.3.3")
         entry = packet["providers"]["codex"]
         self.assertEqual(entry["report"], report)
         self.assertGreater(entry["checkedAt"], 0)
@@ -96,6 +96,17 @@ class FeedTests(unittest.TestCase):
             self.fleet.authorize.side_effect = server.capacity.Unavailable()
             self.assertEqual(self.refresh()[0], 503)
             check.assert_not_called()
+
+    def test_dates_are_read_only_on_both_usage_responses(self):
+        expected = {"codex": {"kind": "monthly", "date": "2028-01-31"}}
+        with patch.object(server.check, "collect", return_value={"error": "signed_out"}) as check:
+            (self.state / "codex.subscription").write_text("monthly 2028-01-31\n")
+            self.assertEqual(json.loads(self.request(self.owner)[2])["subscriptions"], expected)
+            self.assertEqual(self.request(self.owner, method="PUT")[0], 404)
+            self.assertEqual(self.request(self.owner, method="POST", path="/v1/subscriptions")[0], 404)
+            check.assert_not_called()
+            self.assertEqual(json.loads(self.refresh()[2])["subscriptions"], expected)
+            self.assertEqual(check.call_count, 2)
 
     def test_manual_checks_coalesce_and_never_run_on_start_or_get(self):
         gate = threading.Event()

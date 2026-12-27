@@ -2,9 +2,9 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.2** · Place your AI and phone widgets side by side. Tap **Sync now** for quotas or **Devices → Check now** for RAM and storage. New installations start with [manual refresh](#refresh-settings).
+**New in 0.3.3** · See Higgsfield credits alongside your other AI subscriptions on the widget. Set [renewal and end dates](#subscription-dates) on this phone. Tap **Sync now** for quotas or **Devices → Check now** for RAM and storage. New installations start with [manual refresh](#refresh-settings).
 
-**[Download the Android 0.3.2 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Android-0.3.2-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.3 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -46,7 +46,7 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 sh android/server/install.sh --providers codex,claude,grok,antigravity
 ```
 
-   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh`.
+   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect and sync**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
@@ -62,15 +62,35 @@ sh android/server/install.sh --upgrade --enable-higgsfield
 
 The upgrade adds Higgsfield to the enabled providers, backs up changed files and preserves the existing accounts and Tailscale connection. With a standalone installer use its filename in place of `android/server/install.sh`. On a new server, include `higgsfield` in the `--providers` list.
 
-Tap **Sync now** on Android. **Subscription credits** shows the plan when recognized, remaining credits and the time of the server check. If you have several workspaces, select one in the CLI. Room Left reads only the selected or sole workspace. The server sends no workspace names, IDs or credentials to Android. Higgsfield has no quota window, so its balance stays out of the ready count, forecasts and widget.
+Tap **Sync now** on Android. The **Higgsfield** card shows the plan when recognized, remaining credits and the time of the server check. If you have several workspaces, select one in the CLI. Room Left reads only the selected or sole workspace. The server sends no workspace names, IDs or credentials to Android. The widget shows credits without a percentage. Higgsfield has no quota window, so it stays out of the ready count and forecasts.
 
 After a sign-in or workspace change, tap **Sync now** in manual mode. On an automatic server, restart the service to check immediately. A saved balance is marked **Saved** when a check fails or gets old. Signing out, losing the CLI or needing to select a workspace clears that balance on the next successful sync with the server.
+
+## Subscription dates
+
+<p align="center">
+  <img src="../docs/android-subscriptions.png" width="420" alt="Example AI widget with two Codex accounts, Higgsfield credits and upcoming subscription dates">
+</p>
+
+In Android 0.3.3, tap **Subscription dates** and choose an account, or tap **Set date** on its card. Choose **Renews monthly** or **Ends on a date**, select the date and tap **Save**. Each slot has its own date. A plan that renews on the 31st uses February’s last day and returns to the 31st in March. Fixed end dates stay visible after they pass. Quota resets and expiring reset credits have their own schedule.
+
+Editing a date works offline and never requests a provider check. Phone dates stay in app-private storage and take priority over server dates. Tap the saved date to edit it, clear it or use the server date again. Changing or disconnecting the server clears the dates on the phone.
+
+Optionally, an owner can set a default on a 0.3.3 Linux server. Use the provider ID for a primary account and `provider-slot` for an extra account. These examples set two dates and remove the second one.
+
+```sh
+python3 -I ~/.local/share/room-left/accounts.py set-date higgsfield monthly 2027-01-31
+python3 -I ~/.local/share/room-left/accounts.py set-date codex-work ends 2027-05-08
+python3 -I ~/.local/share/room-left/accounts.py clear-date codex-work
+```
+
+The server stores these optional defaults under `~/.local/state/room-left/` as `<account>.subscription` files. Connected phones receive them on the next sync. The server has no network endpoint for writing dates.
 
 ## Refresh settings
 
 In **Settings → Refresh**, set subscription and device updates separately. Both switches start off, including after an upgrade from 0.3.1. The old phone schedule only read saved results. Enable it again if you want the phone to request fresh checks. Turning off both cancels the phone's background sync job.
 
-- **Sync now** requests a check from a manual 0.3.2 server. Simultaneous requests and taps within 30 seconds of completion share a result. Older servers and hosts in automatic mode supply their latest snapshot.
+- **Sync now** requests a check from a manual server running 0.3.2 or later. Simultaneous requests and taps within 30 seconds of completion share a result. Older servers and hosts in automatic mode supply their latest snapshot.
 - **Auto-refresh subscriptions** requests updates on open, every five minutes while visible and about every 15 minutes in the background. Android may delay background jobs. This switch can trigger checks even when the server has no schedule of its own.
 - **Devices → Check now** checks this phone and your connected server. The phone shares capacity only with **Share this phone’s capacity** enabled. **Auto-refresh devices** updates the Devices screen every 12 seconds. With sharing also on, the phone reports while the main app is visible and during Android’s periodic job. Device checks never call subscription providers.
 
@@ -168,11 +188,11 @@ Choose **Add widget** or use the launcher widget picker. **Room Left · Phone** 
 
 Tap **Style** at the top of the dashboard or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 
-Long-press the widget and drag its edges to change the layout. A short strip or narrow square shows each logo and the percentage remaining. A wider card adds the update time. Make it taller to see names and then the limiting quotas and reset times. Tap the widget to open Room Left.
+Long-press the widget and drag its edges to change the layout. Small layouts show each logo with remaining quota or Higgsfield credits. Very small cells shorten credit amounts. Enlarge the widget to see names, subscription dates (↻ for renewal) and quota reset times. Tap a subscription to open its card and see the full amount.
 
 Claude shows the **weekly allowance for all models** in the widget and the dashboard’s **Widget view**. If the weekly reading is unavailable or expired, Claude shows a dash until the next valid reading. **All quotas** keeps the session and individual models such as Fable visible. To use the lowest active Claude limit again, turn off **Settings → Claude weekly limit** and tap **Save**.
 
-Other providers show their lowest unexpired allowance. Amber means 30% or less and coral means 10% or less. A dash means no active reading. A grey clock marks saved data that could not be refreshed or is over 15 minutes old. The shared time reflects the oldest reading shown. Balances and reset credits stay inside the app.
+Other quota providers show their lowest unexpired allowance. Amber means 30% or less and coral means 10% or less. A dash means no active reading. A grey clock marks saved data that could not be refreshed or is over 15 minutes old. The shared time reflects the oldest reading shown. API balances and reset credits stay inside the app.
 
 ## Privacy and removal
 

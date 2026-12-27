@@ -81,7 +81,7 @@ private fun JSONObject.stringOrNull(key: String) =
 private fun JSONObject.positive(key: String) = optLong(key).takeIf { it > 0 }
 
 object Store {
-    private fun prefs(context: Context) =
+    internal fun prefs(context: Context) =
         context.getSharedPreferences("roomleft", Context.MODE_PRIVATE)
 
     fun host(context: Context) = prefs(context).getString("host", "").orEmpty()
@@ -258,11 +258,13 @@ object Store {
     }
 
     internal fun finish(context: Context, target: String, rows: Map<String, JSONObject>?,
-                        issue: String?, version: String? = null, serverAuto: Boolean? = null) {
+                        issue: String?, version: String? = null, serverAuto: Boolean? = null,
+                        subscriptions: JSONObject? = null) {
         if (target != host(context) || target.isBlank()) return
         val saved = prefs(context)
         val edit = saved.edit().putString("error", issue)
         if (rows != null) {
+            Subscriptions.reconcile(saved, edit, rows.keys, subscriptions)
             if (serverAuto == null) edit.remove("serverAuto") else edit.putBoolean("serverAuto", serverAuto)
             edit.putLong("synced", System.currentTimeMillis()).putString("serverVersion", version)
                 .putBoolean("devicesOnly", rows.isEmpty())

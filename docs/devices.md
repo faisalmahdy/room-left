@@ -4,7 +4,7 @@ Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
 the list. Use [Room Left 0.9.2 for Windows](../README.md#get-started-on-windows),
-the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
+the [Android 0.3.3 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -113,8 +113,8 @@ capacity. To add readings from that device, follow the steps below.
 Use a trusted single-user Linux host with Python 3.10+, systemd user services,
 Tailscale, MagicDNS and HTTPS. Run one of the following commands at the
 repository root as the regular user, without sudo. For the bundled installer,
-download [RoomLeft-Server-0.3.2.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh)
-and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.2.sh`.
+download [RoomLeft-Server-0.3.3.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh)
+and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.3.sh`.
 
 **Already running the Room Left service for Android?** Upgrade as the original
 user. This backs up the managed server code when it changes, preserves your
@@ -160,7 +160,7 @@ This includes time in the tray or menu bar. Quitting stops uploads. Disconnect o
 off the sharing switch to stop future uploads. A server change requires a
 new opt-in.
 
-**Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Reporter.pyz) to the
+**Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
 name. The Windows dashboard can copy this command for you.
@@ -179,7 +179,7 @@ To package the standalone reporter and installer, use
 
 ```sh
 python3 -I android/server/bundle.py --reporter RoomLeft-Reporter.pyz
-python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh
+python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh
 ```
 
 ## Phones and tablets

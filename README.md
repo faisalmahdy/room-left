@@ -4,7 +4,7 @@
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
-**[Download Android 0.3.2 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Android-0.3.2-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/SHA256SUMS.txt)
+**[Download Android 0.3.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
@@ -56,10 +56,14 @@ Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
-The 0.3.2 preview adds a **Phone** widget for available memory and storage.
-Keep it alongside your AI widget. Tap **Sync now** to check subscriptions or
-**Devices → Check now** to check capacity. [Choose separate refresh settings](android/README.md#refresh-settings)
-on the phone and Linux server. [Higgsfield credits](android/README.md#higgsfield-credits) remain available on the dashboard.
+The 0.3.3 preview shows [Higgsfield credits](android/README.md#higgsfield-credits)
+alongside the other AI subscriptions. Tap **Subscription dates** to set a
+monthly renewal or a fixed end date for each account. Make the widget taller
+to see those dates on your home screen.
+
+Tap **Sync now** to check subscriptions or **Devices → Check now** for
+memory and storage. You can [choose separate refresh settings](android/README.md#refresh-settings)
+on the phone and Linux server.
 
 Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
@@ -142,8 +146,10 @@ Credits have no quota window and do not affect the ready count. The desktop
 quota card also shows the balance beside the subscription controls.
 
 On Android, [connect Higgsfield on the Linux server](android/README.md#higgsfield-credits)
-with the 0.3.2 app and reader. **Subscription credits** shows the server’s
-balance even when your Windows laptop is off.
+to see your balance even when your Windows laptop is off. Android 0.3.3
+also shows credits in the AI widget. Use [Subscription dates](android/README.md#subscription-dates)
+to set a renewal or end date on this phone for each plan. A date set on
+the phone takes priority over an optional default from the 0.3.3 server.
 
 ## Multiple subscriptions
 

@@ -320,6 +320,79 @@ class WidgetTest {
             assertTrue(entry.performClick())
             assertEquals(account.id, shadowOf(app).nextStartedActivity.getStringExtra(RoomWidget.ACCOUNT))
         }
+
+        saveCredits()
+        val nine = RoomWidget.layouts(app, full, now)
+        for ((w, h) in listOf(180 to 56, 180 to 100, 264 to 56, 320 to 120, 320 to 144, 320 to 200)) {
+            val visible = render(nine, w, h, "nine-$w-$h").children()
+            val values = visible.filterIsInstance<TextView>().filter { it.id == R.id.widget_value }
+            assertEquals(9, values.size)
+            assertTrue(values.take(8).all { it.text == "100%" })
+            assertTrue(values.last().text.endsWith("cr"))
+            assertEquals(9, visible.count { it.id == R.id.widget_logo })
+            for (value in values) assertTrue("$w × $h  ${value.text}",
+                value.paint.measureText(value.text.toString()) <= value.width + 1f)
+        }
+    }
+
+    private fun saveCredits(json: String = """{"credits":325.56,"checkedAt":$now}""") {
+        Store.prefs(app).edit().putString("host", "sample.example.ts.net:8443")
+            .putString(HIGGSFIELD, json).apply()
+    }
+
+    @Test fun subscriptionDatesAndCreditsStaySeparateFromQuotaAndResetTimes() {
+        saveCredits()
+        val personal = readings[1].copy(name = "Codex 1 · Personal", accountNumber = 1, nickname = "Personal")
+        val work = personal.copy(id = "codex-work", name = "Codex 2 · Work", accountNumber = 2, nickname = "Work")
+        val all = listOf(readings[0], personal, work, readings[2], readings[3])
+        Store.prefs(app).edit().putString(work.id, "{}").apply()
+        val today = Subscriptions.today(now)
+        val renewal = PlanDate("monthly", today.plusDays(4))
+        val end = PlanDate("ends", today.plusDays(7))
+        assertTrue(Subscriptions.save(app, HIGGSFIELD, renewal))
+        assertTrue(Subscriptions.save(app, work.id, end))
+        val views = RoomWidget.layouts(app, all, now)
+        val amount = creditAmount(325.56)
+        for (h in listOf(64, 120, 162, 210, 400)) {
+            val root = render(views, 320, h, "dates-$h")
+            val labels = root.children().filterIsInstance<TextView>()
+            val values = labels.filter { it.id == R.id.widget_value }
+            assertEquals(6, values.size)
+            assertEquals("$amount cr", values.last().text.toString())
+            val higgs = values.last().parent as ViewGroup
+            val entry = if (h == 400) higgs.parent as View else higgs
+            val description = entry.contentDescription.toString()
+            assertTrue(description.contains("Higgsfield. $amount credits left"))
+            assertTrue(description.contains(renewal.next(today).label))
+            assertFalse(description.contains("%") || description.contains("Resets"))
+            assertTrue(entry.performClick())
+            assertEquals(HIGGSFIELD, shadowOf(app).nextStartedActivity.getStringExtra(RoomWidget.ACCOUNT))
+            val dates = labels.filter { it.id == R.id.widget_date }.map { it.text.toString() }
+            val expected = listOf(end.next(today), renewal.next(today))
+            assertEquals(when {
+                h < 144 -> emptyList()
+                h == 400 -> expected.map { it.title }
+                else -> expected.map { it.shortLabel }
+            }, dates)
+            if (h == 400) assertEquals(5, labels.count { it.id == R.id.widget_reset })
+            assertFalse(labels.any { it.text.contains("PRIVATE") })
+        }
+    }
+
+    @Test fun creditOnlyWidgetDistinguishesZeroSavedAndUnavailableWithoutPercentages() {
+        fun details(at: Long = now) = render(RoomWidget.layouts(app, emptyList(), at), 320, 150)
+        saveCredits("""{"credits":0,"checkedAt":$now}""")
+        val zero = details()
+        assertEquals("0 cr", zero.findViewById<TextView>(R.id.widget_value).text.toString())
+        assertEquals("Credits left", zero.findViewById<TextView>(R.id.widget_saved).text.toString())
+        assertEquals(View.GONE, zero.findViewById<View>(R.id.widget_date).visibility)
+        assertEquals(View.GONE, zero.findViewById<View>(R.id.widget_reset).visibility)
+        val stale = details(now + FRESH + 1)
+        assertTrue(stale.findViewById<TextView>(R.id.widget_saved).text.startsWith("Saved "))
+        saveCredits("""{"error":"signed_out"}""")
+        val unavailable = details()
+        assertEquals("—", unavailable.findViewById<TextView>(R.id.widget_value).text.toString())
+        assertTrue(unavailable.findViewById<View>(R.id.widget_entry).contentDescription.contains("Credits unavailable"))
     }
 
     @Test fun everyClaudeSubscriptionUsesItsOwnWeekAndReset() {

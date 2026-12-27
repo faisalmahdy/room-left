@@ -152,6 +152,7 @@ class Readings:
                          for name, row in self.rows.items()}
             # Keep the wire schema independent of the installed reader version.
             return json.dumps({"version": 1, "serverVersion": check.VERSION, "providers": providers,
+                               "subscriptions": accounts.subscriptions(self.state, providers),
                                "automatic": self.automatic, "refreshInProgress": bool(self.running)},
                               allow_nan=False, separators=(",", ":")).encode()
 

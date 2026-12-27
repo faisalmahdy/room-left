@@ -1,10 +1,12 @@
-"""Manage local subscriptions. Only nicknames and slot names accompany the readings."""
+"""Manage subscriptions. Readings can include slot names, nicknames and optional billing dates."""
 import argparse
+from datetime import date
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -84,11 +86,61 @@ def load(state, provider="codex"):
     return profiles
 
 
+def write_private(path, content):
+    tmp = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8")
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, path)
+    except OSError:
+        Path(tmp.name).unlink(missing_ok=True)
+        raise
+
+
 def save(state, profiles, provider="codex"):
-    content = json.dumps(validate(profiles, provider), indent=2)
-    with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as tmp:
-        tmp.write(content)
-    os.replace(tmp.name, state / FILES[provider])
+    write_private(state / FILES[provider], json.dumps(validate(profiles, provider), indent=2))
+
+
+def schedule(kind, anchor):
+    if kind not in ("monthly", "ends"):
+        raise ValueError("Choose monthly or ends.")
+    try:
+        day = date.fromisoformat(anchor)
+    except ValueError:
+        day = None
+    if day is None or not 2000 <= day.year <= 2199 or day.isoformat() != anchor:
+        raise ValueError("Use a valid YYYY-MM-DD date from 2000 to 2199.")
+    # Keep the original day for short months. The phone computes the next occurrence.
+    return {"kind": kind, "date": anchor}
+
+
+def subscriptions(state, active):
+    # A local edit takes effect on the next request, without restarting provider checks.
+    result = {}
+    for account in active:
+        path = state / (account + ".subscription")
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 32:
+                continue
+            kind, _, anchor = path.read_text(encoding="ascii").rstrip("\n").partition(" ")
+            result[account] = schedule(kind, anchor)
+        except (ValueError, OSError):
+            continue  # A damaged reminder must not hide other dates or any readings.
+    return result
+
+
+def change_date(state, args):
+    provider, extra, name = args.account.partition("-")
+    if provider not in check.COMMANDS or (extra and (
+            provider not in FILES or name == DEFAULT or name not in load(state, provider))):
+        raise ValueError("Choose an existing account, e.g. higgsfield or codex-work.")
+    path = state / (args.account + ".subscription")
+    if args.command == "set-date":
+        item = schedule(args.kind, args.date)
+        write_private(path, f"{item['kind']} {item['date']}\n")
+    else:
+        path.unlink(missing_ok=True)
 
 
 def signed_in(home, *, provider="codex", login=False, adding=False):
@@ -127,6 +179,10 @@ def signed_in(home, *, provider="codex", login=False, adding=False):
 
 
 def change(state, args):
+    if args.command in ("set-date", "clear-date"):
+        change_date(state, args)
+        print("Saved. Sync Room Left on your phone to see the change.")
+        return False  # No restart or provider checks.
     provider = args.provider
     profiles = load(state, provider)
     if args.command == "list":
@@ -168,13 +224,16 @@ def change(state, args):
             raise ValueError("Sign in again using the application that manages this Codex home.")
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         signed_in(directory, provider=provider, login=True)
+    if args.command in ("add", "remove"):
+        # Never carry a previous subscription's date over to a reused slot.
+        (state / f"{provider}-{name}.subscription").unlink(missing_ok=True)
     save(state, profiles, provider)
     return True
 
 
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", choices=NAMES, default="codex")
+    parser.add_argument("--provider", choices=NAMES)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="List only local slot names and nicknames")
     add = commands.add_parser("add", help="Add a subscription with a new slot, e.g. add work Work")
@@ -188,7 +247,20 @@ def parse(argv):
     commands.add_parser("remove", help="Stop tracking a profile without deleting its sign-in").add_argument("slot")
     for command in commands.choices.values():
         command.add_argument("--provider", choices=NAMES, default=argparse.SUPPRESS)
-    return parser.parse_args(argv)
+    set_date = commands.add_parser("set-date", help="Set a reminder, e.g. set-date higgsfield monthly 2027-01-31")
+    clear = commands.add_parser("clear-date", help="Remove a reminder, e.g. clear-date codex-work")
+    for command in (set_date, clear):
+        command.add_argument("account", help="Provider or provider-slot, e.g. codex, codex-work or higgsfield")
+    set_date.add_argument("kind", choices=("monthly", "ends"))
+    set_date.add_argument("date", help="YYYY-MM-DD from 2000 to 2199")
+    args = parser.parse_args(argv)
+    if args.command in ("set-date", "clear-date"):
+        if args.provider is not None:
+            parser.error("Use the account ID without --provider for billing dates.")
+        args.provider = args.account.partition("-")[0]
+    else:
+        args.provider = args.provider or "codex"
+    return args
 
 
 def main():

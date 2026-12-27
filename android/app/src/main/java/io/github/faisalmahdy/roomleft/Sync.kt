@@ -107,10 +107,13 @@ object Sync {
             var error: String? = null
             var version: String? = null
             var serverAuto: Boolean? = null
+            var subscriptions: JSONObject? = null
             var result: Map<String, JSONObject>? = null
             try {
                 val body = UsageClient().fetch(host) { host == Store.host(app) }
-                serverAuto = JSONObject(body).opt("automatic") as? Boolean
+                val packet = JSONObject(body)
+                serverAuto = packet.opt("automatic") as? Boolean
+                subscriptions = packet.optJSONObject("subscriptions")
                 result = Store.decode(body, System.currentTimeMillis(), { version = it }) { id, report, at, offset ->
                     Native.read(id, report, at, offset)
                 }
@@ -128,7 +131,7 @@ object Sync {
                 error = "unsupported"
             }
             main.post {
-                Store.finish(app, host, result, error, version, serverAuto)
+                Store.finish(app, host, result, error, version, serverAuto, subscriptions)
                 active.remove(host)?.forEach { it() }
             }
         }

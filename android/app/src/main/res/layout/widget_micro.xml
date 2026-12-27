@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Two short rows for six to eight readings at the launcher's minimum size. -->
+<!-- Two short rows for six to nine readings at the launcher's minimum size. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_entry"
     android:layout_width="0dp"
@@ -11,8 +11,8 @@
 
     <ImageView
         android:id="@+id/widget_logo"
-        android:layout_width="17dp"
-        android:layout_height="17dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
         android:contentDescription="@null"
         android:scaleType="centerInside" />
 
