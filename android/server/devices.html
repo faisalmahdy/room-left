@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Devices · Room Left</title>
+<style>
+:root {
+  color-scheme: dark; --bg:#101315; --panel:#191d20; --line:#303638; --track:#343b3e;
+  --ink:#f4f7f6; --muted:#a6b2b5; --accent:#58d7b6; --soft:#1b3530;
+  --amber:#f7bd63; --red:#ff9389; --idle:#86959a; --shade:#ffffff09;
+  font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+@media (prefers-color-scheme:light) {
+  :root {
+    color-scheme:light; --bg:#f4f6f5; --panel:white; --line:#dce4e0; --track:#e6ebe9;
+    --ink:#172421; --muted:#516460; --accent:#06775c; --soft:#ddf4eb;
+    --amber:#995500; --red:#ac2c23; --idle:#748480; --shade:#132c2108;
+  }
+}
+* { box-sizing:border-box; min-width:0 }
+body { margin:0; background:var(--bg); color:var(--ink) }
+main { max-width:1120px; margin:auto; padding:0 32px 36px }
+header, .heading, .row, .tools, .identity, .tabs, .brand { display:flex; align-items:center }
+header, .row, .heading { justify-content:space-between; gap:12px }
+header { padding:22px 0; border-bottom:1px solid var(--line) }
+.brand { gap:10px; font-size:18px; font-weight:680; letter-spacing:-.6px }
+.brand svg { width:31px; height:31px }
+.tools { gap:14px }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(27px,4vw,36px); font-weight:670; line-height:1.1; letter-spacing:-1.25px }
+h2, .label { font-size:12px; font-weight:650; letter-spacing:1px; text-transform:uppercase; color:var(--muted) }
+h3 { font-size:17px; line-height:1.35; font-weight:640; overflow-wrap:anywhere; letter-spacing:-.35px }
+p, small, footer, #updated { color:var(--muted); font-size:13px }
+.heading { margin:29px 0 24px; flex-wrap:wrap; gap:18px }
+.heading p { margin-top:6px; overflow-wrap:anywhere }
+button, summary { color:var(--ink); font:inherit; cursor:pointer }
+button { border:1px solid var(--line); padding:0 14px; min-height:42px; background:var(--panel); border-radius:11px; font-weight:600; font-size:14px }
+button:hover, summary:hover { color:var(--accent) }
+button:disabled { opacity:.6; cursor:wait }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+#refresh { display:flex; align-items:center; gap:8px }
+#refresh svg { width:17px; height:17px }
+.tabs { border:1px solid var(--line); padding:3px; border-radius:13px; gap:2px; background:var(--shade) }
+.tabs button { padding:0 13px; min-height:37px; background:transparent; border:0; border-radius:9px; color:var(--muted) }
+.tabs [aria-pressed=true] { background:var(--soft); color:var(--accent) }
+.tabs span { margin-left:5px; font-weight:500 }
+#problem { border:1px solid var(--line); border-radius:12px; padding:14px 16px; color:var(--amber); margin-bottom:20px }
+#empty { padding:30px 12px; text-align:center }
+#cards, #waiting { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,323px),1fr)); gap:15px }
+.card, .peer { border:1px solid var(--line); border-radius:18px; background:var(--panel); padding:20px }
+.identity { gap:12px; flex:1 }
+.device-icon { background:var(--soft); color:var(--accent); border-radius:11px; width:40px; height:40px; padding:9px; flex:none }
+.state { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; white-space:nowrap; color:var(--muted) }
+.state:before { content:""; width:7px; height:7px; border:1px solid currentColor; border-radius:50% }
+.live .state { color:var(--accent) }
+.live .state:before { background:currentColor; box-shadow:0 0 0 3px var(--soft) }
+.past .device-icon, .peer .device-icon { color:var(--muted); background:var(--shade) }
+.stamp { margin:11px 0 0; font-size:12px }
+.metric { margin-top:18px; --tone:var(--accent) }
+.metric + .metric { padding-top:16px; border-top:1px solid var(--line) }
+.metric.low { --tone:var(--amber) }
+.metric.urgent { --tone:var(--red) }
+.past .metric { --tone:var(--idle); color:var(--muted) }
+.metric h4 { font-weight:620; margin:0; overflow-wrap:anywhere; font-size:14px }
+.metric h4 small { margin-left:6px; font-size:12px; font-weight:450 }
+.metric b { font-size:14px; font-weight:650; color:var(--tone); flex:none }
+.metric strong { font-size:19px; font-weight:650; letter-spacing:-.55px }
+.measure strong small { font-weight:500; letter-spacing:0; margin-left:4px }
+.measure { align-items:baseline; flex-wrap:wrap; gap:3px 8px; margin:7px 0 9px }
+progress { display:block; width:100%; height:8px; border:none; border-radius:6px; background:var(--track); accent-color:var(--tone); appearance:none; -webkit-appearance:none }
+progress::-webkit-progress-bar { border-radius:6px; background:var(--track) }
+progress::-webkit-progress-value { border-radius:6px; background:var(--tone) }
+progress::-moz-progress-bar { border-radius:6px; background:var(--tone) }
+.footnote { margin-top:11px; font-size:12px }
+#waiting-title { margin:27px 0 11px }
+#waiting { gap:9px }
+.peer { padding:14px 16px; border-radius:14px }
+.peer h3 { font-size:15px }
+.peer .device-icon { width:35px; height:35px; padding:7px }
+details { margin-top:23px; padding:12px 0; border-block:1px solid var(--line) }
+summary { font-size:14px; font-weight:600; padding:6px 0 }
+details p { margin:7px 0; max-width:72ch; font-size:14px }
+code { color:var(--accent); overflow-wrap:anywhere }
+footer { padding-top:17px; max-width:86ch; font-size:12px; line-height:1.65 }
+@media(max-width:600px) {
+  main { padding:0 15px 28px }
+  header { padding:15px 0 }
+  .brand { font-size:16px; gap:8px }
+  .brand svg { width:27px; height:27px }
+  .heading { margin:22px 0 17px }
+  .tools { gap:8px }
+  #updated { font-size:12px }
+  #refresh { padding:0 11px }
+  #refresh span { display:none }
+  .tabs { width:100% }
+  .tabs button { flex:1; padding:0 2px; min-height:39px; font-size:13px; white-space:nowrap }
+  .tabs span { margin-left:3px }
+  .card { padding:17px }
+  .metric { margin-top:15px }
+  .metric + .metric { padding-top:14px }
+  .measure small { font-size:12px }
+  .identity { gap:9px }
+}
+@media(max-width:360px) {
+  .tabs button { font-size:12px }
+  .card, .peer { padding:13px }
+  .metric h4 small { display:block; margin:1px 0 0 }
+}
+@media(forced-colors:active) {
+  .tabs [aria-pressed=true] { outline:2px solid Highlight }
+  progress { appearance:auto }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0e594b"/>
+        <path d="M7 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5c-6-5-11 6-18 2" fill="#e2fff7"/>
+        <path d="M7 19c7 5 12-7 18-2v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#60dcbe"/></svg>
+      Room Left
+    </div>
+    <div class="tools"><span id="updated">Connecting…</span>
+      <button id="refresh" aria-label="Refresh readings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg><span>Refresh</span></button>
+    </div>
+  </header>
+  <div class="heading">
+    <div><h1>Devices</h1><p id="connection">Private Tailscale connection</p></div>
+    <div class="tabs" role="group" aria-label="Filter devices">
+      <button data-filter="all" aria-pressed="true">All<span></span></button>
+      <button data-filter="live" aria-pressed="false">Live<span></span></button>
+      <button data-filter="low" aria-pressed="false">Low<span></span></button>
+      <button data-filter="offline" aria-pressed="false">Offline<span></span></button>
+    </div>
+  </div>
+  <noscript>Enable JavaScript to see this dashboard.</noscript>
+  <div id="problem" role="status" hidden></div>
+  <p id="empty" hidden></p>
+  <section id="cards" aria-label="Capacity readings"></section>
+  <h2 id="waiting-title" hidden>No readings yet</h2>
+  <section id="waiting" aria-label="Devices without readings"></section>
+  <details>
+    <summary>How to add a device</summary>
+    <p>Open Devices in Room Left on the device, choose this server and enable sharing.
+      For Android, iPhone or iPad, use <code id="address"></code>. Keep the mobile app open.
+      iPhone and iPad share RAM only.</p>
+    <p>On Mac or Linux without the app, run the following from the folder with the reporter.</p>
+    <p><code id="command"></code></p>
+    <p>Opening this page lets you view readings. It never measures or uploads anything from the browser.</p>
+  </details>
+  <footer>Bars show space left. Low means 10% or less RAM or 15% or less storage available.
+    Only online devices with a reading from the last 45 seconds count as live.
+    The page refreshes every 10 seconds while visible.</footer>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const tabs = [...document.querySelectorAll("[data-filter]")];
+const types = {macOS:"macOS", windows:"Windows", iOS:"iOS", linux:"Linux", android:"Android"};
+let filter = "all", feed, received, failed = false, request, timer;
+const el = (tag, cls, text) => {
+  const item = document.createElement(tag);
+  if (cls) item.className = cls;
+  if (text !== undefined) item.textContent = text;
+  return item;
+};
+function icon(os) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "device-icon");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.6");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("d", ["android","iOS"].includes(os)
+    ? "M6 3h12v18H6z M10 17h4" : os === "linux"
+    ? "M2 13l3-8h14l3 8v6H2z M2 13h20 M6 16h.1 M9 16h.1"
+    : "M2 4h20v12H2z M12 16v4 M8 20h8");
+  svg.append(path);
+  return svg;
+}
+function size(n) {
+  if (!n) return "0 B";
+  const k = Math.min(5, Math.floor(Math.log2(n) / 10));
+  const v = n / 1024 ** k;
+  return `${Number(v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2))} ${["B","KiB","MiB","GiB","TiB","PiB"][k]}`;
+}
+function percent(m) {
+  const n = 100 * m.available / m.total;
+  return n > 0 && n < 1 ? "<1%" : n > 99 && n < 100 ? ">99%" : Math.round(n) + "%";
+}
+function ago(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 5 ? "just now" : s < 60 ? s + "s ago" : s < 3600 ? Math.floor(s/60) + "m ago"
+    : s < 86400 ? Math.floor(s/3600) + "h ago" : Math.floor(s/86400) + "d ago";
+}
+function tone(m, kind) {
+  if (!m || kind === "swap") return "";
+  const p = 100 * m.available / m.total;
+  return p <= 5 ? "urgent" : p <= (kind === "ram" ? 10 : 15) ? "low" : "";
+}
+function metric(m, kind, live) {
+  const disk = kind === "disk", warn = live && tone(m,kind);
+  const name = !disk ? (kind === "ram" ? "RAM" : "Swap") : m.name === "/" ? "Root (/)" : m.name;
+  const section = el("section", "metric" + (warn ? " " + warn : ""));
+  const top = el("div","row"), label = el("h4", "", name);
+  if (disk) label.append(el("small", "", m.format + (m.removable && !name.startsWith("Removable") ? " · Removable" : "")));
+  const warning = warn === "urgent" ? "Critical · " : warn ? "Low · " : "";
+  top.append(label,el("b","",warning + percent(m) + " left"));
+  const text = el("div","row measure");
+  const available = el("strong","",size(m.available));
+  available.append(el("small",""," available"));
+  const free = m.free ?? m.available;
+  text.append(available,el("small","",`${size(m.total-free)} used · ${size(m.total)} total`));
+  const bar = el("progress");
+  bar.max = m.total;
+  bar.value = m.available;
+  bar.setAttribute("aria-label", name + " available");
+  bar.setAttribute("aria-valuetext", percent(m) + " left");
+  section.append(top,text,bar);
+  if (free > m.available) section.append(el("p","footnote",size(free-m.available) + " reserved or unavailable to this user"));
+  return section;
+}
+function card({d,s,live,age}) {
+  const server = d.id === feed.selfId, viewer = d.id === feed.viewerId;
+  const item = el("article",(s ? "card" : "peer") + (live ? " live" : " past"));
+  const info = el("div","identity"), title = el("div"), row = el("div","row");
+  const subtitle = [types[d.os] || "Device",server ? "Server" : viewer ? "This device" : "",
+    !s && !d.online && d.lastSeen ? "Seen " + ago(feed.generatedAt - d.lastSeen + Date.now()-received) : ""];
+  title.append(el("h3","",d.name),el("p","",subtitle.filter(Boolean).join(" · ")));
+  info.append(icon(d.os),title);
+  const state = !d.online ? "Offline" : live ? "Live" : s ? "Stale" : failed ? "Unknown" : "Online";
+  row.append(info,el("span","state",state));
+  item.append(row);
+  if (!s) return item;
+  item.append(el("p","stamp",(live ? "Updated " : "Last reading ") + ago(age)));
+  if (s.memory) item.append(metric(s.memory,"ram",live));
+  else item.append(el("p","footnote","RAM unavailable"));
+  for (const disk of s.disks) item.append(metric(disk,"disk",live));
+  if (!s.disks.length) item.append(el("p","footnote",d.os === "iOS" ? "Storage shown on device" : "Storage unavailable"));
+  if (s.swap) item.append(metric(s.swap,"swap",live));
+  return item;
+}
+function draw() {
+  const now = Date.now();
+  const elapsed = Math.max(0, now - received);
+  const rows = (feed?.devices || []).map(d => {
+    const age = d.sample ? feed.generatedAt - d.sample.at + elapsed : null;
+    if (age !== null && (age < 0 || age >= 86400000)) d.sample = null;
+    const s = d.sample;
+    const live = !!s && !failed && d.online && age <= 45000;
+    const low = live && !!(tone(s.memory,"ram") || s.disks.some(v => tone(v,"disk")));
+    return {d,s,live,low,age};
+  });
+  const match = {all:() => true, live:r => r.live, low:r => r.low, offline:r => !r.d.online};
+  for (const tab of tabs) {
+    const choice = tab.dataset.filter;
+    tab.setAttribute("aria-pressed", String(choice === filter));
+    tab.firstElementChild.textContent = feed ? rows.filter(match[choice]).length : "";
+  }
+  const rank = r => r.low ? 0 : r.live ? 1 : r.s ? 2 : r.d.online ? 3 : 4;
+  const visible = rows.filter(match[filter]).sort((a,b) => rank(a)-rank(b) ||
+    Number(b.d.id === feed.selfId)-Number(a.d.id === feed.selfId) || a.d.name.localeCompare(b.d.name));
+  const waiting = visible.filter(r => !r.s);
+  byId("cards").replaceChildren(...visible.filter(r => r.s).map(card));
+  byId("waiting").replaceChildren(...waiting.map(card));
+  byId("waiting-title").hidden = !waiting.length;
+  byId("waiting-title").textContent = filter === "offline" ? "Offline devices" : "No readings yet";
+  byId("empty").hidden = !feed || !!visible.length;
+  byId("empty").textContent = filter === "offline" ? "No offline devices." :
+    filter === "low" && rows.some(match.live) ? "No low readings on live devices." : "No live readings yet.";
+  byId("problem").hidden = !failed;
+  byId("problem").textContent = failed ? "Readings unavailable. Check Tailscale and the server. Retrying automatically." : "";
+  byId("connection").textContent = feed
+    ? `Via ${feed.devices.find(d => d.id === feed.selfId).name} · Private Tailscale connection`
+    : "Private Tailscale connection";
+  byId("updated").textContent = failed ? "Disconnected" : feed ? "Updated " + ago(elapsed) : "Connecting…";
+}
+async function refresh() {
+  if (request || document.hidden) return;
+  const task = request = new AbortController();
+  const timeout = setTimeout(() => task.abort(), 7000);
+  byId("refresh").disabled = true;
+  try {
+    const res = await fetch("/v1/capacity", {cache:"no-store",credentials:"omit",
+      mode:"same-origin",redirect:"error",signal:task.signal});
+    if (!res.ok || res.headers.get("content-type")?.split(";")[0] !== "application/json") throw Error();
+    const next = await res.json();
+    if (task !== request) return;
+    if (next.version !== 1 || !Number.isSafeInteger(next.generatedAt) ||
+        !Array.isArray(next.devices) || next.devices.length > 128 ||
+        !next.devices.some(d => d.id === next.selfId) || !next.devices.some(d => d.id === next.viewerId)) throw Error();
+    feed = next;
+    received = Date.now();
+    failed = false;
+  } catch {
+    if (task === request) failed = true;
+  } finally {
+    clearTimeout(timeout);
+    if (task === request) {
+      request = null;
+      byId("refresh").disabled = false;
+      draw();
+    }
+  }
+}
+function pause() {
+  clearInterval(timer);
+  timer = null;
+  request?.abort();
+  request = null;
+  feed = null;
+  failed = false;
+  byId("refresh").disabled = false;
+  draw();
+}
+function resume() {
+  if (timer || document.hidden) return;
+  refresh();
+  let ticks = 0;
+  timer = setInterval(() => {
+    if (++ticks % 2 === 0) refresh();
+    if (feed) draw();
+  },5000);
+}
+for (const tab of tabs) tab.addEventListener("click", () => { filter = tab.dataset.filter; draw(); });
+byId("refresh").addEventListener("click", refresh);
+byId("address").textContent = location.host;
+byId("command").textContent = "python3 -I RoomLeft-Reporter.pyz " + location.hostname.split(".")[0];
+document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
+window.addEventListener("pagehide", pause);
+window.addEventListener("pageshow", resume);
+resume();
+</script>
+</body>
+</html>

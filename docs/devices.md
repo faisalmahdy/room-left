@@ -1,0 +1,211 @@
+# Memory and storage across your devices
+
+Open **Devices** in Room Left to see available memory and disk space. Select a
+device for the amount available, used and total on each measured drive. On the
+desktop, the **Low** filter brings machines that need attention to the top of
+the list. The public desktop 0.7.0 and Android 0.3.0 downloads predate this
+feature. Use a Devices preview or a build from this source tree.
+
+<p align="center">
+  <img src="devices.png" width="365" alt="Sample list with three live computers, a low drive and other devices awaiting readings">
+  <img src="device-detail.png" width="365" alt="Sample Linux details with RAM, a root filesystem, a removable drive and swap">
+</p>
+
+## Start here
+
+1. For this computer alone, open **Devices**. It works offline and needs no AI account.
+2. For several devices, [set up or upgrade one Linux server](#linux-server).
+   The server supplies its own local readings automatically.
+3. On Windows or Mac, open **Devices → Tailscale and sharing** using the
+   network icon at the top. Choose that Linux machine. Connecting lets you
+   view the data. To let your other devices see this machine, enable
+   **Share this PC’s capacity** or **Share this Mac’s capacity**.
+4. Use **Copy dashboard link** to view readings in a browser, **Copy server
+   address** for the mobile app, or **Copy reporter command** for a Mac or
+   Linux computer without the desktop app. Each machine needs
+   its own collector. Tailscale supplies private connectivity and the list of
+   devices, but it does not provide their RAM or disk counters.
+
+Use the same Tailscale account on your own untagged devices. The desktop
+uses the local Tailscale CLI to list your peers. Different Tailscale IDs
+are distinct entries, even if their names are similar. A guest, a second
+OS or a re-enrolled machine can appear separately. Totals are per device.
+
+## View from a browser
+
+With Tailscale connected, open the link from **Copy dashboard link** on
+another device. It looks like `https://workshop.example.ts.net:8443/devices`.
+The root URL works too. Keep this address private. You can bookmark it or
+add it to the home screen. No app installation, password or API key is needed.
+
+The read-only page shows available and used RAM, each drive, swap, warning
+levels and timestamps. It checks for new data every ten seconds while visible.
+Leaving the page clears the displayed readings and pauses requests. A browser
+can view the latest reports but cannot collect the phone or computer's own
+capacity. To add readings from that device, follow the steps below.
+
+<p align="center">
+  <img src="devices-browser.png" width="760" alt="Private browser dashboard showing two reporting computers and two devices awaiting measurements">
+</p>
+
+## Linux server
+
+Use a trusted single-user Linux host with Python 3.10+, systemd user services,
+Tailscale, MagicDNS and HTTPS. Run one of the following commands at the
+repository root as the regular user, without sudo. For the bundled installer,
+replace `android/server/install.sh` with `./RoomLeft-Devices-Server.sh`.
+
+**Already running the Room Left service for Android?** Upgrade as the original
+user. This backs up the managed server code when it changes, preserves your
+provider choices, owner, accounts and Tailscale route, and restarts the
+service if it is running.
+
+```sh
+sh android/server/install.sh --upgrade
+```
+
+**New server for devices only?** This creates a private HTTPS route and a
+user service without starting any AI tools. For both capacity and subscription
+checks, follow the [provider installation instructions](../android/README.md#install-on-omarchy-or-another-linux-host)
+instead. Using `--devices-only` on an existing service would change its provider choices.
+
+```sh
+sh android/server/install.sh --devices-only
+```
+
+Verify the installation. The version output should include `(Devices v1)`.
+The server starts at user sign-in. For unattended reboots, see the
+[Linux service notes](../android/README.md#install-on-omarchy-or-another-linux-host).
+
+```sh
+python3 -I ~/.local/share/room-left/server.py --version
+systemctl --user is-active room-left.service
+tailscale serve status
+```
+
+The private origin is the machine's full MagicDNS name on port 8443, such as
+`workshop.example.ts.net:8443`. Tailscale HTTPS certificates can place that
+DNS name in public certificate logs. Keep the route private. Never use Funnel
+or expose the loopback listener.
+
+## Other computers
+
+**Windows and macOS.** Use the [desktop source build](../README.md#build-locally)
+or a Devices preview. Choose the same server and enable capacity sharing
+on that computer. Sharing runs about every 15 seconds while Room Left runs,
+including in the tray or menu bar. Quitting stops uploads. Disconnect or turn
+off the sharing switch to stop future uploads. A server change requires a
+new opt-in.
+
+**Mac or Linux without the desktop app.** Copy `RoomLeft-Reporter.pyz` to the
+computer, connect Tailscale, and run this in the folder containing the file.
+Use Python 3.10+ and replace `workshop` with your Linux server's short machine
+name. The desktop can copy the command for you.
+
+```sh
+python3 -I RoomLeft-Reporter.pyz workshop
+```
+
+The reporter verifies the server and sends the first reading immediately.
+Keep the command running for updates about every 15 seconds. Use **Ctrl+C**
+to stop or append `--once` for a single reading. A closed terminal, sleep or a
+dropped connection can make a reading stale. Use only one reporter per device.
+
+From a checkout you can run `python3 -I android/server/report.py workshop`.
+To package the standalone reporter and installer, use
+
+```sh
+python3 -I android/server/bundle.py --reporter RoomLeft-Reporter.pyz
+python3 -I android/server/bundle.py RoomLeft-Devices-Server.sh
+```
+
+## Phones and tablets
+
+- **Android 8+** on ARM64 or x86-64. Install the [current preview APK](../android/README.md#build-and-test).
+  Open **Devices**, choose **Connect server** if necessary, and enter the
+  copied address. Turn on **Share this phone’s capacity** for RAM and internal
+  storage. Readings refresh every 12 seconds in the foreground. When automatic
+  sync is enabled, Android can also upload with the existing 15-minute job.
+  Battery management can delay it. Keep the app open for live readings.
+- **iPhone and iPad** on iOS or iPadOS 16+. [Build and sign the companion in
+  Xcode](../ios/README.md). Connect to the same server. **Share RAM** is
+  optional and runs every 12 seconds in the foreground. Disk space appears
+  on the device itself. Apple's disk-space rules restrict off-device sharing
+  to a local network. A Tailscale connection may use the internet or a relay,
+  so the companion sends RAM only.
+
+## Reading the dashboard
+
+- **Available** is space left. The desktop list shows RAM and the drive with
+  the smallest percentage available. Open the row to inspect each drive.
+  Point at a value in the desktop detail view for the exact byte count.
+  Reserved space is free to the filesystem but unavailable to the current user.
+  Available, used and reserved add up to the total before rounding.
+- **Live** requires an online device and a successful reading no more than
+  45 seconds old. **Online** or **Awaiting** without numbers means the device
+  still needs to report. **Offline** is Tailscale's status. Grey or dated values
+  are previous readings and cannot trigger low-space warnings.
+- **Desktop sharing** sends a fresh reading about every 15 seconds. After a
+  Tailscale timeout or failed connection it retries after 2 seconds, then 5 seconds,
+  then every 30 seconds while the outage continues. A Mac also checks again
+  on wake. Sleeping devices cannot send readings.
+- **Low** means 10% or less RAM or 15% or less space on any measured drive.
+  At 5% or less the warning becomes urgent. Swap is separate. The desktop
+  remembers up to five minutes of RAM readings while the page is open.
+  Reclaimable memory varies by OS. The Apple RAM estimate adds free and inactive
+  pages. Low available memory alone does not diagnose a performance problem.
+- **Manage space on the device itself.** Open Task Manager or Storage settings
+  on Windows, Activity Monitor or Storage settings on Mac, or Apps or Storage
+  settings on Android. On Linux, `df -h` and `free -h` show the local values.
+  Room Left cannot delete files, stop processes or run commands on a remote device.
+
+### Command line
+
+The desktop binary accepts `--devices` to open the page. `--capacity` prints
+local JSON in bytes. `--capacity --all` makes a read-only query using the
+saved server. It includes device names, online status, freshness and samples.
+These commands do not trigger provider checks. Keep the output private.
+
+```powershell
+& "$env:LOCALAPPDATA\Room Left\roomleft.exe" --capacity --all | Out-String | ConvertFrom-Json
+```
+
+```sh
+"/Applications/Room Left.app/Contents/MacOS/roomleft" --capacity --all
+```
+
+## Data and privacy
+
+The service listens on `127.0.0.1:38761` behind private Tailscale Serve.
+Processes on the server can reach that loopback port, so use a trusted host.
+The service checks the owner login, HTTPS proxy headers and caller's address
+against Tailscale. It rejects tagged devices, other owners, Funnel requests and
+claimed device identities. The desktop selects the server by Tailscale node ID.
+
+- `GET /v1/capacity` returns up to 128 visible devices, their Tailscale IDs,
+  short names, operating systems, status, last seen time and latest readings.
+  The desktop verifies server and viewer IDs and only shows peers its own
+  Tailscale session recognizes.
+- `GET /devices` and `GET /` require the same private identity. The dashboard
+  reads only `/v1/capacity` and loads no external scripts, fonts or analytics.
+- `PUT /v1/capacity` accepts at most 16 KiB of versioned memory, swap and
+  drive counters. It permits up to 32 volumes with generic names, filesystem
+  types and removable flags. The server assigns device identity and time.
+  Reports exclude personal mount names, disk labels, file lists, processes,
+  credentials and AI usage. The capacity feed is separate from `/v1/usage`.
+- Only the latest report per device is kept in server memory, for up to
+  24 hours. Restarting the service clears the reports. Turning off sharing
+  stops future uploads, so a dated reading may remain visible until it expires.
+  The desktop saves the chosen node ID and sharing preference with your
+  settings. It does not save capacity readings to quota history.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| Only this computer | Check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
+| Upgrade requested | Check for `(Devices v1)` on the server, then use the current `--upgrade` installer if needed. |
+| Server unavailable | Check the user service, private HTTPS on 8443, both devices' Tailscale access and the current server name. |
+| Online without figures | Open Room Left and enable sharing on that device, or run its reporter. |
+| Last reading or stale | Keep the reporter running, unlock the phone, or check connectivity. Live badges return after a new report. |
+| A drive is missing | Check that it is mounted, readable and local. Network shares, boot helpers and extra views of the same Btrfs or APFS pool are excluded. |

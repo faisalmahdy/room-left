@@ -1,5 +1,6 @@
 package io.github.faisalmahdy.roomleft
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -7,10 +8,12 @@ import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,6 +29,28 @@ internal val Context.panel get() = palette.panel
 internal val Context.border get() = palette.border
 internal const val FULL = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+internal fun Activity.dashboardContent(root: View) {
+    @Suppress("DEPRECATION")
+    if (Build.VERSION.SDK_INT in 30..34) window.setDecorFitsSystemWindows(false)
+    root.setBackgroundColor(night)
+    root.setOnApplyWindowInsetsListener { v, insets ->
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        }
+        insets
+    }
+    setContentView(root)
+}
+
+internal fun Activity.dashboardBars() {
+    if (Build.VERSION.SDK_INT >= 30) {
+        val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (palette.dark) 0 else bars, bars)
+    }
+}
 
 internal fun Context.dp(size: Int) = (size * resources.displayMetrics.density).roundToInt()
 internal fun View.pad(x: Int, y: Int = x) = setPadding(context.dp(x), context.dp(y), context.dp(x), context.dp(y))

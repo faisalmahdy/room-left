@@ -18,7 +18,7 @@ import time
 PORT = 38761
 TARGET = f"http://127.0.0.1:{PORT}"
 UNIT = "room-left.service"
-SOURCES = ("check.py", "accounts.py", "server.py")
+SOURCES = ("check.py", "accounts.py", "capacity.py", "devices.html", "server.py")
 PROVIDERS = {"codex": "codex", "claude": "claude", "grok": "grok", "antigravity": "agy"}
 CONFLICT = "A Serve or Funnel route conflicts with Room Left. Check ports 8443 and 38761."
 SYSTEMD = "Cannot manage the user service. Run in a signed-in Linux session with systemd --user."
@@ -27,7 +27,7 @@ TAILSCALE = ("Cannot manage Tailscale Serve. Check Tailscale sign-in, HTTPS enab
 
 SERVICE = """# Managed by Room Left
 [Unit]
-Description=Room Left quota reader
+Description=Room Left usage and device readings
 
 [Service]
 Type=exec
@@ -139,11 +139,14 @@ def upgrade(source, home):
             or not unit.is_file() or not env.is_file()
             or not unit.read_text().startswith("# Managed by Room Left\n")
             or any((root / name).is_symlink() for name in SOURCES)):
-        raise SystemExit("No managed Room Left installation found. Use --providers for first setup.")
+        raise SystemExit("No managed Room Left installation found. Use --devices-only or --providers for first setup.")
     updated = {root / name: (source / name).read_bytes() for name in SOURCES}
     original = {file: file.read_bytes() if file.exists() else None for file in updated}
     for file, content in updated.items():
-        compile(content, str(file), "exec")
+        if file.suffix == ".py":
+            compile(content, str(file), "exec")
+        elif b"<script>" not in content or b"<style>" not in content:
+            raise SystemExit("The Room Left dashboard is incomplete.")
     active = systemctl("show", "--property=ActiveState", "--value", UNIT)
     if active not in ("active", "inactive", "failed"):
         raise SystemExit("Room Left is changing state. Try the upgrade again shortly.")
@@ -170,7 +173,7 @@ def upgrade(source, home):
             if active == "active":
                 systemctl("restart", UNIT)
             raise SystemExit("Upgrade failed. Restored the previous Room Left files.") from None
-    print("Room Left is up to date. Your phone's connection is unchanged.")
+    print("Room Left with Devices v1 is up to date. Existing connections are unchanged.")
     if active != "active":
         print("To start the reader, run systemctl --user start room-left.service.")
     print("Add a subscription with python3 -I ~/.local/share/room-left/accounts.py add work Work")
@@ -193,7 +196,7 @@ def install(source, home, providers):
     if local_bin not in path.split(":"):
         path += ":" + local_bin
     env = environment(owner, providers, path)
-    for name in providers.split(","):
+    for name in ([] if providers == "none" else providers.split(",")):
         cli = PROVIDERS[name]
         if not shutil.which(cli, path=path):
             print(f"{cli} is missing. Checks will retry after installation.", file=sys.stderr)
@@ -236,9 +239,12 @@ def main():
     parser = argparse.ArgumentParser(prog="sh install.sh", allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--providers", help="Choose from codex,claude,grok,antigravity")
+    mode.add_argument("--devices-only", action="store_true", help="Track devices without starting any AI tools")
     mode.add_argument("--upgrade", action="store_true", help="Update a managed server in place")
     args = parser.parse_args(sys.argv[2:])
-    if not args.upgrade:
+    if args.devices_only:
+        args.providers = "none"
+    elif not args.upgrade:
         names = args.providers.split(",")
         if not set(names) <= PROVIDERS.keys() or len(set(names)) != len(names):
             parser.error("Provide a comma-separated list of distinct supported providers.")

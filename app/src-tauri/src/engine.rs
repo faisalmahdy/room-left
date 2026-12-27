@@ -69,6 +69,10 @@ pub struct Settings {
     pub console_auto: bool,
     #[serde(default)]
     pub accounts: accounts::Accounts,
+    /// A selected Tailscale node, independent of provider settings. No device
+    /// addresses, counters or tailnet inventory are persisted here.
+    #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
+    pub devices: Option<crate::devices::Link>,
     /// One line per app about what its limit interrupted. See `place`.
     #[serde(default, deserialize_with = "read_or_default", skip_serializing_if = "HashMap::is_empty")]
     pub notes: place::Notes,
@@ -115,6 +119,7 @@ impl Default for Settings {
             claude_resets: None,
             console_auto: false,
             accounts: accounts::Accounts::default(),
+            devices: None,
             notes: place::Notes::new(),
         }
     }
@@ -287,6 +292,10 @@ impl Engine {
     pub fn set_display(&self, display: Display) -> Result<(), String> {
         display.validate()?;
         self.change_settings(|settings| settings.display = display)
+    }
+
+    pub fn set_devices(&self, link: Option<crate::devices::Link>) -> Result<(), String> {
+        self.change_settings(|settings| settings.devices = link)
     }
 
     pub fn set_widget_position(&self, position: crate::widget::Corner) -> Result<(), String> {
@@ -689,6 +698,16 @@ impl Engine {
     pub fn history(&self, provider: ProviderId) -> Vec<Series> {
         self.history.lock().unwrap().series(provider, Utc::now())
     }
+}
+
+/// A read-only capacity query only needs the selected server. Do not start
+/// the engine, create provider workspaces or load account and quota history.
+pub fn saved_device_server(data_dir: &Path) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Preferences {
+        devices: Option<crate::devices::Link>,
+    }
+    Some(read_json::<Preferences>(&data_dir.join("settings.json"))?.devices?.id)
 }
 
 /// The view of the last saved readings, for `--status`. It reads two files and

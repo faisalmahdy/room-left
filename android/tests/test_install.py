@@ -26,6 +26,14 @@ ROUTE = {"TCP": {"8443": {"HTTPS": True}},
 
 
 class Install(unittest.TestCase):
+    def test_devices_only_uses_no_providers(self):
+        with patch.object(installer.sys, "argv", ["-", str(script), "--devices-only"]), \
+                patch.object(installer.sys, "platform", "linux"), \
+                patch.object(installer.os, "geteuid", return_value=1000, create=True), \
+                patch.object(installer, "install") as install:
+            installer.main()
+            install.assert_called_once_with(script.parent, Path.home(), "none")
+
     def test_upgrade_preserves_provider_settings_and_routes_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(installer, "run", return_value="active") as command, \

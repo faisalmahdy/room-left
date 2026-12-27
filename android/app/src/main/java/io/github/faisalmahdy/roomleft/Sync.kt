@@ -65,7 +65,9 @@ object Sync {
             var result: Map<String, JSONObject>? = null
             try {
                 val body = fetch(host)
-                result = Store.decode(body, System.currentTimeMillis(), { version = it }, Native::read)
+                result = Store.decode(body, System.currentTimeMillis(), { version = it }) { id, report, at, offset ->
+                    Native.read(id, report, at, offset)
+                }
             } catch (_: Rejected) {
                 error = "denied"
             } catch (_: SSLException) {
@@ -87,12 +89,14 @@ object Sync {
 
 class SyncJob : JobService() {
     private var active: JobParameters? = null
+    private val capacity by lazy { CapacitySync(this) }
 
     override fun onStartJob(params: JobParameters): Boolean {
-        if (Store.host(this).isEmpty() || !Store.automatic(this)) return false
+        val host = Store.host(this)
+        if (host.isEmpty() || !Store.automatic(this)) return false
         active = params
         Sync.request(this) {
-            if (active === params) {
+            if (active === params) capacity.periodic(host) {
                 active = null
                 jobFinished(params, false)
             }
@@ -101,6 +105,7 @@ class SyncJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        capacity.stop()
         active = null
         return false
     }

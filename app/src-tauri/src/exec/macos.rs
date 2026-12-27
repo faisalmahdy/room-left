@@ -88,6 +88,14 @@ fn resolve(name: &str, path: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
 }
 
 pub(super) fn prepare(command: &mut Command, program: &Path) {
+    // The Tailscale app doubles as its CLI. Without a terminal (Finder or
+    // launchd), it can try to open another GUI instead of printing status.
+    if matches!(
+        program.file_name().and_then(OsStr::to_str),
+        Some("Tailscale" | "tailscale")
+    ) {
+        command.env("TAILSCALE_BE_CLI", "1");
+    }
     // Give #!/usr/bin/env launchers the same PATH, with the selected
     // installation's sibling runtime preferred. Only the child is changed.
     let dirs = search_dirs(
@@ -140,6 +148,27 @@ mod tests {
         let path = std::env::temp_dir().join(format!("Room Left {label} {}", std::process::id()));
         fs::create_dir(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn only_tailscale_children_force_cli_mode_without_a_terminal() {
+        for (path, expected) in [
+            (
+                "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+                Some("1"),
+            ),
+            ("/usr/local/bin/tailscale", Some("1")),
+            ("/opt/homebrew/bin/codex", None),
+        ] {
+            let mut command = Command::new(path);
+            prepare(&mut command, Path::new(path));
+            let mode = command
+                .as_std()
+                .get_envs()
+                .find(|(key, _)| *key == "TAILSCALE_BE_CLI")
+                .and_then(|(_, value)| value);
+            assert_eq!(mode, expected.map(OsStr::new), "{path}");
+        }
     }
 
     #[test]

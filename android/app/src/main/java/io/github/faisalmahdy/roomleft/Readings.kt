@@ -111,6 +111,16 @@ object Store {
         RoomWidget.refresh(context)
     }
     fun automatic(context: Context) = prefs(context).getBoolean("automatic", true)
+    internal fun capacityHost(context: Context) = host(context).takeIf { normalize(it) == it }
+
+    // Consent lives with the connection, so connect() clears it on disconnect or a host change.
+    internal fun sharing(context: Context, target: String?) =
+        target != null && target == capacityHost(context) && prefs(context).getBoolean("shareCapacity", false)
+
+    internal fun setSharing(context: Context, target: String, enabled: Boolean) {
+        if (target == capacityHost(context)) prefs(context).edit().putBoolean("shareCapacity", enabled).apply()
+    }
+
     fun setAutomatic(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("automatic", on).apply()
         SyncJob.schedule(context)
@@ -139,6 +149,7 @@ object Store {
 
     fun load(context: Context): List<Reading> {
         val saved = prefs(context)
+        if (saved.getBoolean("devicesOnly", false)) return emptyList()
         val error = error(context)
         val keys = accountKeys(saved.all.keys)
         val accounts = keys.groupBy(::providerOf)
@@ -216,8 +227,10 @@ object Store {
             entry.nickname()?.let { row.put("label", it) }
             rows[id] = row.put("id", id)
         }
-        require(rows.isNotEmpty())
-        version(packet.optString("serverVersion").takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) })
+        val server = packet.optString("serverVersion").takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) }
+        // A server explicitly configured with no AI providers sends an empty, versioned feed.
+        require(rows.isNotEmpty() || data.length() == 0 && server != null)
+        version(server)
         return rows
     }
 
@@ -228,6 +241,10 @@ object Store {
         val edit = saved.edit().putString("error", issue)
         if (rows != null) {
             edit.putLong("synced", System.currentTimeMillis()).putString("serverVersion", version)
+                .putBoolean("devicesOnly", rows.isEmpty())
+        }
+        // Pausing all provider checks hides saved quotas without pruning history or notes.
+        if (!rows.isNullOrEmpty()) {
             val keys = accountKeys(rows.keys)
             for (id in saved.all.keys) {
                 if (providerOf(id) in providers && id !in keys) edit.remove(id)
@@ -247,7 +264,7 @@ object Store {
             }
         }
         edit.apply()
-        if (rows != null) Places.settle(context, load(context))
+        if (!rows.isNullOrEmpty()) Places.settle(context, load(context))
         RoomWidget.refresh(context)
     }
 }

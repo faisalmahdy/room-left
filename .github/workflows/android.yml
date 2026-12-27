@@ -28,6 +28,8 @@ jobs:
           python3 -B -I -m unittest discover -s android/tests
           python3 -I android/server/bundle.py "$RUNNER_TEMP/RoomLeft-Server.sh"
           sh -n "$RUNNER_TEMP/RoomLeft-Server.sh"
+          python3 -I android/server/bundle.py --reporter "$RUNNER_TEMP/RoomLeft-Reporter.pyz"
+          python3 -I "$RUNNER_TEMP/RoomLeft-Reporter.pyz" --help
       - name: Test Rust quota readers
         run: cargo test --locked --manifest-path android/native/Cargo.toml
       - name: Install Android build tools

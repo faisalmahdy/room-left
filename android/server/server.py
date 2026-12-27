@@ -1,7 +1,9 @@
-"""Read-only, loopback-only service behind an identity-checking Tailscale Serve proxy."""
+"""Loopback-only usage and capacity service behind an identity-checking Tailscale Serve proxy."""
 import argparse
+from base64 import b64encode
 from datetime import datetime
 from functools import partial
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -11,7 +13,23 @@ import threading
 # The service runs python3 -I so it cannot accidentally import from the current directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accounts
+import capacity
 import check
+
+
+def dashboard():
+    # One self-contained page. Permit only the shipped stylesheet and script.
+    page = Path(__file__).with_name("devices.html").read_text(encoding="utf-8")
+    policy = ["default-src 'none'", "base-uri 'none'", "connect-src 'self'",
+              "frame-ancestors 'none'", "form-action 'none'", "img-src data:"]
+    for tag in ("style", "script"):
+        source = page.split(f"<{tag}>", 1)[1].split(f"</{tag}>", 1)[0]
+        digest = b64encode(hashlib.sha256(source.encode()).digest()).decode()
+        policy.append(f"{tag}-src 'sha256-{digest}'")
+    return page.encode(), "; ".join(policy)
+
+
+PAGE, POLICY = dashboard()
 
 
 class Readings:
@@ -87,9 +105,10 @@ class Readings:
 
 
 class Usage(BaseHTTPRequestHandler):
-    def __init__(self, *args, owner, readings, **kwargs):
+    def __init__(self, *args, owner, readings, fleet=None, **kwargs):
         self.owner = owner
         self.readings = readings
+        self.fleet = fleet
         super().__init__(*args, **kwargs)
 
     def setup(self):
@@ -99,40 +118,100 @@ class Usage(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def do_GET(self):
-        # Serve strips user-supplied identity headers. Never expose this port beyond loopback.
-        if self.headers.get_all("Tailscale-User-Login") != [self.owner]:
-            self.send_error(403)
-            return
-        if self.path != "/v1/usage":
-            self.send_error(404)
-            return
-        body = self.readings.payload()
+    def reply(self, body, *, html=False):
         self.send_response(200)
         self.send_header("Cache-Control", "private, no-store")
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/html; charset=utf-8" if html else "application/json")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if html:
+            self.send_header("Content-Security-Policy", POLICY)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def owner_request(self):
+        # Serve replaces identity headers. Never expose this port beyond loopback.
+        return (self.headers.get_all("Tailscale-User-Login") == [self.owner]
+                and "Tailscale-Funnel-Request" not in self.headers)
+
+    def do_GET(self):
+        if not self.owner_request():
+            self.send_error(403)
+        elif self.path == "/v1/usage":
+            self.reply(self.readings.payload())
+        elif self.path in ("/", "/devices", "/v1/capacity") and self.fleet:
+            self.devices(upload=False)
+        else:
+            self.send_error(404)
+
+    def do_PUT(self):
+        if not self.owner_request():
+            self.send_error(403)
+        elif self.path == "/v1/capacity" and self.fleet:
+            self.devices(upload=True)
+        else:
+            self.send_error(404)
+
+    def devices(self, upload):
+        # Only the HTTPS proxy can identify a device. Reject multiple addresses,
+        # forwarded chains and client-supplied IDs, even for the right login.
+        forwarded = self.headers.get_all("X-Forwarded-For", [])
+        if (self.headers.get_all("X-Forwarded-Proto") != ["https"] or len(forwarded) != 1
+                or "," in forwarded[0]):
+            return self.send_error(403)
+        try:
+            if not upload:
+                if self.path in ("/", "/devices"):
+                    self.fleet.authorize(forwarded[0])
+                    return self.reply(PAGE, html=True)
+                return self.reply(self.fleet.payload(forwarded[0]))
+            if ("Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
+                    or len(self.headers.get_all("Content-Type", [])) != 1
+                    or self.headers.get_content_type() != "application/json"):
+                return self.send_error(415)
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal():
+                return self.send_error(411)
+            length = int(lengths[0])
+            if not 0 < length <= capacity.MAX_REPORT:
+                return self.send_error(413)
+            body = self.rfile.read(length)
+            if len(body) != length:
+                return self.send_error(400)
+            self.fleet.record(forwarded[0], json.loads(body))
+            self.send_response(204)
+            self.send_header("Cache-Control", "private, no-store")
+            self.end_headers()
+        except PermissionError:
+            self.send_error(403)
+        except (ValueError, RecursionError):
+            self.send_error(400)
+        except capacity.Unavailable:
+            self.send_error(503)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version=f"Room Left server {check.VERSION}")
-    parser.add_argument("--owner", required=True, help="Exact Tailscale account login for the phone")
-    parser.add_argument("--providers", required=True, help="Comma-separated list of enabled CLI checks")
+    parser.add_argument("--version", action="version", version=f"Room Left server {check.VERSION} (Devices v1)")
+    parser.add_argument("--owner", required=True, help="Exact Tailscale account login for your devices")
+    parser.add_argument("--providers", required=True, help="Comma-separated list of enabled CLI checks or none")
     args = parser.parse_args()
-    enabled = args.providers.split(",")
+    enabled = [] if args.providers == "none" else args.providers.split(",")
     if (not args.owner.strip() or not set(enabled) <= check.COMMANDS.keys()
             or len(enabled) != len(set(enabled))):
         parser.error("Supply the owner login and a subset of " + ", ".join(check.COMMANDS))
     state = Path.home() / ".local/state/room-left"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     readings = Readings(enabled, state)
-    handler = partial(Usage, owner=args.owner, readings=readings)
+    fleet = capacity.Fleet(args.owner)
+    handler = partial(Usage, owner=args.owner, readings=readings, fleet=fleet)
     stop = threading.Event()
     with ThreadingHTTPServer(("127.0.0.1", 38761), handler) as server:
+        threading.Thread(target=fleet.cleanup, args=(stop,), daemon=True).start()
         for provider in list(readings.rows):
             threading.Thread(target=readings.watch, args=(provider, stop), daemon=True).start()
         try:

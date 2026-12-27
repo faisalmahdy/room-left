@@ -2,6 +2,11 @@
 
 This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
 
+**Looking for Devices?** Use the [capacity setup guide](../docs/devices.md)
+and a current source build of the app and server. The published 0.3.0 downloads
+below are for subscriptions and predate Devices. The updated service identifies
+itself with `(Devices v1)` when you run `server.py --version`.
+
 **[Download the Android 0.3.0 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Android-0.3.0-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/SHA256SUMS.txt)
 
 <p align="center">
@@ -19,8 +24,10 @@ Choose **Explore sample readings** to try the dashboard offline. For live readin
 
 <p align="center">
   <img src="../docs/android-030.png" width="320" alt="Android dashboard in the Tide palette with four sample accounts and the next reset">
+  <img src="../docs/android-devices.png" width="320" alt="Devices preview showing a phone with low storage, the sharing switch and a Linux server">
 </p>
 
+- **Devices** shows this phone's RAM and internal storage even before setup. Connect your own Tailscale server to view other devices. **Share this phone’s capacity** starts off. Enabling it sends readings every 12 seconds while Room Left is active and with the existing background job if automatic sync is enabled. Android may delay background updates. You can open **Apps** or **Storage settings** on this phone.
 - **Overview** counts accounts with usable quotas. Tap a warning to jump to that subscription. The boats represent accounts and the tide rises with the average remaining allowance. Greyed-out readings may have changed since the last check.
 - **Next 24h** lists upcoming resets and expiring reset credits in the phone’s local time. Tap an event to open the account or **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
 - **History** opens the selected quota. The mark on each bar and the dashed line in the chart show an even pace. For exhausted quotas the bar shows how much of the quota window has passed. Tap another quota to compare.
@@ -31,18 +38,18 @@ The phone keeps up to 145 numeric samples per quota in its current reset window.
 
 ## Install on Omarchy or another Linux host
 
-The [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.0-preview/RoomLeft-Server-0.3.0.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and the Android `.apk` are for their respective devices.
+The [Linux installer](server/install.sh) adds a background service that supplies readings to the Android app. The Windows `.exe` and Android `.apk` run on their respective devices. Run the examples below from the root of this source checkout. For a current self-contained installer, replace `android/server/install.sh` with its downloaded filename.
 
 Use a trusted, single-user Linux machine running Python 3.10+, systemd user services and Tailscale. The server and phone must be untagged devices owned by the same Tailscale user. Enable MagicDNS and HTTPS in your tailnet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) adds the caller identity. [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record the machine’s DNS name in public certificate logs. The quota feed stays private.
 
-1. Sign in to the CLIs you want to monitor as the **regular Linux user** running the service. Confirm each works from that user’s shell. The phone never needs your AI passwords, API keys or browser cookies.
-2. Open a terminal in the folder containing the downloaded installer. Run the following as your regular user, without `sudo`. Remove any providers you do not want to check.
+1. For subscription checks, sign in to the CLIs you want to monitor as the **regular Linux user** running the service. Confirm each works from that user’s shell. The phone never needs your AI passwords, API keys or browser cookies. If you already have a managed service, use [the upgrade command](#multiple-subscriptions) to preserve your configuration.
+2. For a new installation, run the following as your regular user, without `sudo`. Remove any providers you do not want to check.
 
 ```sh
-sh ./RoomLeft-Server-0.3.0.sh --providers codex,claude,grok,antigravity
+sh android/server/install.sh --providers codex,claude,grok,antigravity
 ```
 
-   From a source checkout, use `sh android/server/install.sh --providers codex,claude,grok,antigravity` at the repository root. To build the installer from source, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.0.sh`.
+   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Devices-Server.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
@@ -58,11 +65,11 @@ For an existing service, run the upgrade as the same Linux user, without sudo.
 This keeps the owner, enabled providers, Tailscale route and existing
 accounts. When the reader changes, the installer backs up its previous Python
 files under `~/.local/share/room-left/before-upgrade-*`. Check any local
-customizations before upgrading. For a new server, use the 0.3.0 installer
+customizations before upgrading. For a new server, use the current installer
 with `--providers` as described above.
 
 ```sh
-sh RoomLeft-Server-0.3.0.sh --upgrade
+sh android/server/install.sh --upgrade
 ```
 
 Run **only the commands for the subscriptions you want to add** on Linux.
@@ -130,7 +137,9 @@ Other providers show their lowest unexpired allowance. Amber means 30% or less a
 
 ## Privacy and removal
 
-The host binds to `127.0.0.1:38761` only. Keep this a trusted single-user machine because local processes can also reach loopback. Use only the installed Serve route. Never expose the port with Funnel or another proxy. Room Left checks the exact Tailscale login header and accepts only a read of `/v1/usage`. The server filters provider responses, caches them in memory and omits account identifiers and raw command output. The phone saves normalized readings and connection settings in app-private storage with backups disabled. The preview is locally signed with the Android development key. Do not distribute a private build containing your server name.
+The host binds to `127.0.0.1:38761` only. Keep this a trusted single-user machine because local processes can also reach loopback. Use only the installed Serve route. Never expose the port with Funnel or another proxy. Room Left checks the exact Tailscale login header. The subscription endpoint `GET /v1/usage` filters provider responses, caches them in memory and omits raw command output. The phone saves normalized subscription readings and connection settings in app-private storage with backups disabled. The preview is locally signed with the Android development key. Do not distribute a private build containing your server name.
+
+The current service also checks the HTTPS proxy's source address against Tailscale for the [private browser dashboard](../docs/devices.md#view-from-a-browser), `GET /v1/capacity` and `PUT /v1/capacity`. The server assigns the device and timestamp. It keeps the latest capacity sample per reporting device in memory for up to a day. Turning sharing off stops uploads. Changing or disconnecting the server resets consent. See [data and privacy](../docs/devices.md#data-and-privacy) for details.
 
 Stop checks with `systemctl --user disable --now room-left.service`. Check `tailscale serve status` first. If port 8443 still belongs to this installation, remove just that route with `tailscale serve --https=8443 off`. Remove `~/.config/systemd/user/room-left.service` and `~/.local/share/room-left` and run `systemctl --user daemon-reload` to finish uninstalling. The pause markers remain by design.
 
