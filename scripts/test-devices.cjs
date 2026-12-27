@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 
-function installDevices() {
+function installDevices(savedList) {
   const GiB = 1024 ** 3;
   const memory = (total,available) => ({total:total*GiB, available:available*GiB});
   const disk = (name, format, total, available, removable = false) => ({
@@ -33,6 +33,17 @@ function installDevices() {
         {id:"long",name:"travel-macbook",os:"macOS",online:false,lastSeen:Date.now()-3_600_000,sample:null},
       ]},
   };
+  const windows = prefs.platform === "windows";
+  const entry = ({id,name,os}, alias = "") => ({id,name,os,alias});
+  if (windows) {
+    fixture.prefs.devices = structuredClone(state.remote.link);
+    fixture.prefs.device_list = savedList ?? {
+      localName:"", peers:state.remote.peers.filter(d => d.id !== "phone").map(d => entry(d))
+    };
+    // Keep persisted settings separate from the copy held by the WebView.
+    prefs.devices = structuredClone(fixture.prefs.devices);
+    prefs.device_list = structuredClone(fixture.prefs.device_list);
+  }
   fixture.deviceIPC = async (cmd,args) => {
     state.calls.push(cmd);
     switch (cmd) {
@@ -42,10 +53,34 @@ function installDevices() {
         return structuredClone({...state.local,at:Date.now()});
       case "get_activity":
         return structuredClone({...state.activity,checkedAt:Date.now()});
+      case "discover_devices":
+        if (state.discoveryError) throw state.discoveryError;
+        return state.remote.peers.map(({id,name,os,online,canHost}) => ({id,name,os,online,canHost}));
+      case "edit_device_list": {
+        const {action,id,alias} = args;
+        if (state.editError) throw state.editError;
+        const list = fixture.prefs.device_list;
+        const existing = list.peers.find(p => p.id === id);
+        if (action === "add") {
+          const candidate = state.remote.peers.find(p => p.id === id);
+          if (existing || !candidate) throw "Device unavailable.";
+          list.peers.push(entry(candidate, alias));
+        } else if (action === "remove" && existing) {
+          list.peers = list.peers.filter(p => p.id !== id);
+        } else if (action === "rename" && id === "this-computer") {
+          list.localName = alias;
+        } else if (action === "rename" && existing) {
+          existing.alias = alias;
+        } else throw "Invalid device edit.";
+        return structuredClone(list);
+      }
       case "get_devices": {
         state.peerReads++;
         state.refreshes.push(args.refresh);
         const result = structuredClone(state.remote);
+        if (windows && !state.unfiltered) {
+          result.peers = result.peers.filter(d => fixture.prefs.device_list.peers.some(p => p.id === d.id));
+        }
         if (!result.link || result.error) result.peers.forEach(d => d.sample = null);
         if (state.hold) await new Promise(r => state.resume = r);
         return result;
@@ -55,6 +90,7 @@ function installDevices() {
         if (state.holdSave) await new Promise(r => state.finishSave = r);
         if (state.connectionError) throw state.connectionError;
         state.remote.link = args.link;
+        fixture.prefs.devices = structuredClone(args.link);
         return;
       case "manage_capacity": state.tools.push(args.tool); return;
       default: throw Error("Unexpected device IPC " + cmd);
@@ -75,6 +111,7 @@ module.exports = async function testDevices(browser, setup) {
   await page.locator(".device-entry").waitFor();
   await page.evaluate(installDevices);
   const click = id => page.locator(`[data-act="${id}"]`).first().click();
+  const control = (action, id) => page.locator(`[data-act="device-${action}"][data-id="${id}"]`);
   const key = () => page.keyboard.press(mac ? "Meta+r" : "F5");
   const esc = () => page.keyboard.press("Escape");
   const row = id => page.locator(`.device-row[data-id="${id}"]`);
@@ -121,7 +158,7 @@ module.exports = async function testDevices(browser, setup) {
   } else {
     assert.equal(await groups.count(), 0, "other platforms skip the Windows activity reader");
   }
-  assert.equal(await page.locator(".device-row").count(), 6);
+  assert.equal(await page.locator(".device-row").count(), mac ? 6 : 5);
   assert.equal(await page.locator(".device-badge.now").count(), 3);
   assert.equal(await page.locator(".device-warning").count(), 1, "stale readings are excluded");
   const measures = id => row(id).locator(".capacity-line:not(.capacity-legend)");
@@ -130,7 +167,8 @@ module.exports = async function testDevices(browser, setup) {
   assert.match(await measures("host").nth(1).innerText(), /Root\s+10%\s+228\s+26\s+256/);
   assert.match(await measures("host").last().innerText(), /Removable 2/);
   assert.match(await row("tablet").innerText(), /Last reading/);
-  assert.match(await row("phone").innerText(), /Waiting for a report/);
+  if (mac) assert.match(await row("phone").innerText(), /Waiting for a report/);
+  else assert.equal(await row("phone").count(), 0, "never add a discovered device automatically");
   assert.match(await row("long").innerText(), /Offline/);
   await fit();
   await shot("devices");
@@ -140,23 +178,34 @@ module.exports = async function testDevices(browser, setup) {
   await row("host").waitFor();
   await esc();
   await click("mini");
-  await click("mini-devices");
-  await shot("mini-devices");
+  if (!mac) {
+    assert.deepEqual(await page.locator(".mini-switch button").allInnerTexts(), ["AI","Devices"]);
+    await page.setViewportSize({width:416,height:244});
+  }
+  const computerTab = mac ? "mini-devices" : "mini-fleet";
+  const compact = page.locator(mac ? ".capacity-mini" : ".fleet-body");
+  await click(computerTab);
+  if (mac) await shot("mini-devices");
   assert.deepEqual(await calls(), firstCheck, "sorting, time and switching views reuse the manual reading");
   await key();
   assert.equal(await page.evaluate(() => machines.localReads), 2, "the Devices widget refreshes capacity");
-  assert.equal(await page.evaluate(() => machines.peerReads), 1, "the small PC widget stays local");
+  assert.equal(await page.evaluate(() => machines.peerReads), mac ? 1 : 2);
   assert.equal(await page.evaluate(() => fixture.check), undefined, "the Devices widget never refreshes AI");
   await click("minimize");
   await page.setViewportSize({width:172,height:40});
-  await click(mac ? "mini-devices" : "mini-fleet");
+  await click(computerTab);
+  await page.setViewportSize({width:416,height:mac ? 148 : 244});
+  await compact.waitFor();
   if (!mac) {
-    await page.setViewportSize({width:416,height:158});
-    await page.locator(".fleet-body").waitFor();
     assert.equal(await page.locator(".fleet-device").count(), 4);
+    const local = page.locator('.fleet-device[data-id="this-computer"]');
+    assert.match(await local.innerText(), /18%/);
+    assert.match(await local.innerText(), /124/);
     const host = page.locator('.fleet-device[data-id="host"]');
-    assert.match(await host.innerText(), /8\.75\s*\/\s*16\s+Root\s*26\s*\/\s*256/);
+    assert.match(await host.innerText(), /26/);
     assert.match(await text(), /Saved/);
+    assert.doesNotMatch(await text(), /pocket/);
+    assert.ok(await page.evaluate(() => fixture.size.height <= 244), "the native widget fits all rows");
     await fit();
     await shot("widget-devices");
     await host.click();
@@ -169,33 +218,44 @@ module.exports = async function testDevices(browser, setup) {
     await page.locator('[data-focus="switch-Previous"]').click();
     assert.match(await text(), /workshop/);
     await esc();
-    await page.locator(".fleet-body").waitFor();
-    assert.equal(await page.evaluate(() => machines.peerReads), 1, "navigation never schedules a refresh");
+    await page.setViewportSize({width:416,height:244});
+    await compact.waitFor();
+    assert.equal(await page.evaluate(() => machines.peerReads), 2, "navigation never schedules a refresh");
     await key();
-    assert.equal(await page.evaluate(() => machines.peerReads), 2);
+    assert.equal(await page.evaluate(() => machines.peerReads), 3);
     assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), false, "widget refresh is read-only");
     assert.equal(await page.evaluate(() => fixture.check), undefined);
-    await page.evaluate(() => machines.remote.peers[3].sample = { ...machines.local, at:Date.now() });
-    await key();
     await click("device-next");
-    assert.match(await text(), /drawing-tablet/);
-    assert.match(await text(), /All devices and drives/);
+    assert.match(await text(), /travel-macbook/);
+    assert.equal(await local.count(), 1, "this PC remains pinned on every page");
     await fit();
     await click("device-prev");
-    assert.match(await text(), /pocket/);
-    await page.evaluate(() => machines.remote.peers[3].sample = null);
-    await key();
-    await click("mini-devices");
+    assert.match(await text(), /workshop/);
+    assert.equal(await page.evaluate(() => machines.peerReads), 3, "paging reuses existing readings");
   }
-  await page.setViewportSize({width:416,height:148});
-  await page.locator(".capacity-mini").waitFor();
   await fit();
   await click("devices");
   await page.setViewportSize({width:416,height:680});
   await row("host").waitFor();
+  if (!mac) {
+    const before = await calls();
+    await click("device-manage");
+    assert.deepEqual(await calls(), before, "managing the list is local");
+    assert.equal(await control("remove","this-computer").count(), 0);
+    await click("device-add");
+    await control("pick","phone").waitFor();
+    assert.deepEqual(await calls(), [...before, "discover_devices"]);
+    await control("pick","phone").click();
+    await esc();
+    await control("rename","phone").waitFor();
+    await esc();
+    assert.deepEqual(await calls(), [...before, "discover_devices","edit_device_list"],
+      "adding a device neither shares data nor refreshes subscriptions");
+    await row("phone").waitFor();
+  }
   await esc();
-  await page.locator(".capacity-mini").waitFor();
-  assert.equal(await page.evaluate(() => machines.localReads), mac ? 2 : 5, "the shortcut and Back keep the snapshot");
+  await compact.waitFor();
+  assert.equal(await page.evaluate(() => machines.localReads), mac ? 2 : 3, "the shortcut and Back keep the snapshot");
   await click("mini-ai");
   await click("expand");
   await click("settings");
@@ -218,6 +278,7 @@ module.exports = async function testDevices(browser, setup) {
   await page.evaluate(() => { machines.remote.peers.at(-1).name = "averylongmachinename".repeat(3); });
   await key();
   await fit();
+  assert.match(await row("phone").innerText(), /Waiting for a report/);
   await row("tablet").click();
   assert.match(await text(), /Only RAM is shared/);
   await esc();
@@ -336,7 +397,8 @@ module.exports = async function testDevices(browser, setup) {
   });
   await click("devices");
   await page.getByText("Install Tailscale to see your other devices.").waitFor();
-  assert.equal(await page.locator(".device-row").count(), 1);
+  if (mac) assert.equal(await page.locator(".device-row").count(), 1);
+  else assert.equal(await page.locator(".device-row.sampled").count(), 1, "unavailable devices lose their readings");
   await row("this-computer").click();
   await page.evaluate(() => machines.localError = "Drive unavailable");
   await key();
@@ -358,36 +420,154 @@ module.exports = async function testDevices(browser, setup) {
   await page.evaluate(() => { machines.localError = null; });
   await click("device-refresh");
   await row("this-computer").locator(".capacity-overview").waitFor();
-  assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), true);
+  if (mac) assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), true);
   assert.equal(await page.locator("#message").innerText(), "");
   if (!mac) {
-    // Start from a linked, sharing PC with no cached readings. Only the full
-    // dashboard may request a one-shot upload, even with sharing enabled.
-    await page.reload();
-    await page.locator(".device-entry").waitFor();
-    await page.evaluate(installDevices);
+    const openWidget = async (list, sharing) => {
+      await page.reload();
+      await page.locator(".device-entry").waitFor();
+      await page.evaluate(installDevices, list);
+      await page.evaluate(share => {
+        machines.remote.link.share = fixture.prefs.devices.share = prefs.devices.share = share;
+      }, sharing);
+      await click("minimize");
+      await click("mini-fleet");
+      await page.setViewportSize({width:416,height:244});
+      await page.clock.runFor(60000);
+      assert.deepEqual(await calls(), [], "no polling after opening the linked widget");
+      await click("device-check");
+      await compact.waitFor();
+    };
+    const expand = async () => {
+      await click("devices");
+      await page.setViewportSize({width:416,height:680});
+      await row("this-computer").waitFor();
+    };
+    const rename = async (id, name) => {
+      await control("rename",id).click();
+      await page.locator("#device-name").fill(name);
+      await click("device-save");
+    };
+    const roster = () => page.evaluate(() => fixture.prefs.device_list);
+
+    // A previously configured server is independent of the new, opt-in list.
+    await openWidget({localName:"",peers:[]}, false);
+    assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity"]);
+    assert.doesNotMatch(await text(), /workshop|mac-studio/);
+    assert.match(await page.locator(".local-drive").innerText(), /D: free\s+608\s*\/\s*1,024/);
+    await fit();
+    await shot("mini-devices");
     await page.evaluate(() => {
-      machines.remote.link.share = true;
-      fixture.prefs.devices = prefs.devices = machines.remote.link;
+      for (const name of ["E:","F:","G:"]) machines.local.disks.push({...machines.local.disks[1],name});
     });
-    await click("minimize");
-    await click("mini-fleet");
-    await page.setViewportSize({width:416,height:158});
-    await page.clock.runFor(60000);
-    assert.deepEqual(await calls(), [], "no polling after opening the linked widget");
-    await click("device-check");
-    await page.locator(".fleet-body").waitFor();
-    assert.deepEqual((await calls()).sort(), ["get_capacity","get_devices"]);
+    await key();
+    assert.equal(await page.locator(".local-drive").count(), 3);
+    assert.ok(await page.evaluate(() => document.querySelector("#app").offsetHeight <= 244));
+    await expand();
+    assert.equal(await measures("this-computer").count(), 6, "open the full dashboard for all five drives and RAM");
+    await key();
+    assert.equal(await page.evaluate(() => machines.peerReads), 0, "no sharing and no selected peers stays local");
+    await click("device-manage");
+    await control("rename","this-computer").click();
+    await page.locator("#device-name").fill("x".repeat(33));
+    await click("device-save");
+    await page.getByText("Choose a name up to 32 characters.").waitFor();
+    assert.equal((await roster()).localName,"");
+    await page.locator("#device-name").fill("Studio PC");
+    await page.locator("#device-name").press("Enter");
+    await click("device-add");
+    await control("pick","host").waitFor();
+    await fit();
+    await shot("devices-add");
+    const search = page.locator("#device-search");
+    await search.fill("does not exist");
+    await page.getByText("No matching devices.").waitFor();
+    await search.fill("workshop");
+    await control("pick","host").waitFor();
+    assert.equal(await control("pick","mac").isVisible(), false);
+    await search.fill("");
+    await control("pick","host").click();
+    await control("pick","mac").click();
+    await esc();
+    await rename("mac","Editing desk");
+    await control("rename","mac").waitFor();
+    await fit();
+    await shot("devices-manage");
+    const malicious = "<img src=x onerror=alert(1)>";
+    await page.evaluate(() => { machines.editError = "Cannot save <img src=x>"; });
+    await rename("mac",malicious);
+    await page.getByText(/Cannot save/).waitFor();
+    assert.equal(await page.locator("#app img[src=x]").count(), 0);
+    assert.equal((await roster()).peers.find(d => d.id === "mac").alias, "Editing desk");
+    await page.evaluate(() => { machines.editError = null; });
+    await click("device-save");
+    await control("rename","mac").waitFor();
+    const saved = await roster();
+    assert.equal(saved.localName, "Studio PC");
+    assert.equal(saved.peers.find(d => d.id === "mac").alias, malicious);
+    assert.equal(await page.evaluate(() => machines.changes.length), 0, "list edits never change the server");
+
+    // Restart from the saved list. Widget reads never request an upload, even
+    // when the server is selected as a device and sharing is enabled.
+    await openWidget(saved, true);
+    assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity","get_devices"]);
+    assert.match(await text(), /Studio PC/);
+    assert.ok((await text()).includes(malicious));
+    assert.equal(await page.locator("#app img[src=x]").count(), 0);
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false]);
     await page.evaluate(() => { machines.remote.error = "Server offline"; });
     await key();
     await page.getByText("Server unavailable").waitFor();
     assert.match(await page.locator('.fleet-device[data-id="host"]').innerText(), /Saved/);
     await fit();
-    await click("devices");
+    await expand();
     await key();
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true]);
+    // Offline edits work from the local list. Removing the sync server's card
+    // must not disconnect it, change its sharing policy or cause a new upload.
+    await page.evaluate(() => { machines.discoveryError = "Offline. Check Tailscale."; });
+    await click("device-manage");
+    await rename("mac","Desk Mac");
+    await control("remove","host").click();
+    await esc();
+    assert.equal((await roster()).peers.length, 2, "cancel preserves the device");
+    await control("remove","host").click();
+    await click("device-confirm");
+    await control("rename","mac").waitFor();
+    assert.equal((await roster()).peers.length, 1);
+    await click("device-add");
+    await page.getByText(/Offline. Check Tailscale/).waitFor();
+    await esc();
+    await esc();
+    assert.equal(await row("host").count(), 0);
+    assert.match(await row("mac").innerText(), /Desk Mac/);
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true]);
+    // An unexpectedly overbroad response cannot re-add a removed or unseen peer.
+    await page.evaluate(() => {
+      machines.unfiltered = true;
+      machines.remote.error = machines.discoveryError = null;
+    });
+    await key();
+    assert.deepEqual(await page.locator(".device-row").evaluateAll(rows => rows.map(r => r.dataset.id)),
+      ["this-computer","mac"]);
+    await click("device-manage");
+    await click("device-add");
+    await control("pick","host").click();
+    await esc();
+    await control("rename","host").waitFor();
+    assert.deepEqual(await page.evaluate(() => machines.remote.link), {id:"host",share:true});
+    assert.deepEqual(await page.evaluate(() => machines.changes), []);
     assert.equal(await page.evaluate(() => fixture.check), undefined);
+    await openWidget({localName:"",peers:[]}, true);
+    assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity"], "a linked, sharing PC stays local in the widget");
+    await expand();
+    await click("device-setup");
+    await page.locator('[data-act="device-copy-web"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false], "setup doesn't upload");
+    await esc();
+    await key();
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,true], "full refresh keeps explicit sharing");
+    assert.equal(await page.locator(".device-row").count(),1,"the server stays out of the list");
   }
   assert.deepEqual(errors,[]);
   await page.close();

@@ -62,6 +62,8 @@ struct Preferences {
     interval_secs: u64,
     devices_auto: bool,
     devices: Option<devices::Link>,
+    #[cfg(windows)]
+    device_list: devices::list::DeviceList,
     autostart: bool,
     version: String,
     apps: Vec<App>,
@@ -249,6 +251,8 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         interval_secs: settings.interval_secs,
         devices_auto: settings.devices_auto,
         devices: settings.devices,
+        #[cfg(windows)]
+        device_list: settings.device_list,
         display: settings.display,
         console_balance: settings.console_balance,
         claude_resets: settings.claude_resets,
@@ -361,6 +365,25 @@ fn dismiss(app: &AppHandle) {
     } else if mode == Mode::Tray {
         hide_flyout(app);
     }
+}
+
+#[cfg(windows)]
+fn dismiss_after_focus_change(window: &tauri::Window) {
+    // WebView2 may briefly take focus from its host window when moving
+    // between controls. Check the foreground window after the handoff.
+    if window.state::<Flyout>().mode.lock().unwrap().compact() {
+        return;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let Ok(hwnd) = window.hwnd() else { return };
+        // SAFETY: GetForegroundWindow takes no pointers or owned resources.
+        let foreground = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        if foreground != hwnd.0 && window.is_visible().unwrap_or(false) {
+            dismiss(window.app_handle());
+        }
+    });
 }
 
 fn show_flyout(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>, page: &'static str) {
@@ -573,6 +596,10 @@ fn main() {
             devices::get_capacity,
             devices::activity::get_activity,
             devices::get_devices,
+            #[cfg(windows)]
+            devices::list::discover_devices,
+            #[cfg(windows)]
+            devices::list::edit_device_list,
             devices::set_devices_auto,
             devices::connect_devices,
             devices::manage_capacity,
@@ -679,6 +706,9 @@ fn main() {
                 WindowEvent::Focused(false)
                     if !window.state::<Flyout>().pinned && window.is_visible().unwrap_or(false) =>
                 {
+                    #[cfg(windows)]
+                    dismiss_after_focus_change(window);
+                    #[cfg(not(windows))]
                     dismiss(window.app_handle());
                 }
                 // Closing the flyout hides it. Room Left quits from the tray menu.

@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.8.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.8.2/RoomLeft_0.8.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.8.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.0/RoomLeft_0.9.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
@@ -11,9 +11,11 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.8.2** · Compare RAM and disk space across your computers
-in the **Devices** widget. Expand it to see every reported drive, or select a
-device for details. App names and per-app usage stay on your PC.
+**New in Windows 0.9.0** · The widget has two views, **AI** and
+**Devices**. You start with **This PC** only, even after upgrading.
+[Choose which Tailscale devices to
+show](docs/devices.md#choose-your-devices-on-windows) and give them names
+you recognize. App names and per-app usage stay on your PC.
 
 **Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
 and [check RAM and disk space across your Tailscale devices](docs/devices.md).
@@ -26,14 +28,14 @@ On macOS, these features require a [source build](#build-on-macos).
 
 ## Memory and storage
 
-On Windows, click the monitor icon on the floating button. **PC** shows this
-computer’s CPU, available RAM and fullest drive. **Devices** compares RAM used
-and free space on each device’s fullest drive. Select **Check now** or press
-**F5** to read the latest reports without uploading this PC’s capacity.
+On Windows, click the monitor icon on the floating button. Select **Check now**
+or press **F5** to see CPU use, available RAM and the drive with the lowest
+percentage free. Open **My devices → Add from Tailscale** to compare
+other machines. Refreshing the widget never uploads this PC’s capacity.
 
 <p align="center">
-  <img src="docs/mini-devices.png" width="416" alt="Sample PC widget showing CPU use, available RAM and free space on the fullest drive">
-  <img src="docs/widget-devices.png" width="416" alt="Sample Devices widget comparing RAM used and free space on the fullest drive for four devices">
+  <img src="docs/mini-devices.png" width="416" alt="Devices showing sample CPU use, available memory and free space on two local drives">
+  <img src="docs/widget-devices.png" width="416" alt="Devices comparing free memory and disk space for this PC and three selected devices">
 </p>
 
 Expand the widget to see RAM and every reported drive together in the
@@ -208,10 +210,10 @@ Click the small window beside Refresh for a floating **Quota card**.
 Use the layout button to switch between the card and the **Slim strip**.
 Room Left remembers your choice.
 
-Choose **AI** for subscriptions or **PC** for this computer. On Windows with
-a linked server, the monitor icon on the strip or minimized button opens
-**Devices**. Use the arrows to page through devices,
-select a row for details or expand the widget for the full
+On Windows, choose **AI** for subscriptions or **Devices** for capacity.
+The monitor icon on the strip or minimized button opens **Devices**.
+Use the arrows to page through devices, select a row for details or
+expand the widget for the full
 [Devices dashboard](docs/devices.md#reading-the-dashboard).
 
 <p align="center">

@@ -101,14 +101,14 @@ fn cli() -> Option<PathBuf> {
     paths.into_iter().find(|p| p.is_file())
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
-fn label(s: &str) -> bool {
+pub(super) fn label(s: &str) -> bool {
     (1..=63).contains(&s.len())
         && !s.starts_with('-')
         && !s.ends_with('-')
@@ -134,6 +134,13 @@ fn owned(node: &Value, uid: u64) -> bool {
         && node["UserID"].as_u64() == Some(uid)
         && (node["Tags"].is_null() || node["Tags"].as_array().is_some_and(Vec::is_empty))
         && (node["ShareeNode"].is_null() || node["ShareeNode"] == false)
+}
+
+pub(super) fn os_label(os: &str) -> &str {
+    match os {
+        "windows" | "macOS" | "linux" | "iOS" | "android" => os,
+        _ => "other",
+    }
 }
 
 impl Network {
@@ -179,10 +186,7 @@ impl Network {
             if peer_suffix != suffix || !owned(node, uid) || !valid_id(id) || !ids.insert(id) {
                 continue;
             }
-            let os = match node["OS"].as_str() {
-                Some(s @ ("windows" | "macOS" | "linux" | "iOS" | "android")) => s,
-                _ => "other",
-            };
+            let os = os_label(node["OS"].as_str().unwrap_or_default());
             let online = node["Online"] == true;
             let last_seen = node["LastSeen"]
                 .as_str()

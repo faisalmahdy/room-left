@@ -20,8 +20,8 @@ impl Mode {
     pub fn size(self, height: f64, room: f64, api: bool) -> (f64, f64) {
         match self {
             Self::Widget => (if api { 260.0 } else { 172.0 }, 40.0),
-            // The compact strip and the quota card report their own content height.
-            Self::Mini => (416.0, height.clamp(48.0, 160.0)),
+            // The Devices card grows with up to three selected peers per page.
+            Self::Mini => (416.0, height.clamp(48.0, room.clamp(48.0, 244.0))),
             _ => (416.0, height.clamp(48.0, room.clamp(48.0, 680.0))),
         }
     }
@@ -125,7 +125,8 @@ mod tests {
         assert_eq!(Mode::Widget.size(40.0, 680.0, true), (260.0, 40.0));
         assert_eq!(Mode::Mini.size(40.0, 680.0, true), (416.0, 48.0));
         assert_eq!(Mode::Mini.size(148.0, 680.0, false), (416.0, 148.0));
-        assert_eq!(Mode::Mini.size(680.0, 680.0, false), (416.0, 160.0));
+        assert_eq!(Mode::Mini.size(680.0, 680.0, false), (416.0, 244.0));
+        assert_eq!(Mode::Mini.size(232.0, 215.0, false), (416.0, 215.0));
         assert_eq!(Mode::Expanded.size(490.0, 680.0, true), (416.0, 490.0));
         let area = tauri::PhysicalRect {
             position: PhysicalPosition::new(0, 0),

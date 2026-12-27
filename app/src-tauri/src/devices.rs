@@ -11,6 +11,8 @@ use tokio::sync::watch;
 use crate::engine::{Engine, Settings};
 
 pub(crate) mod activity;
+#[cfg(windows)]
+pub(crate) mod list;
 
 #[cfg(target_os = "linux")]
 #[path = "devices/linux.rs"]
@@ -358,17 +360,12 @@ pub async fn get_devices(
     engine: State<'_, Arc<Engine>>,
     monitor: State<'_, Arc<Monitor>>,
     refresh: bool,
+    setup: Option<bool>,
 ) -> Result<Dashboard, &'static str> {
     let mut changes = monitor.wake.subscribe();
     let settings = engine.settings();
-    let send_once = share_target(&settings, Upload::Dashboard { refresh }).is_some();
-    let (network, sample) = tokio::join!(monitor.network(refresh), async {
-        if send_once {
-            Some(get_capacity().await)
-        } else {
-            None
-        }
-    });
+    let setup = cfg!(windows) && setup.unwrap_or(false);
+    let send_once = !setup && share_target(&settings, Upload::Dashboard { refresh }).is_some();
     let mut page = Dashboard {
         name: None,
         peers: vec![],
@@ -378,8 +375,25 @@ pub async fn get_devices(
         sent_at: None,
         share_error: None,
     };
+    // Choosing a server doesn't add a device. A local-only widget shouldn't
+    // start Tailscale or fetch the feed just because a link was configured.
+    #[cfg(windows)]
+    if settings.device_list.is_empty() && !send_once && !setup {
+        return Ok(page);
+    }
+    let (network, sample) = tokio::join!(monitor.network(refresh), async {
+        if send_once {
+            Some(get_capacity().await)
+        } else {
+            None
+        }
+    });
     match network {
         Ok(mut network) => {
+            // Filter the per-request copy before merging counters. Server
+            // routing and ownership verification are independent of this list.
+            #[cfg(windows)]
+            settings.device_list.retain_selected(&mut network.peers);
             if let Some(server) = &page.link {
                 page.error = network.fetch(&server.id).await.err();
                 if page.error.is_none() {
@@ -399,6 +413,9 @@ pub async fn get_devices(
                 }
             }
             page.name = Some(network.name);
+            // An edit may have removed a device during a slow network read.
+            #[cfg(windows)]
+            engine.settings().device_list.retain_selected(&mut network.peers);
             page.peers = network.peers;
         }
         Err(error) => page.error = Some(error.message()),

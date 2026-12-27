@@ -70,10 +70,13 @@ pub struct Settings {
     pub console_auto: bool,
     #[serde(default)]
     pub accounts: accounts::Accounts,
-    /// A selected Tailscale node, independent of provider settings. No device
-    /// addresses, counters or tailnet inventory are persisted here.
+    /// The selected server is independent of display choices and provider settings.
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub devices: Option<crate::devices::Link>,
+    /// Only selected nodes and local labels, never addresses or readings.
+    #[cfg(windows)]
+    #[serde(default, deserialize_with = "crate::devices::list::read_list")]
+    pub device_list: crate::devices::list::DeviceList,
     /// Automatic capacity checks are a separate opt-in from sharing consent.
     #[serde(default, deserialize_with = "read_or_default")]
     pub devices_auto: bool,
@@ -127,6 +130,8 @@ impl Default for Settings {
             console_auto: false,
             accounts: accounts::Accounts::default(),
             devices: None,
+            #[cfg(windows)]
+            device_list: Default::default(),
             devices_auto: false,
             higgsfield: None,
             notes: place::Notes::new(),
@@ -306,6 +311,18 @@ impl Engine {
 
     pub fn set_devices(&self, link: Option<crate::devices::Link>) -> Result<(), String> {
         self.change_settings(|settings| settings.devices = link)
+    }
+
+    #[cfg(windows)]
+    pub fn edit_device_list(
+        &self,
+        edit: impl FnOnce(&mut crate::devices::list::DeviceList) -> Result<(), &'static str>,
+    ) -> Result<crate::devices::list::DeviceList, String> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut list = inner.settings.device_list.clone();
+        edit(&mut list)?;
+        self.change_locked(&mut inner, |settings| settings.device_list = list.clone())?;
+        Ok(list)
     }
 
     pub fn set_devices_auto(&self, enabled: bool) -> Result<(), String> {
@@ -1124,6 +1141,23 @@ mod tests {
         }
         engine.set_tracked(ID, false).unwrap();
         tokio::time::timeout(Duration::from_secs(1), disabled).await.unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_device_labels_survive_reload_and_failed_saves_leave_the_list_intact() {
+        let dir = Scratch::new();
+        let engine = Engine::load(dir.0.clone());
+        let expected: crate::devices::list::DeviceList =
+            serde_json::from_str(r#"{"localName":"Desk","peers":[]}"#).unwrap();
+        engine.edit_device_list(|list| { *list = expected.clone(); Ok(()) }).unwrap();
+        let reloaded = Engine::load(dir.0.clone());
+        assert_eq!(reloaded.settings().device_list, expected);
+        let block = dir.0.join("settings.tmp");
+        fs::create_dir(&block).unwrap();
+        assert!(reloaded.edit_device_list(|list| { *list = Default::default(); Ok(()) }).is_err());
+        assert_eq!(reloaded.settings().device_list, expected);
+        fs::remove_dir(block).unwrap();
     }
 
     #[test]

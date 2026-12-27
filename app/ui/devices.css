@@ -26,32 +26,104 @@
 .device-intro .action { white-space: nowrap; color: var(--accent); background: var(--accent-soft) }
 .device-intro.compact { height: 100px }
 .device-link { margin-inline: auto }
-.widget [data-act=mini-fleet] { width: 28px; color: var(--accent) }
-.dial-card.fleet-card { height: 158px; padding-bottom: 4px }
-.fleet-line {
-  display: grid; width: 100%; grid-template-columns: minmax(0,1.25fr) minmax(0,.9fr) minmax(0,1.2fr); gap: 8px;
-  padding: 0 7px; align-items: center; text-align: right; white-space: nowrap;
+.manage-line { margin: 0 -1px 6px; min-height: 29px }
+.manage-line b { color: var(--muted); font-size: 11px; margin-left: 2px }
+.manage-line button:first-child { color: var(--muted) }
+.manage-line button:last-child { background: var(--accent-soft) }
+.device-add, .roster-row, .picker-tools, .picker-tools label, .pick-label {
+  display: flex; align-items: center; gap: 9px;
 }
-.fleet-legend { height: 23px; color: var(--muted); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--line) }
-.fleet-line > :first-child { display: flex; align-items: center; text-align: left; gap: 5px }
-.fleet-pages .icon { height: 21px; width: 23px }
+.device-add {
+  width: 100%; padding: 12px; margin-bottom: 10px; color: var(--accent); font-weight: 620;
+  background: var(--accent-soft); border-radius: var(--radius);
+}
+.device-add .next { margin-left: auto; color: inherit }
+.roster { padding: 0 11px }
+.roster-row { width: 100%; min-height: 56px; padding: 7px 0; gap: 7px }
+.roster-row:not([hidden]) ~ .roster-row { border-top: 1px solid var(--line) }
+.roster-row[hidden] { display: none }
+.roster-row > .ico { flex: none; width: 30px; height: 30px; padding: 6px; border-radius: var(--r2); color: var(--accent); background: var(--accent-soft) }
+.roster-name { flex: 1; margin: 0 2px }
+.roster-name b, .roster-name small { display: block; overflow-wrap: anywhere }
+.roster-name small { margin-top: 2px; font-size: 11.5px }
+.roster-row .remove:hover { color: var(--red) }
+.roster-row .fixed-label { color: var(--subtle); font-size: 11px }
+.roster-editor p { line-height: 1.5; font-size: 13px }
+.roster-editor .action.remove { background: color-mix(in srgb,var(--red) 10%,transparent); color: var(--red) }
+.picker-tools { margin: 10px 0 12px }
+.picker-tools .action { color: var(--accent) }
+.picker-tools label { flex: 1; padding: 0 10px; color: var(--muted); background: var(--well); border-radius: var(--r2); border: 1px solid var(--line) }
+.picker-tools input { flex: 1; height: 34px; border: none; background: transparent; padding: 6px 0; color: var(--text); cursor: text; user-select: text }
+.picker-tools input::placeholder { color: var(--muted) }
+.picker-tools input:focus-visible { outline: none }
+.picker-tools label:focus-within { border-color: var(--accent) }
+.pick-label, .device-option .added { padding: 6px 9px; font-size: 12px; font-weight: 620; gap: 3px }
+.pick-label { color: var(--accent); background: var(--accent-soft); border-radius: var(--r2) }
+.pick-label .ico { width: 14px; height: 14px }
+.widget [data-act=mini-fleet] { width: 28px; color: var(--accent) }
+.dial-card.fleet-card { height: auto; padding-bottom: 6px }
+.fleet-line {
+  display: grid; width: 100%; grid-template-columns: minmax(0,1.45fr) minmax(0,.92fr) minmax(0,1.15fr); gap: 15px;
+  padding: 0 9px; align-items: center; text-align: right; white-space: nowrap;
+}
+.fleet-legend, .fleet-foot { height: 28px; color: var(--muted); font-size: 11px; font-weight: 550 }
+.fleet-legend { border-bottom: 1px solid var(--line) }
+.fleet-legend > :first-child, .fleet-name, .fleet-pages, .fleet-foot, .manage-line {
+  display: flex; align-items: center; text-align: left; gap: 6px;
+}
+.fleet-pages { gap: 3px; margin-left: auto }
+.fleet-pages .icon, .fleet-legend .link { height: 24px; min-width: 24px; font-size: 11px; justify-content: center }
+.fleet-pages .icon { width: 23px }
 .fleet-pages .ico { width: 15px; height: 15px }
-.fleet-pages button:first-child { transform: rotate(180deg); margin-left: -5px }
-.fleet-device { height: 23px; border-radius: 5px; font-size: 12px; font-variant-numeric: tabular-nums }
-.fleet-device b { font-size: 12px; font-weight: 620; overflow: hidden; text-overflow: ellipsis }
-.fleet-device small { font-size: 10.5px; color: var(--subtle); flex: none }
-.fleet-device .fleet-number { display: flex; align-items: baseline; justify-content: end; gap: 3px }
-.fleet-device .fleet-number small { flex: 0 1 auto; color: var(--subtle); margin-right: 2px; overflow: hidden; text-overflow: ellipsis }
-.fleet-device .fleet-number b { flex: none }
+.fleet-pages button:first-child { transform: rotate(180deg) }
+.fleet-body .device-intro, .fleet-home, .home-card {
+  background: linear-gradient(112deg,var(--accent-soft),transparent 72%), var(--surface);
+  border: 1px solid var(--line);
+}
+.fleet-body .device-intro, .fleet-device.fleet-home { height: 64px; border-radius: var(--r2) }
+.fleet-body .device-intro { padding: 6px 10px; gap: 9px }
+.fleet-body .device-intro b, .fleet-name b, .fleet-amount small, .fleet-number > small {
+  display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.fleet-body .device-intro small { font-size: 11.5px; line-height: 14px; max-height: 28px; overflow: hidden; margin-top: 2px }
+.fleet-device { height: 34px; border-radius: 5px; font-size: 12px; font-variant-numeric: tabular-nums }
+.fleet-device b { font-size: 12px; font-weight: 620 }
+.fleet-device small { font-size: 11px; color: var(--muted) }
+.fleet-home .fleet-name > span + span b { font-size: 13.5px; padding-bottom: 2px }
+.fleet-name > small { flex: none; font-size: 10.5px }
+.cpu-ring { flex: none; position: relative; display: grid; place-items: center; width: 44px; height: 44px }
+.cpu-ring svg { position: absolute; inset: 0; fill: none; stroke: var(--track); stroke-width: 3.5px; transform: rotate(-90deg) }
+.cpu-ring circle + circle { stroke: var(--fill); stroke-linecap: round }
+.cpu-ring.tight circle + circle { stroke: var(--low) }
+.cpu-ring.old circle + circle { stroke: var(--subtle) }
+.cpu-ring b, .device-title .cpu-ring b { font-size: 11.5px; letter-spacing: -.4px }
 .fleet-device + .fleet-device { box-shadow: inset 0 1px color-mix(in srgb,var(--line) 55%,transparent) }
-.fleet-device .ico { color: var(--accent); width: 14px; height: 14px; flex: none }
+.fleet-device .ico { color: var(--accent); width: 15px; height: 15px; flex: none }
 .fleet-device .critical { color: var(--amber) }
 .fleet-device.inactive .ico { color: var(--subtle) }
-.fleet-number { color: var(--muted); overflow: hidden; text-overflow: ellipsis }
-.fleet-number b { color: var(--text) }
-.fleet-expand { width: 100%; height: 24px; justify-content: center; font-size: 11.5px }
+.fleet-number { display: grid; color: var(--muted); line-height: 16px; gap: 2px; text-align: right }
+.fleet-amount { display:flex; align-items:baseline; justify-content:flex-end; gap:3px }
+.fleet-amount small { margin-right: auto }
+.fleet-amount b { flex: none; color: var(--text) }
+.fleet-home .fleet-amount b { font-size: 16px; line-height: 18px; letter-spacing: -.35px }
+.fleet-number .space-track { height: 3px }
+.fleet-home .space-track { height: 5px; margin-top: 2px }
+.fleet-number.ram .space-track:not(.old,.tight,.urgent) i { background: color-mix(in srgb, var(--fill) 43%, #788bff) }
+.fleet-waiting { grid-column: 2 / -1; display:flex; gap: 5px; justify-content: flex-end; align-items:center }
+.fleet-foot, .manage-line { justify-content: space-between }
+.fleet-foot { padding: 3px 10px 0 4px }
+.fleet-foot .link, .manage-line .link { padding: 4px 6px }
+.fleet-foot .link { font-size: 11.5px }
+.local-drive, .local-drive span { display: flex; align-items: center; gap: 6px }
+.local-drive { width: 100%; padding: 0 10px; height: 31px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line) }
+.local-drive .space-track { flex: 1; display: block; margin-inline: 9px; height: 4px }
+.local-drive b { font-size: 12px; color: var(--text) }
+.local-drive .ico { width: 15px; height: 15px }
+.local-drive.old b { color: var(--subtle) }
+.local-drive.tight b { color: var(--amber) }
+.local-drive.urgent b { color: var(--red) }
 .pc-card .muted { font-size: 11px; margin-inline: auto 3px }
-:root[data-platform=windows] .mini-switch button { min-width: 32px; padding-inline: 7px }
+:root[data-platform=windows] .mini-switch button { min-width: 36px; padding-inline: 9px }
 .capacity-overview { display: flex; width: 100%; align-items: center }
 .capacity-dial {
   flex: 1; display: grid; justify-items: center; grid-template-columns: minmax(0,1fr);
@@ -149,7 +221,7 @@
   border-radius: var(--r2); padding: 7px;
 }
 .device-row.inactive .device-title > .ico:first-child { color: var(--muted); background: var(--well) }
-.device-title > span:first-of-type, .device-identity b { flex: 1 }
+.device-title > span:first-of-type:not(.cpu-ring), .device-title > .cpu-ring + span, .device-identity b { flex: 1 }
 .device-title b, .device-title small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .device-title b { font-size: 13.5px }
 .device-title small { color: var(--subtle); font-size: 11.5px; margin-top: 1px }

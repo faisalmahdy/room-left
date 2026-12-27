@@ -25,6 +25,9 @@ const icons = {
   memory: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v3m4-3v3m4-3v3m4-3v3M5 18v2m4-2v2m6-2v2m4-2v2"/>',
   network: '<circle cx="5" cy="6" r="2.75"/><circle cx="19" cy="8" r="2.75"/><circle cx="11" cy="19" r="2.75"/><path d="m7.8 6.4 8.5 1.2M6 8.5l4 8M17.3 10.3l-4.6 6.4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  pencil: '<path d="m15.5 5.5 3 3M4 20l4-1L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
+  remove: '<path d="M4 7h16m-11 0V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/>',
+  search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/>',
   accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6m2 3c2.4.7 4 2.3 4 5v1"/>',
   system: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
@@ -923,7 +926,7 @@ function miniItem(p, showLabels) {
 }
 
 function computerShortcut() {
-  return prefs.platform === "windows" && prefs.devices
+  return prefs.platform === "windows"
     ? button("mini-fleet", "Show devices widget", "devices")
     : button("mini-devices", "Show computer widget", "system");
 }
@@ -933,9 +936,9 @@ function miniView() {
   const computer = miniMode !== "ai", fleet = miniMode === "fleet";
   const tabs = `<div class="mini-switch" role="group" aria-label="Widget view">
     <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${!computer}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
-    <button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">${onMac() ? "Mac" : "PC"}</button>
-    ${prefs.platform === "windows" ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>` : ""}</div>`;
-  const action = computer ? button("device-refresh",fleet ? "Read all devices without sharing (F5)" : "Refresh this computer","check",disabled(devicePanel.busy()))
+    ${prefs.platform === "windows" ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>`
+      : `<button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">${onMac() ? "Mac" : "PC"}</button>`}</div>`;
+  const action = computer ? button("device-refresh",fleet ? "Refresh my devices without sharing (F5)" : "Refresh this computer","check",disabled(devicePanel.busy()))
     : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
   if (computer) return `<div class="dial-card pc-card${fleet ? " fleet-card" : ""}">
     <header>${grip()}${tabs}<span class="muted">${devicePanel.readingTime(true)}</span>${action}
@@ -1454,7 +1457,7 @@ function settings() {
     </select></label>
     <label class="setting"><span><b>Auto-refresh Devices</b>
       <small>${prefs.devices_auto ? "Local checks every 5s while visible. Peers every 10s. Sharing, if enabled, runs every 15s in the background."
-        : "Manual. Use Refresh in Devices or the computer widget."}</small></span>
+        : "Manual. Use Refresh in the Devices dashboard or widget."}</small></span>
       <input type="checkbox" role="switch" id="devices-auto" data-focus="devices-auto" ${checked(prefs.devices_auto)}></label>
     <button class="setting" data-act="devices" data-focus="devices"><span><b>Devices</b>
       <small>Memory, storage and Tailscale sharing</small></span>${icon("next")}</button>
@@ -1534,7 +1537,7 @@ function customize() {
 function render() {
   if (!view || !prefs) return;
   if (page === "detail" && !provider(current)) page = "overview";
-  if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = "pc";
+  if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = prefs.platform === "windows" ? "fleet" : "pc";
   document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
@@ -1873,12 +1876,13 @@ root.addEventListener("beforeinput", e => {
   if (e.target.dataset.import) e.preventDefault();
 });
 root.addEventListener("input", e => {
+  if (page === "devices") deviceManager.input(e.target);
   if (e.target.dataset.import) e.target.value = "";
   if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
   if (e.target.id === "place-note") noteDraft = {id:current, value:e.target.value};
 });
 root.addEventListener("change", e => {
-  if (!["account-name", "place-note"].includes(e.target.id)) dispatch(() => change(e.target));
+  if (!["account-name", "place-note", "device-name", "device-search"].includes(e.target.id)) dispatch(() => change(e.target));
 });
 root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);
@@ -1890,6 +1894,11 @@ document.addEventListener("keydown", e => {
   if (command && (key === "," || key === "w")) {
     e.preventDefault();
     if (!e.repeat) dispatch(() => act({act:key === "," ? "settings" : "hide"}));
+    return;
+  }
+  if (e.target.id === "device-name" && e.key === "Enter") {
+    e.preventDefault();
+    if (!e.repeat) dispatch(() => act({act:"device-save"}));
     return;
   }
   if (e.target.id === "account-name" && e.key === "Enter") {

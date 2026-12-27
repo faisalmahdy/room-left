@@ -3,7 +3,7 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.8.2 for Windows](../README.md#get-started-on-windows),
+the list. Use [Room Left 0.9.0 for Windows](../README.md#get-started-on-windows),
 the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
@@ -20,7 +20,8 @@ the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../R
    network icon at the top. Choose that Linux machine. Connecting lets you
    view the data. To let your other devices see this machine, enable
    **Share this PC’s capacity** or **Share this Mac’s capacity**.
-4. Use **Copy dashboard link** to view readings in a browser, **Copy server
+4. On Windows 0.9.0, [add the machines you want to see](#choose-your-devices-on-windows).
+5. Use **Copy dashboard link** to view readings in a browser, **Copy server
    address** for the mobile app, or **Copy reporter command** for a Mac or
    Linux computer without the desktop app. Each machine needs
    its own collector. Tailscale supplies private connectivity and the list of
@@ -30,6 +31,34 @@ Use the same Tailscale account on your own untagged devices. The desktop
 uses the local Tailscale CLI to list your peers. Different Tailscale IDs
 are distinct entries, even if their names are similar. A guest, a second
 OS or a re-enrolled machine can appear separately. Totals are per device.
+
+## Choose your devices on Windows
+
+Room Left 0.9.0 starts with **This PC** only on new installs and upgrades
+from earlier versions. It keeps your server connection, sharing preference
+and refresh schedule.
+
+1. Open **Devices → Add device**, or **My devices → Add from Tailscale** in
+   the widget. Search by device name or operating system. You can add an
+   offline device if it still appears in Tailscale.
+2. Select **Add** beside each device you want. Add the server itself if you
+   want to see its storage. Choose **Done** and go back to **Devices**.
+3. Refresh to read the latest reports. A device that has never sent a reading
+   appears without numbers. Open its row for setup instructions.
+4. Under **My devices**, use the pencil to rename a device, including this PC.
+   Leave the field blank to restore its original name. Use the trash icon and
+   confirm **Remove** to take a remote card off the list. You can add it again.
+
+<p align="center">
+  <img src="devices-manage.png" width="365" alt="My devices with local names and edit controls">
+  <img src="devices-add.png" width="365" alt="Search and select personal Tailscale devices">
+</p>
+
+These choices apply to the widget and dashboard on this PC. Removing a card
+keeps the server connection, Tailscale membership and sharing permissions
+intact. To stop sending readings, turn off capacity sharing on the reporting
+device. The phone, browser view and explicit `--capacity --all` command still
+use their own full lists.
 
 ## View from a browser
 
@@ -104,7 +133,7 @@ new opt-in.
 **Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
-name. The Windows 0.8.2 dashboard can copy this command for you.
+name. The Windows dashboard can copy this command for you.
 
 ```sh
 python3 -I RoomLeft-Reporter.pyz --once workshop
@@ -143,15 +172,17 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh
 Open **Devices** and choose **Check now** or press **F5**. With sharing on,
 refreshing the full dashboard also sends this PC’s capacity to the server.
 
-The **Windows 0.8.2 dashboard** shown above lists RAM and every reported
+The **Windows 0.9.0 dashboard** shown above lists RAM and every reported
 drive together. Compare **Used**, **Free** and **Total** in GiB. Select a
 device for details and use the arrows to step through devices with readings.
 
-In the widget, **PC** checks this computer alone. **Devices** reads the latest
-reports without uploading this PC’s capacity. Each page compares up to four
-devices. **RAM used** shows used / total. **Disk free** shows free / total on
-the drive with the smallest percentage free. Select a row for every drive,
-or expand the widget to see which devices still need to send a reading.
+In the Windows 0.9.0 widget, **Devices** checks this PC and reads the latest
+reports without uploading this PC’s capacity. Each page compares this PC
+and up to three selected devices. The ring shows CPU use. The bars show
+free / total RAM and space on the drive with the smallest percentage free.
+When this PC is the only card, up to three more local drives appear below it.
+Select a row to see every drive or expand the widget to see which devices
+still need to send a reading.
 Press **Esc** in details to return to the widget if you opened the row there.
 
 **Top apps** groups running processes by app name in your current Windows
@@ -215,7 +246,9 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
 - `GET /v1/capacity` returns up to 128 visible devices, their Tailscale IDs,
   short names, operating systems, status, last seen time and latest readings.
   The desktop verifies server and viewer IDs and only shows peers its own
-  Tailscale session recognizes.
+  Tailscale session recognizes. Windows 0.9.0 also checks the selected device
+  IDs before displaying remote readings. A new node with the same name
+  needs to be added separately.
 - `GET /devices` and `GET /` require the same private identity. The dashboard
   reads only `/v1/capacity` and loads no external scripts, fonts or analytics.
 - `PUT /v1/capacity` accepts at most 16 KiB of versioned memory, swap and
@@ -226,14 +259,16 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
 - Only the latest report per device is kept in server memory, for up to
   24 hours. Restarting the service clears the reports. Turning off sharing
   stops future uploads, so a dated reading may remain visible until it expires.
-  The desktop saves the chosen node ID and sharing preference with your
-  settings. It does not save capacity readings to quota history.
+  The desktop saves the server ID and sharing preference with your settings.
+  Windows also saves each selected node’s ID, short name, OS and local nickname
+  on this PC. It excludes nicknames from shared reports and keeps capacity
+  readings out of quota history.
 
 ## Troubleshooting
 
 | What you see | What to check |
 | --- | --- |
-| Only this computer | Check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
+| Only this computer | In Windows 0.9.0, choose **Add device** first. If discovery fails, check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
 | Upgrade requested | Check for `(Devices v1)` on the server, then use the current `--upgrade` installer if needed. |
 | Server unavailable | Check the user service, private HTTPS on 8443, both devices' Tailscale access and the current server name. |
 | Online without figures | Open Room Left and enable sharing on that device, or run its reporter. |
