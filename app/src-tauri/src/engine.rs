@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod higgsfield;
 mod history;
+pub mod subscriptions;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -70,6 +71,8 @@ pub struct Settings {
     pub console_auto: bool,
     #[serde(default)]
     pub accounts: accounts::Accounts,
+    #[serde(default, deserialize_with = "subscriptions::read", skip_serializing_if = "HashMap::is_empty")]
+    pub subscriptions: subscriptions::Schedules,
     /// The selected server is independent of display choices and provider settings.
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub devices: Option<crate::devices::Link>,
@@ -129,6 +132,7 @@ impl Default for Settings {
             claude_resets: None,
             console_auto: false,
             accounts: accounts::Accounts::default(),
+            subscriptions: Default::default(),
             devices: None,
             #[cfg(windows)]
             device_list: Default::default(),
@@ -271,6 +275,7 @@ impl Engine {
         let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
         settings.set_interval(settings.interval_secs);
         settings.accounts.normalise();
+        settings.prune_subscriptions();
         let mut snapshot: Snapshot =
             read_json::<Snapshot>(&data_dir.join("state.json")).unwrap_or_default();
         snapshot.normalise_for(&settings.accounts.ids());

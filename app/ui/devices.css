@@ -14,10 +14,6 @@
 .mini-switch button:first-child { margin: 0 }
 .mini-switch button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
 .dial-card .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.mini-credit { display: flex; align-items: center; gap: 5px; height: 28px; color: var(--text); font-weight: 620 }
-.mini-credit span { text-overflow: ellipsis; overflow: hidden }
-.mini-credit .higgsfield { width: 17px; height: 17px; border-radius: 5px }
-.mini-credit .clock { width: 12px; height: 12px; color: var(--muted) }
 .strip .icon { width: 24px }
 .device-intro { display: flex; align-items: center; padding: 18px 14px; gap: 12px; line-height: 1.4 }
 .device-intro > span { flex: 1 }

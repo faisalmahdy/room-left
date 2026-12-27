@@ -107,7 +107,10 @@ impl Engine {
         let mut inner = self.inner.lock().unwrap();
         match action {
             Action::Disconnect => {
-                self.change_locked(&mut inner, |s| s.higgsfield = None)?;
+                self.change_locked(&mut inner, |s| {
+                    s.higgsfield = None;
+                    s.subscriptions.remove("higgsfield");
+                })?;
                 let generation = inner.higgsfield.generation.wrapping_add(1);
                 inner.higgsfield = Tracker { generation, ..Tracker::default() };
             }

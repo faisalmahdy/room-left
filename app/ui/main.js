@@ -19,6 +19,8 @@ const paletteNow = () => known((!isDark() && display.palette_light) || display.p
 // Minutes in each kind of window. A wait is drawn against the window that ran out.
 const windowMinutes = { session: 300, weekly: 10080, monthly: 43200 };
 const icons = {
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
+  repeat: '<path d="M20 10A8 8 0 0 0 6.3 6.3L4 9m0-5v5h5m-5 5a8 8 0 0 0 13.7 3.7L20 15m0 5v-5h-5"/>',
   devices: '<rect x="2" y="4" width="16" height="12" rx="2"/><path d="M6 20h5m-1-4v4"/><rect x="14" y="9" width="8" height="12" rx="1.7" fill="var(--bg)"/><path d="M17.5 18.5h1"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
   drive: '<path d="M2 13 5 5h14l3 8"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.1m3.5 0h.1"/>',
@@ -470,17 +472,25 @@ function cometControls({available, enabled, phase}) {
 // Keep it out of the ready count and quota controls.
 const creditNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits:4 });
 let higgsfieldAction = "";
+function higgsfieldReading() {
+  const state = view.higgsfield;
+  const phase = higgsfieldAction === "login" ? "login" : higgsfieldAction ? "loading" : state.phase;
+  const reading = state.enabled && !["login", "signed_out", "choose_workspace", "off"].includes(phase) ? state.reading : null;
+  const at = Date.parse(reading?.checked_at);
+  const saved = !!reading && (phase !== "ready" || Date.parse(view.now) - at > 15 * 60_000);
+  const count = !reading ? "" : reading.credits > 0 && reading.credits < .0001 ? "<0.0001" : creditNumber.format(reading.credits);
+  const amount = reading ? count + (reading.credits === 1 ? " credit left" : " credits left") : "";
+  const prompt = ({signed_out:"Sign in", login:"Sign in", choose_workspace:"Workspace", loading:"Checking",
+    missing:"Install CLI", failed:"Retry"})[phase] || "Refresh";
+  return {phase,reading,at,saved,count,amount,prompt};
+}
+
 function higgsfieldRow() {
   const state = view.higgsfield;
   const setup = page === "settings";
   if (!state || (!setup && !state.enabled)) return "";
-  const phase = higgsfieldAction === "login" ? "login" : higgsfieldAction ? "loading" : state.phase;
+  const {phase,reading,at,saved,amount} = higgsfieldReading();
   const busy = phase === "loading" || phase === "login";
-  const reading = state.enabled && !["login", "signed_out", "choose_workspace", "off"].includes(state.phase) ? state.reading : null;
-  const at = Date.parse(reading?.checked_at);
-  const saved = phase !== "ready" || Date.parse(view.now) - at > 15 * 60_000;
-  const count = reading && reading.credits > 0 && reading.credits < .0001 ? "<0.0001" : creditNumber.format(reading?.credits ?? 0);
-  const amount = reading ? count + (reading.credits === 1 ? " credit left" : " credits left") : "";
   const stamp = Number.isFinite(at) ? (saved ? "Saved" : "Checked") + " " +
     (new Date(at).toDateString() === new Date(view.now).toDateString() ? shortTime : creditDate).format(at) : "";
   const caption = [stamp, reading?.plan, reading?.workspace].filter(Boolean).join(" · ");
@@ -511,8 +521,9 @@ function higgsfieldRow() {
     ${state.enabled && (setup || hint || phase === "missing") ? `<div class="line higgsfield-help">
       <small role="status">${phase === "missing" ? "Install the Higgsfield CLI, then refresh. <code>npm install -g @higgsfield/cli</code>"
         : esc(hint || "Uses the CLI’s active workspace.")}</small>
-      ${setup ? action("disconnect", "Disconnect", "Disconnect Higgsfield and forget its saved balance") : ""}
+      ${setup ? action("disconnect", "Disconnect", "Disconnect Higgsfield and forget its saved balance and date") : ""}
     </div>` : ""}
+    ${state.enabled && !setup ? subscriptions.link("higgsfield") : ""}
   </div>`;
 }
 
@@ -522,6 +533,7 @@ async function updateHiggsfield(action) {
   render();
   try {
     view.higgsfield = await invoke(action + "_higgsfield");
+    if (action === "disconnect" && prefs.subscriptions) delete prefs.subscriptions.higgsfield;
   } catch {
     report("Couldn’t update Higgsfield. Please try again.");
   } finally {
@@ -715,6 +727,7 @@ function providerRow(p) {
     ${heldNote(p)}
     ${spendSummary(p)}
     ${creditSummary(p)}
+    ${subscriptions.stamp(p.provider)}
   </button>`;
 }
 
@@ -915,14 +928,35 @@ function miniItem(p, showLabels) {
   const value = blocked ? (l?.countdown || "Limit") : l ? l.value.replace(" left", "") : "—";
   const info = blocked ? [p.name,...p.lead] : l ? [p.name, l.label, l.value, l.reset, p.status]
     : [p.name, p.status, "No visible live quota"];
-  const label = esc([...info, balanceHint(p, false), creditHint(p, false)].filter(Boolean).join(" · "));
+  const label = esc([...info, balanceHint(p, false), creditHint(p, false),subscriptions.next(p.provider)?.label].filter(Boolean).join(" · "));
   const logo = icon(p.provider);
   const dial = display.widget_strip ? logo : `<span class="dial">${meter({left:l?.left ?? 0}, "rings")}${logo}</span>`;
   const clock = blocked && l?.countdown && !display.widget_strip ? icon("clock") : "";
   const nickname = nicknameFor(p.provider) || p.name;
   return `<button class="mini-item ${blocked ? "reached" : l?.severity || "unavailable"}" ${details(p)}
     aria-label="${label}" title="${label}">${dial}<strong>${clock || (l && !blocked ? flag(l) : "")}${esc(value)}</strong>
-    ${showLabels ? `<small>${esc(nickname)}</small>` : ""}</button>`;
+    ${showLabels ? `<small>${esc(nickname)}</small>` : ""}${subscriptions.stamp(p.provider,true)}</button>`;
+}
+
+// Credits have no reliable denominator. Use a plain logo and the actual
+// balance, with a dated reminder independent of quota usage and resets.
+function higgsfieldItem() {
+  const {reading,saved,count,amount,prompt,phase} = higgsfieldReading();
+  const date = subscriptions.next("higgsfield");
+  const title = ["Higgsfield",amount || prompt,saved && "Saved",date?.label || "Set subscription date"].filter(Boolean).join(" · ");
+  // Keep small fractional balances exact. Longer balances keep their full
+  // value in the tooltip, editor and overview.
+  const short = reading && count.length > 8 && reading.credits >= 1
+    ? new Intl.NumberFormat("en-US",{notation:reading.credits >= 10000 ? "compact" : "standard",
+      maximumFractionDigits:2}).format(reading.credits) : count;
+  const value = short ? short + " cr" : prompt;
+  const control = reading ? "edit-subscription" : ["signed_out","login","missing","choose_workspace"].includes(phase) ? "settings" : "resets";
+  const logo = icon("higgsfield");
+  return `<button class="mini-item credit-tile${saved ? " saved" : ""}" data-id="higgsfield"
+    data-act="${control}" data-focus="mini-higgsfield" title="${esc(title)}" aria-label="${esc(title)}">
+    ${display.widget_strip ? logo : `<span class="dial">${logo}${saved ? icon("clock") : ""}</span>`}
+    <strong class="${value.length > 9 ? "fine" : value.length > 7 ? "wide" : ""}">${esc(value)}</strong>
+    <small>Higgsfield</small>${subscriptions.stamp("higgsfield",true)}</button>`;
 }
 
 function computerShortcut() {
@@ -946,26 +980,27 @@ function miniView() {
     ${fleet ? devicePanel.fleet() : devicePanel.mini()}</div>`;
   const strip = display.widget_strip;
   const named = apps.some(p => nicknameFor(p.provider));
-  const items = apps.map(p => miniItem(p, !strip || named)).join("");
-  const balance = view.higgsfield?.enabled && !["off","signed_out","login","choose_workspace"].includes(view.higgsfield.phase)
-    ? view.higgsfield.reading : null;
-  const credit = balance ? (balance.credits > 0 && balance.credits < .0001 ? "<0.0001" : creditNumber.format(balance.credits)) : "—";
-  const saved = balance && (view.higgsfield.phase !== "ready" || Date.parse(view.now)-Date.parse(balance.checked_at) > 900000);
-  const credits = view.higgsfield?.enabled ? `<button class="mini-credit" data-act="resets" data-focus="mini-credit"
-    title="${esc(`Higgsfield · ${credit} credits${saved ? " · Saved" : ""}`)}">${icon("higgsfield")}<span>${esc(credit)} cr</span>${saved ? icon("clock") : ""}</button>` : "";
-  const columns = Math.ceil(apps.length / 2);
+  const credits = !!view.higgsfield?.enabled;
+  const count = apps.length + Number(credits);
+  const dated = apps.some(p => prefs.subscriptions?.[p.provider]) || (credits && !!prefs.subscriptions?.higgsfield);
+  const items = apps.map(p => miniItem(p, !strip || named || dated)).join("") + (credits ? higgsfieldItem() : "");
+  const columns = Math.ceil(count / 2);
+  const calendar = `<button class="dates-button" data-act="subscription-dates" data-focus="subscription-dates"
+    title="Subscription dates" aria-label="Subscription dates">${icon("calendar")}Dates</button>`;
   const actions = button("toggle-strip", strip ? "Show quota card" : "Show slim strip", strip ? "rings" : "slim")
     + button("expand", "Open overview") + minimizeButton() + hideButton();
-  if (strip && apps.length) {
-    const rows = apps.length > 4;
-    return `<div class="strip${rows ? " two-rows" : ""}">${grip()}
-      <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>
+  if (strip && count) {
+    const rows = count > 4 || (count === 4 && (credits || dated)), crowded = count > 6 && (credits || dated);
+    return `<div class="strip${rows ? " two-rows" : ""}${dated ? " dated" : ""}${crowded ? " crowded" : ""}">${grip()}
+      <div class="strip-items" style="--columns:${crowded ? 3 : rows ? columns : count}">${items}</div>
       ${action}${computerShortcut()}${actions}</div>`;
   }
   const status = freshness(apps);
-  return `<div class="dial-card">
-    <header>${grip()}${tabs}<span class="muted">${credits && apps.length ? credits : esc(status)}</span>${action}${actions}</header>
-    ${apps.length ? `<div class="dials${apps.length > 5 ? " two-rows" : ""}" style="--columns:${columns}">${items}</div>` : higgsfieldRow()}
+  const compactStatus = status === "Check status" ? "Review" : status.replace(/^Updated /,"");
+  const stacked = count > 6 && (credits || dated);
+  return `<div class="dial-card ai-card${dated ? " dated" : ""}${stacked ? " stacked" : ""}">
+    <header>${grip()}${tabs}<span class="muted" title="${esc(status)}">${esc(compactStatus)}</span>${calendar}${action}${actions}</header>
+    <div class="dials${stacked ? " grid" : count > 6 ? " two-rows" : ""}${count === 6 ? " six" : ""}" style="--columns:${columns}">${items}</div>
   </div>`;
 }
 
@@ -1040,7 +1075,7 @@ function detail(p) {
   return heading(`${icon(p.provider)}<span>${esc(p.name)} <small>${esc(p.plan)}</small></span>`, accountStatus(p) || checked,
       button("accounts", "Manage " + providerName(p.provider) + " accounts")
       + button("check-one", "Check " + p.name + (onMac() ? " now (⌘R)" : " now"),"check",disabled(p.checking || login)))
-    + trouble + lead + waysPanel(p) + placePanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
+    + trouble + lead + subscriptions.link(p.provider) + waysPanel(p) + placePanel(p) + (limits ? `<section class="panel">${limits}</section>` : "")
     + balancePanel(p) + spendPanel(p) + creditPanel(p) + (p.provider === "claude" ? claudeConsole() : "")
     + (facts ? `<section class="panel">${facts}</section>` : "") + chartCard(p) + activity(p);
 }
@@ -1273,7 +1308,7 @@ function resets() {
       `<button class="line reset-row" data-open="${r.provider}" data-focus="reset-${r.provider}-${esc(r.at)}">
         ${icon(r.provider)}<span><b>${esc(r.what)}</b><small>${esc(r.when)}</small></span>${icon("next")}</button>`).join("")}</section>`;
   }
-  return heading("Credits &amp; resets", "Expiry and reset times are local")
+  return heading("Credits &amp; resets", "Expiry and reset times are local",button("subscription-dates","Subscription dates","calendar"))
     + runway() + funds + (provider("claude") ? claudeConsole() + claudeResets() : "") + credits
     + group(true, "Restores access") + group(false, "Quota resets")
     + (view.resets.length ? "" : '<div class="empty">No automatic resets confirmed.</div>');
@@ -1488,6 +1523,8 @@ function settings() {
   </section>
   <section class="panel"><h2 class="line tracked-heading">Apps to track
     <button class="link" data-act="accounts" data-focus="accounts">Accounts ${icon("next")}</button></h2>
+    <button class="setting" data-act="subscription-dates" data-focus="subscription-dates">${icon("calendar")}
+      <span><b>Subscription dates</b><small>Monthly renewals and end dates</small></span>${icon("next")}</button>
     ${ordered(prefs.apps,"id").map(a => `<label class="setting">${icon(a.id)}<span><b>${esc(a.name)}</b>
       <small>${esc(a.cli)}${a.installed ? "" : " · Not installed"}</small></span>
       <input type="checkbox" role="switch" data-app="${a.id}" data-focus="app-${a.id}" ${checked(a.tracked)}></label>`).join("")}
@@ -1543,7 +1580,7 @@ function render() {
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
   devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniMode !== "ai" && miniMode));
-  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view,
+  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -1628,6 +1665,7 @@ function collapse() {
 }
 
 function back() {
+  if (page === "subscriptions") return subscriptions.back();
   if (page === "devices") return devicePanel.back();
   if (page === "accounts") {
     if (accountEditor) { accountEditor = null; return; }
@@ -1716,6 +1754,7 @@ function act(d) {
     return;
   }
   if (d.act?.startsWith("device-")) return devicePanel.act(d);
+  if (d.act?.startsWith("subscription-") || d.act === "edit-subscription") return subscriptions.act(d);
   if (d.console) return openConsole(d.console);
   if (d.act === "sync-resets" || d.act === "clear-resets") {
     updateResets(d.act === "clear-resets").catch(report);
@@ -1876,6 +1915,7 @@ root.addEventListener("beforeinput", e => {
   if (e.target.dataset.import) e.preventDefault();
 });
 root.addEventListener("input", e => {
+  if (page === "subscriptions") subscriptions.input(e.target);
   if (page === "devices") deviceManager.input(e.target);
   if (e.target.dataset.import) e.target.value = "";
   if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
@@ -1899,6 +1939,11 @@ document.addEventListener("keydown", e => {
   if (e.target.id === "device-name" && e.key === "Enter") {
     e.preventDefault();
     if (!e.repeat) dispatch(() => act({act:"device-save"}));
+    return;
+  }
+  if (e.target.id === "subscription-date" && e.key === "Enter") {
+    e.preventDefault();
+    if (!e.repeat) dispatch(() => act({act:"subscription-save"}));
     return;
   }
   if (e.target.id === "account-name" && e.key === "Enter") {

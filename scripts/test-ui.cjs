@@ -66,7 +66,7 @@ function setup(platform = "windows") {
     claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
     apps:providers.map((p,i) => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true,
       sign_in:["claude auth login", "codex login", "grok login", "agy"][i]})),
-    autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null,
+    autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null, subscriptions:{},
     console_sync:{available:true,enabled:false,phase:"off",message:null} };
   const state = window.fixture = {prefs, view:{now:iso(0), providers, resets, notes:{}, tally:"3 of 4 ready", subline:"Next reset · Codex in 48m", not_set_up:[],
     higgsfield:{enabled:false, phase:"off", reading:null}}, historyReads:0, reads:0, events:{}};
@@ -84,10 +84,17 @@ function setup(platform = "windows") {
       switch(cmd) {
         case "get_view": state.reads++; return structuredClone({...state.view, providers:providers.filter((p,i) => prefs.apps[i].tracked)});
         case "get_preferences": return structuredClone(prefs);
+        case "set_subscription_date": {
+          const {id,schedule} = args;
+          if (schedule === null) delete prefs.subscriptions[id];
+          else prefs.subscriptions[id] = structuredClone(schedule);
+          return structuredClone(prefs.subscriptions);
+        }
         case "connect_higgsfield": case "refresh_higgsfield": case "login_higgsfield": case "disconnect_higgsfield": {
           (state.creditCalls ||= []).push(cmd);
           if (state.creditError) throw "private CLI output";
           const phase = cmd === "disconnect_higgsfield" ? "off" : cmd === "login_higgsfield" ? "login" : "loading";
+          if (phase === "off") delete prefs.subscriptions.higgsfield;
           state.view.higgsfield = {phase, enabled:phase !== "off", reading:phase === "loading" ? state.view.higgsfield.reading : null};
           return structuredClone(state.view.higgsfield);
         }
@@ -161,6 +168,7 @@ function setup(platform = "windows") {
         case "remove_account": {
           prefs.apps.splice(prefs.apps.findIndex(a => a.id === args.provider), 1);
           providers.splice(providers.findIndex(p => p.provider === args.provider), 1);
+          delete prefs.subscriptions[args.provider];
           if (prefs.display.tray?.provider === args.provider) prefs.display.tray = null;
           if (prefs.display.widget_balance === args.provider) prefs.display.widget_balance = null;
           return;
@@ -374,7 +382,7 @@ async function testHiggsfield(browser) {
   await action("back");
   await update("ready", reading);
   assert.equal(await row.locator("strong").innerText(), "1,234.5678 credits left");
-  assert.equal(await row.locator("small").textContent(), "Checked 07:58 · Ultra · Team <studio>");
+  assert.equal(await row.locator("small").first().textContent(), "Checked 07:58 · Ultra · Team <studio>");
   assert.equal(await row.locator("studio").count(), 0);
   assert.equal(await page.locator(".tally").innerText(), "3 of 4 ready");
   assert.equal(await page.locator(".provider").count(), 4);
@@ -399,8 +407,20 @@ async function testHiggsfield(browser) {
   assert.equal(await row.locator("strong").innerText(), "0 credits left");
   await action("back");
   await action("mini");
-  assert.match(await page.locator(".mini-credit").innerText(), /0 cr/);
-  assert.equal(await page.locator(".mini-item").count(), 4, "credits stay separate from quota dials");
+  const tile = page.locator('.mini-item[data-id="higgsfield"]');
+  assert.equal(await page.locator(".mini-credit, .dial-card header .higgsfield").count(), 0);
+  assert.equal(await page.locator(".dials > .mini-item").count(), 5);
+  assert.equal(await page.locator(".dials .dial .ring").count(), 4, "only the quota readings have meters");
+  assert.match(await tile.innerText(), /0\s*cr/i);
+  assert.doesNotMatch(await tile.innerText(), /%/);
+  assert.equal(await tile.locator(".ring").count(), 0);
+  assert.equal(await tile.locator("time").count(), 0, "no billing date inferred from a credit check");
+  await update("failed", reading);
+  assert.match(await tile.getAttribute("title"), /1,234\.5678/);
+  assert.match(await tile.getAttribute("title"), /saved/i);
+  await update("signed_out", reading);
+  assert.doesNotMatch(await tile.getAttribute("title"), /1,234/);
+  await update("ready", {...reading, credits:0});
   await page.evaluate(() => {
     fixture.prefs.apps.forEach(app => app.tracked = false);
     fixture.view.resets = [];
@@ -425,11 +445,123 @@ async function testHiggsfield(browser) {
   console.log("Higgsfield credit tests passed.");
 }
 
+async function checkSubscriptionLayout(page, count) {
+  const cards = page.locator(".dials > .mini-item, .strip-items > .mini-item");
+  assert.equal(await cards.count(), count);
+  assert.equal(await cards.locator(".higgsfield").count(), 1);
+  assert.ok(await page.evaluate(() => fixture.size.mode === "mini" && fixture.size.height <= 244));
+  assert.ok(await cards.evaluateAll(items => items.every(item =>
+    item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1 &&
+    item.getBoundingClientRect().bottom <= fixture.size.height + 1)),
+    `all ${count} subscriptions fit in the desktop widget`);
+}
+
+async function testSubscriptionDates(browser) {
+  const page = await browser.newPage({viewport:{width:416,height:680}, timezoneId:"UTC", locale:"en-US",
+    colorScheme:"light", reducedMotion:"reduce"});
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(setup, process.env.WEBKIT ? "macos" : "windows");
+  await page.clock.setFixedTime(new Date("2027-01-09T08:00Z"));
+  await page.goto(pathToFileURL(path.resolve(__dirname,"../app/ui/index.html")).href);
+  await page.locator(".provider").first().waitFor();
+  const action = (name,id) => page.locator(`[data-act="${name}"]${id ? `[data-id="${id}"]` : ""}`).first().click();
+  const shot = async name => {
+    if (process.env.SUBSCRIPTION_DOCS) await page.locator("#app").screenshot({
+      path:path.join(process.env.SUBSCRIPTION_DOCS,name+".png")});
+  };
+  await page.evaluate(async () => {
+    // Two local Codex profiles must have independent billing schedules.
+    const {invoke} = window.__TAURI__.core;
+    await invoke("rename_account",{provider:"codex",label:"Home"});
+    const id = await invoke("add_account",{provider:"codex",label:"Studio"});
+    const {view:v,prefs:p} = fixture;
+    p.apps.find(a => a.id === id).signed_in = true;
+    const weekly = v.providers[1].limits[1];
+    Object.assign(v.providers.at(-1), {plan:"Plus",availability:"ready",status:"1m ago",limits:[weekly]});
+    v.now = new Date().toISOString();
+    v.providers.forEach(a => a.observed_at = v.now);
+    v.higgsfield = {enabled:true,phase:"ready",reading:{plan:"Ultra",credits:482.75,checked_at:v.now}};
+    p.interval_secs = 0;
+    p.subscriptions = {
+      claude:{kind:"monthly",date:"2027-01-11"}, grok:{kind:"monthly",date:"2027-01-16"},
+      antigravity:{kind:"monthly",date:"2027-02-02"}
+    };
+    prefs = await invoke("get_preferences");
+    display = prefs.display;
+    await fixture.events["roomleft://changed"]();
+  });
+  const edit = id => action("edit-subscription",id);
+  const input = page.locator("#subscription-date");
+  const save = async (id,date,kind = "monthly") => {
+    await edit(id);
+    if (kind !== "monthly") await action("subscription-kind",kind);
+    await input.fill(date);
+    await action("subscription-save");
+    await input.waitFor({state:"hidden"});
+    assert.deepEqual(await page.evaluate(key => fixture.prefs.subscriptions[key],id), {date,kind});
+  };
+  const dateOn = id => page.locator(`.mini-item[data-${id === "higgsfield" ? "id" : "open"}="${id}"] time`);
+  const shown = async id => dateOn(id).getAttribute("datetime");
+  const advance = async date => {
+    await page.clock.setFixedTime(new Date(date + "T08:00Z"));
+    await page.evaluate(() => {
+      fixture.view.now = new Date().toISOString();
+      return fixture.events["roomleft://changed"]();
+    });
+  };
+  await action("mini");
+  await checkSubscriptionLayout(page,6);
+  assert.equal(await dateOn("codex").count(),0, "a quota reset is not a plan renewal");
+  await action("subscription-dates");
+  await page.locator('#app[data-page="subscriptions"]').waitFor();
+  await save("higgsfield","2027-01-12");
+  await save("codex","2027-01-31");
+  await save("codex-100","2027-01-25","ends");
+  await shot("subscription-dates");
+  await edit("higgsfield");
+  assert.equal(await input.inputValue(),"2027-01-12");
+  await input.fill("2027-02-10");
+  await action("subscription-cancel");
+  await action("back");
+  await checkSubscriptionLayout(page,6);
+  assert.equal(await shown("higgsfield"),"2027-01-12");
+  assert.equal(await shown("codex"),"2027-01-31");
+  assert.equal(await shown("codex-100"),"2027-01-25");
+  assert.equal(await page.locator(".dials .mini-item time").count(),6);
+  await shot("subscription-widget");
+  await action("toggle-strip");
+  await checkSubscriptionLayout(page,6);
+  assert.equal(await page.locator('.strip-items > .mini-item[data-id="higgsfield"]').count(),1);
+  await action("toggle-strip");
+  await advance("2027-02-03");
+  assert.equal(await shown("codex"),"2027-02-28");
+  assert.equal(await shown("codex-100"),"2027-01-25","an end date does not recur");
+  await advance("2027-03-01");
+  assert.equal(await shown("codex"),"2027-03-31","February did not change the billing day");
+  await advance("2028-02-01");
+  assert.equal(await shown("codex"),"2028-02-29");
+  await action("subscription-dates");
+  await edit("codex");
+  await action("subscription-clear");
+  await input.waitFor({state:"hidden"});
+  await page.keyboard.press("Escape");
+  await page.locator(".dials").waitFor();
+  assert.equal(await dateOn("codex").count(),0);
+  assert.equal(await shown("codex-100"),"2027-01-25");
+  assert.ok(await page.evaluate(() => !fixture.check && !fixture.creditCalls), "editing dates never starts a provider check");
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log("Subscription date tests passed.");
+}
+
 async function run() {
   const browser = process.env.WEBKIT ? await webkit.launch()
     : await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
     await testHiggsfield(browser);
+    await testSubscriptionDates(browser);
     await testDeviceWeb(browser);
     await testDevices(browser, setup);
     await testMac(browser);
@@ -1445,6 +1577,18 @@ async function run() {
     const allFit = await page.locator(".mini-item").evaluateAll(rows =>
       rows.every(row=>row.scrollHeight<=row.clientHeight && row.scrollWidth<=row.clientWidth));
     assert.ok(allFit,"all eight subscriptions fit on the desktop quota card");
+    await page.evaluate(() => {
+      fixture.view.higgsfield = {enabled:true,phase:"ready",reading:{credits:1234.5678,checked_at:fixture.view.now}};
+      return fixture.events["roomleft://changed"]();
+    });
+    await checkSubscriptionLayout(page,9);
+    await action("toggle-strip");
+    await checkSubscriptionLayout(page,9);
+    await action("toggle-strip");
+    await page.evaluate(() => {
+      fixture.view.higgsfield = {enabled:false,phase:"off",reading:null};
+      return fixture.events["roomleft://changed"]();
+    });
     await action("expand");
     await expanded();
     await action("settings");

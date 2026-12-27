@@ -235,6 +235,7 @@ impl Engine {
         settings.accounts.extra.retain(|a| a.id != id);
         settings.off.retain(|other| *other != id);
         settings.notes.remove(&id);
+        settings.subscriptions.remove(&String::from(id));
         let display = &mut settings.display;
         display.order.retain(|other| *other != id);
         display.hidden.retain(|quota| quota.provider != id);

@@ -53,6 +53,7 @@ struct Preferences {
     platform: &'static str,
     opening: Option<&'static str>,
     display: display::Display,
+    subscriptions: engine::subscriptions::Schedules,
     console_balance: Option<console::Balance>,
     claude_resets: Option<console::resets::ResetSnapshot>,
     #[cfg(windows)]
@@ -254,6 +255,7 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         #[cfg(windows)]
         device_list: settings.device_list,
         display: settings.display,
+        subscriptions: settings.subscriptions,
         console_balance: settings.console_balance,
         claude_resets: settings.claude_resets,
         #[cfg(windows)]
@@ -624,6 +626,7 @@ fn main() {
             login_higgsfield,
             refresh_higgsfield,
             disconnect_higgsfield,
+            engine::subscriptions::set_subscription_date,
             set_note,
             check_now,
             get_preferences,

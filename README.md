@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.2/RoomLeft_0.9.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.3 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/RoomLeft_0.9.3_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
@@ -11,11 +11,10 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.2** · Give each computer or phone its own icon, color
-and display name. Open **Devices → My devices** and click a device’s icon
-or pencil to [preview your choices](docs/devices.md#change-a-devices-icon-color-or-name).
-The widget and dashboard keep the original Tailscale name under your
-nickname. These changes stay on this PC.
+**New in Windows 0.9.3** · The AI widget now shows your remaining Higgsfield
+credits alongside your other subscriptions. Open **AI → Dates** to set a
+[monthly renewal or fixed end date](#subscription-dates) for each account.
+Your dates stay on this PC.
 
 **Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
 and [check RAM and disk space across your Tailscale devices](docs/devices.md).
@@ -31,7 +30,8 @@ On macOS, these features require a [source build](#build-on-macos).
 On Windows, click the monitor icon on the floating button. Select **Check now**
 or press **F5** to see CPU use, available RAM and the drive with the lowest
 percentage free. Open **My devices → Add from Tailscale** to compare
-other machines. Refreshing the widget never uploads this PC’s capacity.
+other machines. Click a device’s icon or pencil to [change its name, icon or color](docs/devices.md#change-a-devices-icon-color-or-name).
+Refreshing the widget never uploads this PC’s capacity.
 
 <p align="center">
   <img src="docs/mini-devices.png" width="416" alt="Devices showing sample CPU use, available memory and free space on two local drives">
@@ -141,15 +141,41 @@ Room Left uses `higgsfield workspace list --json --no-color`. It reads the
 selected workspace or your only workspace. If you have several and none is
 selected, choose one with the CLI. Room Left never changes your selection or
 adds balances together. It saves only the credit count, plan and check time.
-**Disconnect** clears that reading and leaves your CLI sign-in intact.
-Credits have no quota window and do not affect the ready count. The desktop
-quota card also shows the balance beside the subscription controls.
+**Disconnect** clears that reading and any date you entered for Higgsfield.
+It leaves your CLI sign-in intact. Credits have no quota window and do not
+affect the ready count.
 
 On Android, [connect Higgsfield on the Linux server](android/README.md#higgsfield-credits)
 to see your balance even when your Windows laptop is off. Android 0.3.3
 also shows credits in the AI widget. Use [Subscription dates](android/README.md#subscription-dates)
 to set a renewal or end date on this phone for each plan. A date set on
 the phone takes priority over an optional default from the 0.3.3 server.
+
+## Subscription dates
+
+In Room Left 0.9.3 for Windows, Higgsfield appears alongside your other AI
+subscriptions. Its tile shows credits left in **cr**. Hover for the detailed
+balance. A small clock marks a saved reading.
+
+1. Open **AI → Dates** on the quota card or **Settings → Subscription dates**.
+2. Select an account, then choose **Renews monthly** or **Fixed end date**.
+3. Select the date on your bill and choose **Save date**. Each account has
+   its own calendar, even if you have two subscriptions with the same provider.
+
+The circular arrows mark a monthly renewal. **Ends** marks a fixed end date.
+Open **Dates** to see upcoming dates in order and the number of days left.
+For renewals on the 29th, 30th or 31st, a shorter month uses its last day.
+The original billing day returns when the month is long enough.
+
+<p align="center">
+  <img src="docs/subscription-widget.png" width="416" alt="Sample AI widget with five quota meters, a Higgsfield credit balance and a date for each subscription">
+  <img src="docs/subscription-dates.png" width="365" alt="Sample monthly renewals and fixed end dates in chronological order">
+</p>
+
+These dates are local reminders you enter yourself. They stay separate from
+quota resets and credit expiries. Editing a date never changes billing or
+refreshes a provider. Choose **Clear date** to remove it. If you switch to
+another account or workspace in the same CLI profile, update its date too.
 
 ## Multiple subscriptions
 

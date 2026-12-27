@@ -3,7 +3,7 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.9.2 for Windows](../README.md#get-started-on-windows),
+the list. Use [Room Left 0.9.3 for Windows](../README.md#get-started-on-windows),
 the [Android 0.3.3 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
@@ -62,7 +62,7 @@ use their own full lists.
 
 ### Change a device's icon, color or name
 
-In Room Left 0.9.2 for Windows, open **Devices → My devices** and click
+In Room Left 0.9.2 or later for Windows, open **Devices → My devices** and click
 the icon or pencil beside **This PC** or any saved device. You can also open
 the editor from a device’s details. Before the first reading, click the icon
 next to **This PC** in the widget.
