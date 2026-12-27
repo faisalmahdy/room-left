@@ -32,7 +32,6 @@ use history::History;
 pub use history::Series;
 
 pub const MIN_INTERVAL_SECS: u64 = 120;
-const DEFAULT_INTERVAL_SECS: u64 = 300;
 /// The slowest CLI answers in about ten seconds. Past this, something is wrong.
 const READ_DEADLINE: Duration = Duration::from_secs(60);
 /// Keep a burst of manual refreshes from repeatedly launching a CLI.
@@ -54,6 +53,7 @@ fn check_elapsed(monotonic: Duration, wall: chrono::TimeDelta) -> Duration {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     /// Zero disables automatic checks, including the initial read on startup.
+    #[serde(default)]
     pub interval_secs: u64,
     /// Providers the person has turned off.
     #[serde(default)]
@@ -74,6 +74,9 @@ pub struct Settings {
     /// addresses, counters or tailnet inventory are persisted here.
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub devices: Option<crate::devices::Link>,
+    /// Automatic capacity checks are a separate opt-in from sharing consent.
+    #[serde(default, deserialize_with = "read_or_default")]
+    pub devices_auto: bool,
     /// Credit-only subscriptions don't contribute quota windows or readiness.
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub higgsfield: Option<higgsfield::Subscription>,
@@ -115,7 +118,7 @@ fn read_display<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Display, 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            interval_secs: DEFAULT_INTERVAL_SECS,
+            interval_secs: 0,
             off: vec![],
             display: Display::default(),
             widget_position: None,
@@ -124,6 +127,7 @@ impl Default for Settings {
             console_auto: false,
             accounts: accounts::Accounts::default(),
             devices: None,
+            devices_auto: false,
             higgsfield: None,
             notes: place::Notes::new(),
         }
@@ -302,6 +306,10 @@ impl Engine {
 
     pub fn set_devices(&self, link: Option<crate::devices::Link>) -> Result<(), String> {
         self.change_settings(|settings| settings.devices = link)
+    }
+
+    pub fn set_devices_auto(&self, enabled: bool) -> Result<(), String> {
+        self.change_settings(|settings| settings.devices_auto = enabled)
     }
 
     pub fn set_widget_position(&self, position: crate::widget::Corner) -> Result<(), String> {
@@ -825,6 +833,7 @@ mod tests {
     #[test]
     fn resets_wake_early_but_old_provider_reports_do_not_loop() {
         let mut inner = Inner::default();
+        inner.settings.set_interval(300);
         let now = Utc::now();
         let end = now + TimeDelta::seconds(45);
         inner.snapshot.provider_mut(ID).reading = Some(reading(now, end, 100.0));
@@ -839,6 +848,7 @@ mod tests {
     #[test]
     fn credit_expiry_wakes_the_provider_without_bypassing_minimum_spacing() {
         let mut inner = Inner::default();
+        inner.settings.set_interval(300);
         let now = Utc::now();
         let mut sample = reading(now, now + TimeDelta::minutes(5), 40.0);
         let expiry = now + TimeDelta::seconds(35);
@@ -874,10 +884,11 @@ mod tests {
     fn manual_mode_survives_reload_and_only_refresh_actions_schedule_checks() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
-        assert_eq!(engine.settings().interval_secs, DEFAULT_INTERVAL_SECS);
-        engine.set_interval(0).unwrap();
+        assert!(engine.settings().manual_only());
+        engine.set_devices_auto(true).unwrap();
         let engine = Engine::load(dir.0.clone());
         assert!(engine.settings().manual_only());
+        assert!(engine.settings().devices_auto);
         let now = Utc::now();
         engine.set_tracked(ID, false).unwrap();
         engine.set_tracked(ID, true).unwrap();
@@ -910,6 +921,7 @@ mod tests {
     fn switching_to_manual_blocks_queued_tracking_checks_but_keeps_clicks() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
+        engine.set_interval(300).unwrap();
         let now = Utc::now();
         let elapsed = Some(MANUAL_SPACING);
         engine.set_tracked(ID, false).unwrap();
@@ -931,6 +943,7 @@ mod tests {
     async fn switching_to_manual_interrupts_only_automatic_reads() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
+        engine.set_interval(300).unwrap();
         let automatic = engine.cancelled(ID, false);
         tokio::pin!(automatic);
         tokio::select! {
@@ -952,6 +965,7 @@ mod tests {
     fn sleep_counts_toward_refresh_without_overriding_manual_or_paused_checks() {
         let dir = Scratch::new();
         let engine = Engine::load(dir.0.clone());
+        engine.set_interval(300).unwrap();
         let mut wake = engine.wake.subscribe();
         let awake = Duration::from_secs(4);
         let slept = Some(check_elapsed(awake, TimeDelta::hours(2)));

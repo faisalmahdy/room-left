@@ -60,6 +60,8 @@ struct Preferences {
     #[cfg(not(windows))]
     console_sync: serde_json::Value,
     interval_secs: u64,
+    devices_auto: bool,
+    devices: Option<devices::Link>,
     autostart: bool,
     version: String,
     apps: Vec<App>,
@@ -245,6 +247,8 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         platform: std::env::consts::OS,
         opening: *app.state::<Flyout>().opening.lock().unwrap(),
         interval_secs: settings.interval_secs,
+        devices_auto: settings.devices_auto,
+        devices: settings.devices,
         display: settings.display,
         console_balance: settings.console_balance,
         claude_resets: settings.claude_resets,
@@ -567,7 +571,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             devices::get_capacity,
+            devices::activity::get_activity,
             devices::get_devices,
+            devices::set_devices_auto,
             devices::connect_devices,
             devices::manage_capacity,
             console::open_claude_console,

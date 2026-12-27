@@ -110,6 +110,7 @@ function setup(platform = "windows") {
           return;
         case "set_tracked": prefs.apps.find(a => a.id===args.provider).tracked = args.tracked; return;
         case "set_interval": prefs.interval_secs = args.secs; return;
+        case "set_devices_auto": prefs.devices_auto = args.enabled; return;
         case "set_autostart": return prefs.autostart = args.enabled;
         case "fit": state.size = args; state.fits = (state.fits || 0) + 1; return;
         case "check_now": {
@@ -325,7 +326,7 @@ async function testMac(browser) {
     assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), height);
   }
   await action("minimize");
-  await page.setViewportSize({width:144,height:40});
+  await page.setViewportSize({width:172,height:40});
   await checkPage("widget","widget");
   assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
   await action("hide");
@@ -398,7 +399,8 @@ async function testHiggsfield(browser) {
   assert.equal(await row.locator("strong").innerText(), "0 credits left");
   await action("back");
   await action("mini");
-  assert.doesNotMatch(await page.locator("#app").innerText(), /Higgsfield/);
+  assert.match(await page.locator(".mini-credit").innerText(), /0 cr/);
+  assert.equal(await page.locator(".mini-item").count(), 4, "credits stay separate from quota dials");
   await page.evaluate(() => {
     fixture.prefs.apps.forEach(app => app.tracked = false);
     fixture.view.resets = [];
@@ -474,7 +476,7 @@ async function run() {
     const compact = async (name, api = false) => {
       await mode("widget");
       assert.equal(await page.evaluate(() => fixture.size.api), api, name + " native width");
-      await page.setViewportSize({width:api ? 232 : 144, height:40});
+      await page.setViewportSize({width:api ? 260 : 172, height:40});
       assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
       assert.equal(await page.locator(".widget-api").count(), Number(api));
       await screenshot(name);

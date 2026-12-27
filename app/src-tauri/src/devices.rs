@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::watch;
 
-use crate::engine::Engine;
+use crate::engine::{Engine, Settings};
+
+pub(crate) mod activity;
 
 #[cfg(target_os = "linux")]
 #[path = "devices/linux.rs"]
@@ -154,14 +156,21 @@ pub fn local_reading() -> Result<Sample, &'static str> {
 
 #[tauri::command]
 pub async fn get_capacity() -> Result<Sample, &'static str> {
-    // A sleeping or faulty removable drive must not block the UI, or start
-    // unbounded new workers on every tick. Hold the permit until the OS returns.
-    static WORKER: Semaphore = Semaphore::const_new(1);
+    // The local card and an optional one-shot upload can request the same
+    // reading concurrently. Reuse it for that burst only. Keep the lock in
+    // the blocking task so a sleeping drive can't spawn unbounded workers.
+    static WORKER: tokio::sync::Mutex<Option<Sample>> = tokio::sync::Mutex::const_new(None);
     tokio::time::timeout(LOCAL_TIMEOUT, async {
-        let permit = WORKER.acquire().await.map_err(|_| READ_ERROR)?;
+        let mut cache = WORKER.lock().await;
+        if let Some(sample) = cache.as_ref() {
+            if (0..250).contains(&(chrono::Utc::now().timestamp_millis() - sample.at)) {
+                return Ok(sample.clone());
+            }
+        }
         tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            local_reading()
+            let sample = local_reading()?;
+            *cache = Some(sample.clone());
+            Ok(sample)
         })
         .await
         .map_err(|_| READ_ERROR)?
@@ -253,8 +262,24 @@ impl UploadSchedule {
 #[derive(Default)]
 pub struct Monitor {
     discovery: tokio::sync::Mutex<Option<(Instant, Network)>>,
-    wake: Notify,
+    wake: watch::Sender<()>,
     sent: Mutex<Sent>,
+}
+
+enum Upload {
+    Scheduled,
+    Dashboard { refresh: bool },
+}
+
+fn share_target(settings: &Settings, trigger: Upload) -> Option<&Link> {
+    let allowed = match trigger {
+        Upload::Scheduled => settings.devices_auto,
+        Upload::Dashboard { refresh } => refresh && !settings.devices_auto,
+    };
+    settings
+        .devices
+        .as_ref()
+        .filter(|link| link.share && allowed)
 }
 
 impl Monitor {
@@ -262,7 +287,7 @@ impl Monitor {
     pub fn resumed(&self) {
         // Resume the reporter immediately. The loop rechecks sharing consent
         // before doing any work, even when the Mac wakes without a network.
-        self.wake.notify_one();
+        self.wake.send_replace(());
     }
 
     async fn network(&self, refresh: bool) -> Result<Network, NetworkError> {
@@ -278,17 +303,29 @@ impl Monitor {
         Ok(network)
     }
 
-    async fn upload(&self, id: &str, refresh: bool) -> Result<i64, NetworkError> {
-        let network = self.network(refresh).await?;
-        let sample = get_capacity().await?;
+    async fn upload(network: &Network, id: &str, sample: Sample) -> Result<i64, NetworkError> {
         network.publish(id, sample.capacity).await?;
         Ok(sample.at)
     }
 
+    async fn scheduled(&self, id: &str, refresh: bool) -> Result<i64, NetworkError> {
+        let network = self.network(refresh).await?;
+        Self::upload(&network, id, get_capacity().await?).await
+    }
+
+    // An old request can't restore an upload badge after disconnect or relink.
+    fn record(&self, changes: &watch::Receiver<()>, sent: Sent) {
+        let mut last = self.sent.lock().unwrap();
+        if !changes.has_changed().unwrap_or(true) {
+            *last = sent;
+        }
+    }
+
     pub async fn run(self: Arc<Self>, engine: Arc<Engine>) {
+        let mut changes = self.wake.subscribe();
         'settings: loop {
-            let Some(link) = engine.settings().devices.filter(|link| link.share) else {
-                self.wake.notified().await;
+            let Some(link) = share_target(&engine.settings(), Upload::Scheduled).cloned() else {
+                let _ = changes.changed().await;
                 continue;
             };
             let mut schedule = UploadSchedule::default();
@@ -300,15 +337,15 @@ impl Monitor {
                 // and any pending retry, including its failure count.
                 let result = tokio::select! {
                     biased;
-                    _ = self.wake.notified() => continue 'settings,
-                    result = self.upload(&link.id, refresh) => result,
+                    _ = changes.changed() => continue 'settings,
+                    result = self.scheduled(&link.id, refresh) => result,
                 };
                 refresh = result.is_err();
                 let delay = schedule.delay(&result);
-                *self.sent.lock().unwrap() = Some(result.map_err(NetworkError::message));
+                self.record(&changes, Some(result.map_err(NetworkError::message)));
                 tokio::select! {
                     biased;
-                    _ = self.wake.notified() => continue 'settings,
+                    _ = changes.changed() => continue 'settings,
                     _ = tokio::time::sleep(delay) => (),
                 }
             }
@@ -322,23 +359,43 @@ pub async fn get_devices(
     monitor: State<'_, Arc<Monitor>>,
     refresh: bool,
 ) -> Result<Dashboard, &'static str> {
-    let link = engine.settings().devices;
-    let sent = *monitor.sent.lock().unwrap();
+    let mut changes = monitor.wake.subscribe();
+    let settings = engine.settings();
+    let send_once = share_target(&settings, Upload::Dashboard { refresh }).is_some();
+    let (network, sample) = tokio::join!(monitor.network(refresh), async {
+        if send_once {
+            Some(get_capacity().await)
+        } else {
+            None
+        }
+    });
     let mut page = Dashboard {
         name: None,
         peers: vec![],
         server_address: None,
         error: None,
-        link,
-        sent_at: sent.and_then(Result::ok),
-        share_error: sent.and_then(Result::err),
+        link: settings.devices,
+        sent_at: None,
+        share_error: None,
     };
-    match monitor.network(refresh).await {
+    match network {
         Ok(mut network) => {
             if let Some(server) = &page.link {
                 page.error = network.fetch(&server.id).await.err();
                 if page.error.is_none() {
                     page.server_address = network.address(&server.id);
+                    if let Some(sample) = sample {
+                        // No timer or retries. A settings change cancels this
+                        // upload even if it arrived during discovery or fetch.
+                        let sent = tokio::select! {
+                            biased;
+                            _ = changes.changed() => return Err("Device settings changed."),
+                            result = async {
+                                Monitor::upload(&network, &server.id, sample?).await
+                            } => result,
+                        };
+                        monitor.record(&changes, Some(sent.map_err(NetworkError::message)));
+                    }
                 }
             }
             page.name = Some(network.name);
@@ -346,7 +403,24 @@ pub async fn get_devices(
         }
         Err(error) => page.error = Some(error.message()),
     }
+    if send_once && page.error.is_some() {
+        monitor.record(&changes, page.error.map(Err));
+    }
+    let sent = *monitor.sent.lock().unwrap();
+    page.sent_at = sent.and_then(Result::ok);
+    page.share_error = sent.and_then(Result::err);
     Ok(page)
+}
+
+#[tauri::command]
+pub fn set_devices_auto(
+    engine: State<'_, Arc<Engine>>,
+    monitor: State<'_, Arc<Monitor>>,
+    enabled: bool,
+) -> Result<(), String> {
+    engine.set_devices_auto(enabled)?;
+    monitor.wake.send_replace(());
+    Ok(())
 }
 
 #[tauri::command]
@@ -369,8 +443,9 @@ pub async fn connect_devices(
         }
     }
     engine.set_devices(link)?;
-    *monitor.sent.lock().unwrap() = None;
-    monitor.wake.notify_one();
+    let mut last = monitor.sent.lock().unwrap();
+    *last = None;
+    monitor.wake.send_replace(());
     Ok(())
 }
 
@@ -485,10 +560,54 @@ mod tests {
     }
 
     #[test]
+    fn manual_and_scheduled_sharing_require_separate_consent() {
+        // Before devices_auto existed, even a shared device uploaded on a timer.
+        // Keep the link but wait for Refresh until the user chooses a schedule.
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"interval_secs":300,"devices":{"id":"server1","share":true}}"#,
+        )
+        .unwrap();
+        assert!(!settings.devices_auto);
+        assert_eq!(settings.interval_secs, 300);
+        for auto in [false, true] {
+            settings.devices_auto = auto;
+            for share in [false, true] {
+                settings.devices.as_mut().unwrap().share = share;
+                assert_eq!(
+                    share_target(&settings, Upload::Scheduled).is_some(),
+                    share && auto
+                );
+                assert_eq!(
+                    share_target(&settings, Upload::Dashboard { refresh: true }).is_some(),
+                    share && !auto
+                );
+                assert!(share_target(&settings, Upload::Dashboard { refresh: false }).is_none());
+            }
+        }
+        settings.devices = None;
+        assert!(share_target(&settings, Upload::Scheduled).is_none());
+        let invalid: Settings = serde_json::from_str(r#"{"devices_auto":"true"}"#).unwrap();
+        assert!(invalid.manual_only());
+        assert!(!invalid.devices_auto);
+    }
+
+    #[test]
+    fn switching_servers_rejects_results_from_an_earlier_upload() {
+        let monitor = Monitor::default();
+        let old = monitor.wake.subscribe();
+        monitor.wake.send_replace(());
+        let current = monitor.wake.subscribe();
+        monitor.record(&current, Some(Ok(42)));
+        monitor.record(&old, Some(Err(READ_ERROR)));
+        assert_eq!(*monitor.sent.lock().unwrap(), Some(Ok(42)));
+    }
+
+    #[test]
     fn disabled_by_default_and_survives_a_settings_round_trip() {
         let old = r#"{"interval_secs":0}"#;
         let mut settings: crate::engine::Settings = serde_json::from_str(old).unwrap();
         assert_eq!(settings.devices, None);
+        assert!(!settings.devices_auto);
         settings.devices = Some(Link {
             id: "server1".into(),
             share: true,
@@ -496,6 +615,7 @@ mod tests {
         let saved = serde_json::to_string(&settings).unwrap();
         let loaded: crate::engine::Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(loaded.devices, settings.devices);
+        assert!(!loaded.devices_auto);
         assert!(loaded.manual_only());
         let invalid: crate::engine::Settings =
             serde_json::from_str(r#"{"interval_secs":0,"devices":{"share":true}}"#).unwrap();

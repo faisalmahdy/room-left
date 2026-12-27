@@ -534,7 +534,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .missing { margin: 8px 4px 0 }
 #app:is([data-page=mini],[data-page=widget]) { padding: 0 }
 /* Measure the next page at its expanded width before the web view resizes. */
-@media (max-width: 240px) {
+@media (max-width: 265px) {
   #app:not([data-page=widget]) { width: 416px }
 }
 .widget {
@@ -542,6 +542,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 }
 .widget .grip { width: 20px }
 .widget .icon { width: 24px }
+.widget [data-act=mini-devices] { width: 28px; color: var(--accent) }
 .widget .ico.close { width: 14px }
 .restore {
   display: flex; align-items: center; justify-content: center; gap: 5px;

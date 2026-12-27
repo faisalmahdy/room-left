@@ -11,8 +11,15 @@ function installDevices() {
     name, format, ...memory(total,available), removable
   });
   const state = window.machines = {
-    calls:[], tools:[], localReads:0, peerReads:0, changes:[],
+    calls:[], tools:[], localReads:0, peerReads:0, changes:[], refreshes:[],
     local:{memory:memory(32,12.5),disks:[disk("C:","NTFS",512,124),disk("D:","NTFS",1024,608)]},
+    activity:{cpuPercent:18,privateMemory:true,apps:[
+      {name:"Editor",memoryBytes:1.5*GiB,cpuPercent:3.5,processes:4},
+      {name:"Browser",memoryBytes:3*GiB,cpuPercent:1,processes:12},
+      {name:"Music",memoryBytes:GiB,cpuPercent:0,processes:2},
+      {name:"Compiler",memoryBytes:GiB/4,cpuPercent:11,processes:1},
+      {name:"<img src=x>",memoryBytes:GiB/8,cpuPercent:null,processes:1},
+    ]},
     remote:{name:"studio-laptop",link:{id:"host",share:false},serverAddress:"server.example.ts.net:8443",
       error:null, peers:[
         {id:"host",name:"workshop",os:"linux",online:true,canHost:true,sample:{
@@ -33,8 +40,11 @@ function installDevices() {
         state.localReads++;
         if (state.localError) throw state.localError;
         return structuredClone({...state.local,at:Date.now()});
+      case "get_activity":
+        return structuredClone({...state.activity,checkedAt:Date.now()});
       case "get_devices": {
         state.peerReads++;
+        state.refreshes.push(args.refresh);
         const result = structuredClone(state.remote);
         if (!result.link || result.error) result.peers.forEach(d => d.sample = null);
         if (state.hold) await new Promise(r => state.resume = r);
@@ -74,7 +84,7 @@ module.exports = async function testDevices(browser, setup) {
   };
   const fit = async () => {
     const errors = await page.evaluate(() => {
-      const checked = [...document.querySelectorAll(".device-brief,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide")];
+      const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.device-brief,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide")];
       return checked.filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.className || el.tagName);
     });
     assert.deepEqual(errors,[]);
@@ -83,7 +93,34 @@ module.exports = async function testDevices(browser, setup) {
   await fit();
   await shot("desktop-overview");
   await click("devices");
+  const calls = () => page.evaluate(() => machines.calls);
+  await page.locator('header [data-act="device-refresh"]').waitFor();
+  assert.deepEqual(await calls(), [], "opening Devices in manual mode reads nothing");
+  await shot("devices-manual");
+  await key();
   await row("host").waitFor();
+  await page.locator(".capacity-overview").waitFor();
+  const firstCheck = await calls();
+  const expected = mac ? ["get_capacity","get_devices"] : ["get_activity","get_capacity","get_devices"];
+  assert.deepEqual([...firstCheck].sort(), expected, "one manual refresh checks each data source once");
+  assert.deepEqual(await page.evaluate(() => machines.refreshes), [true]);
+  assert.equal(await page.evaluate(() => fixture.check), undefined, "refresh does not check AI accounts");
+  const groups = page.locator(".activity-row");
+  if (!mac) {
+    assert.equal(await groups.count(), 3);
+    assert.match(await groups.first().innerText(), /Browser/);
+    await page.locator('[data-act="device-sort"][data-id="cpu"]').click();
+    assert.match(await groups.first().innerText(), /Compiler/);
+    await click("device-more");
+    assert.equal(await groups.count(), 5);
+    assert.match(await groups.last().innerText(), /<img src=x>/);
+    assert.equal(await groups.locator("img[src=x]").count(), 0);
+    await fit();
+    await click("device-more");
+    assert.equal(await groups.count(), 3);
+  } else {
+    assert.equal(await groups.count(), 0, "other platforms skip the Windows activity reader");
+  }
   assert.equal(await page.locator(".device-row").count(), 6);
   assert.equal(await page.locator(".device-badge.now").count(), 3);
   assert.equal(await page.locator(".device-warning").count(), 1, "stale readings are excluded");
@@ -93,6 +130,50 @@ module.exports = async function testDevices(browser, setup) {
   assert.match(await row("long").innerText(), /Offline/);
   await fit();
   await shot("devices");
+  await page.clock.runFor(30000);
+  await click("minimize");
+  await click("restore");
+  await row("host").waitFor();
+  await esc();
+  await click("mini");
+  await click("mini-devices");
+  await shot("mini-devices");
+  assert.deepEqual(await calls(), firstCheck, "sorting, time and switching views reuse the manual reading");
+  await key();
+  assert.equal(await page.evaluate(() => machines.localReads), 2, "the Devices widget refreshes capacity");
+  assert.equal(await page.evaluate(() => machines.peerReads), 1, "the small PC widget stays local");
+  assert.equal(await page.evaluate(() => fixture.check), undefined, "the Devices widget never refreshes AI");
+  await click("minimize");
+  await page.setViewportSize({width:172,height:40});
+  await click("mini-devices");
+  await page.setViewportSize({width:416,height:148});
+  await page.locator(".capacity-mini").waitFor();
+  await fit();
+  await click("devices");
+  await page.setViewportSize({width:416,height:680});
+  await row("host").waitFor();
+  await esc();
+  await page.locator(".capacity-mini").waitFor();
+  assert.equal(await page.evaluate(() => machines.localReads), 2, "the shortcut and Back keep the snapshot");
+  await click("mini-ai");
+  await click("expand");
+  await click("settings");
+  assert.equal(await page.locator("#devices-auto").isChecked(), false);
+  const interval = await page.locator("#interval").inputValue();
+  await page.locator("#devices-auto").check();
+  await page.waitForFunction(() => fixture.prefs.devices_auto === true);
+  assert.equal(await page.locator("#interval").inputValue(), interval, "device and AI schedules are independent");
+  await esc();
+  await page.evaluate(() => {
+    machines.remote.peers[0].sample.at = machines.remote.peers[0].sample.serverAt = Date.now();
+    machines.remote.peers[1].sample.at = Date.now()-13000;
+  });
+  await click("devices");
+  const localBefore = await page.evaluate(() => machines.localReads);
+  const peerBefore = await page.evaluate(() => machines.peerReads);
+  await page.clock.runFor(11000);
+  assert.ok(await page.evaluate(() => machines.localReads) > localBefore, "automatic local checks while visible");
+  assert.ok(await page.evaluate(() => machines.peerReads) > peerBefore, "automatic remote checks while visible");
   await page.evaluate(() => { machines.remote.peers.at(-1).name = "averylongmachinename".repeat(3); });
   await key();
   await fit();
@@ -102,6 +183,7 @@ module.exports = async function testDevices(browser, setup) {
   await page.locator('[data-focus="show-low"]').click();
   assert.equal(await page.locator(".device-row").count(), 1);
   await row("host").click();
+  assert.equal(await groups.count(), 0, "local app names stay off remote device details");
   assert.match(await text(), /Device details/);
   assert.match(await text(), /2 GiB reserved/);
   assert.match(await text(), /230 GiB|228 GiB/);
@@ -121,8 +203,8 @@ module.exports = async function testDevices(browser, setup) {
   await page.locator('[data-focus="show-all"]').click();
   await row("this-computer").click();
   assert.equal(await page.locator(".space-card").count(), 3);
-  await page.locator('[data-id="memory"]').click();
-  await page.locator('[data-id="storage"]').click();
+  await page.locator('[data-act="device-tool"][data-id="memory"]').click();
+  await page.locator('[data-act="device-tool"][data-id="storage"]').click();
   assert.deepEqual(await page.evaluate(() => machines.tools), ["memory","storage"]);
   await page.evaluate(() => machines.local.memory.available = 2*1024**3);
   await page.clock.runFor(11000);
@@ -222,6 +304,20 @@ module.exports = async function testDevices(browser, setup) {
   await esc();
   await esc();
   await page.locator("#app[data-page=overview]").waitFor();
+  await click("settings");
+  await page.locator("#devices-auto").uncheck();
+  await page.waitForFunction(() => fixture.prefs.devices_auto === false);
+  await esc();
+  const disabledAt = await calls();
+  await click("devices");
+  await page.clock.runFor(30000);
+  assert.deepEqual(await calls(), disabledAt, "turning off automation also stops it on the next visit");
+  await page.clock.fastForward(86400001);
+  assert.equal(await groups.count(), 0, "expired app activity is removed");
+  await page.evaluate(() => { machines.localError = null; });
+  await click("device-refresh");
+  await page.locator(".capacity-overview").waitFor();
+  assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), true);
   assert.equal(await page.locator("#message").innerText(), "");
   assert.deepEqual(errors,[]);
   await page.close();

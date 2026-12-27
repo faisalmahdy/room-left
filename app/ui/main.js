@@ -105,7 +105,7 @@ const customizeHint = () => onMac() ? "Meters, app order and menu bar percentage
 let page = "overview", current = null, previous = "overview";
 // An expanded widget returns to its compact layout on blur. The regular tray
 // flyout still disappears when it loses focus.
-let dock = null, suspended = null;
+let dock = null, suspended = null, miniDevices = false;
 let historyData = [], charted = null, period = 0, activityOpen = false;
 let lastDraw = "", visible = false, lastSize = "", historyKey = "";
 let pending = false, queued = false, saving = false;
@@ -464,7 +464,7 @@ function cometControls({available, enabled, phase}) {
 }
 
 // This subscription reports credits, without an allowance or reset window.
-// Keep it out of the ready count, quota controls, and floating widget.
+// Keep it out of the ready count and quota controls.
 const creditNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits:4 });
 let higgsfieldAction = "";
 function higgsfieldRow() {
@@ -859,7 +859,7 @@ function overview() {
       ${icon("logo")}<h1>Room Left</h1>
       <button class="device-entry" data-act="devices" data-focus="devices" title="Memory and storage on your Tailscale devices">${icon("devices")}Devices</button>
       ${button("check", onMac() ? "Refresh all (⌘R)" : "Refresh all (F5)", "check", disabled(checking))}
-      ${button("mini", "Show floating widget", "mini", disabled(!apps.length))}
+      ${button("mini", "Show floating widget", "mini")}
       ${button("settings", onMac() ? "Settings (⌘,)" : "Settings")}
       ${minimizeButton()}
     </header>
@@ -924,21 +924,38 @@ function miniItem(p, showLabels) {
 
 function miniView() {
   const apps = ordered(view.providers, "provider");
+  const computer = miniDevices || (!apps.length && !view.higgsfield?.enabled);
+  const tabs = `<div class="mini-switch" role="group" aria-label="Widget view">
+    <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${!computer}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
+    <button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${computer}">${onMac() ? "Mac" : "PC"}</button></div>`;
+  const action = computer ? button("device-refresh","Refresh this computer","check",disabled(devicePanel.busy()))
+    : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
+  if (computer) return `<div class="dial-card pc-card">
+    <header>${grip()}${tabs}<span class="muted">${devicePanel.readingTime()}</span>${action}
+      ${button("devices","Open Devices","expand")}${minimizeButton()}${hideButton()}</header>
+    ${devicePanel.mini()}</div>`;
   const strip = display.widget_strip;
   const named = apps.some(p => nicknameFor(p.provider));
   const items = apps.map(p => miniItem(p, !strip || named)).join("");
+  const balance = view.higgsfield?.enabled && !["off","signed_out","login","choose_workspace"].includes(view.higgsfield.phase)
+    ? view.higgsfield.reading : null;
+  const credit = balance ? (balance.credits > 0 && balance.credits < .0001 ? "<0.0001" : creditNumber.format(balance.credits)) : "—";
+  const saved = balance && (view.higgsfield.phase !== "ready" || Date.parse(view.now)-Date.parse(balance.checked_at) > 900000);
+  const credits = view.higgsfield?.enabled ? `<button class="mini-credit" data-act="resets" data-focus="mini-credit"
+    title="${esc(`Higgsfield · ${credit} credits${saved ? " · Saved" : ""}`)}">${icon("higgsfield")}<span>${esc(credit)} cr</span>${saved ? icon("clock") : ""}</button>` : "";
   const columns = Math.ceil(apps.length / 2);
   const actions = button("toggle-strip", strip ? "Show quota card" : "Show slim strip", strip ? "rings" : "slim")
     + button("expand", "Open overview") + minimizeButton() + hideButton();
-  if (strip) {
+  if (strip && apps.length) {
     const rows = apps.length > 4;
     return `<div class="strip${rows ? " two-rows" : ""}">${grip()}
-      <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>${actions}</div>`;
+      <div class="strip-items" style="--columns:${rows ? columns : apps.length}">${items}</div>
+      ${action}${button("mini-devices","Show computer widget","system")}${actions}</div>`;
   }
   const status = freshness(apps);
   return `<div class="dial-card">
-    <header>${grip()}${icon("logo")}<h1>Room Left</h1><span class="muted">${esc(status)}</span>${actions}</header>
-    <div class="dials${apps.length > 5 ? " two-rows" : ""}" style="--columns:${columns}">${items}</div>
+    <header>${grip()}${tabs}<span class="muted">${credits && apps.length ? credits : esc(status)}</span>${action}${actions}</header>
+    ${apps.length ? `<div class="dials${apps.length > 5 ? " two-rows" : ""}" style="--columns:${columns}">${items}</div>` : higgsfieldRow()}
   </div>`;
 }
 
@@ -978,7 +995,7 @@ function widgetView() {
     <button class="restore ${nickname ? "named-pin" : ""} ${balanceId ? "balance-pin" : limit?.severity || ""}" data-act="restore" data-focus="restore"
       aria-label="${label}" title="${label}"><span class="widget-logos">${marks}${nickname ? `<span>${esc(nickname)}</span>` : balanceId ? esc(app?.balance?.unit || "balance") : ""}</span>
       <span class="widget-reading"><strong>${esc(value)}</strong>${badge}</span></button>
-    ${widgetApi()}${hideButton()}</div>`;
+    ${widgetApi()}${button("mini-devices", "Show computer widget", "system")}${hideButton()}</div>`;
 }
 
 function pinButton(p, l) {
@@ -1419,7 +1436,23 @@ function settings() {
   const alertHint = onMac()
     ? "Allow Room Left in System Settings → Notifications. Higher thresholds also warn at 10%."
     : "A limit reached, and the moment it is back. Add a warning at a level you choose and at 10% left. Requires the installed Windows app.";
-  return heading("Settings") + `<section class="panel appearance">
+  return heading("Settings") + `<section class="panel refresh-settings">
+    <h2>Refresh</h2>
+    <label class="setting"><span><b>AI subscriptions</b><small>${prefs.interval_secs === 0
+      ? onMac() ? "Press ⌘R to check quotas." : "Press F5 to check quotas. Use Sync for Claude API credits."
+      : "Check on a schedule, even in the tray."}</small></span>
+      <select id="interval" data-focus="interval" aria-label="Refresh subscriptions">
+      <option value="0" ${selected(prefs.interval_secs===0)}>Manual</option>
+      ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>Every ${n} minutes</option>`).join("")}
+    </select></label>
+    <label class="setting"><span><b>Auto-refresh Devices</b>
+      <small>${prefs.devices_auto ? "Local checks every 5s while visible. Peers every 10s. Sharing, if enabled, runs every 15s in the background."
+        : "Manual. Use Refresh in Devices or the computer widget."}</small></span>
+      <input type="checkbox" role="switch" id="devices-auto" data-focus="devices-auto" ${checked(prefs.devices_auto)}></label>
+    <button class="setting" data-act="devices" data-focus="devices"><span><b>Devices</b>
+      <small>Memory, storage and Tailscale sharing</small></span>${icon("next")}</button>
+  </section>
+  <section class="panel appearance">
     <h2>Appearance</h2>
     <div class="switcher" role="group" aria-label="Theme">
       ${Object.entries(themes).map(([key, label]) =>
@@ -1442,8 +1475,6 @@ function settings() {
     </select></label>
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
       <small>${customizeHint()}</small></span>${icon("next")}</button>
-    <button class="setting" data-act="devices" data-focus="devices"><span><b>Devices</b>
-      <small>Memory, storage and Tailscale sharing</small></span>${icon("next")}</button>
   </section>
   <section class="panel"><h2 class="line tracked-heading">Apps to track
     <button class="link" data-act="accounts" data-focus="accounts">Accounts ${icon("next")}</button></h2>
@@ -1453,12 +1484,6 @@ function settings() {
     ${higgsfieldRow()}
   </section>
   <section class="panel">
-    <label class="setting"><span>Refresh${prefs.interval_secs === 0
-      ? onMac() ? "<small>Press ⌘R to check quotas.</small>" : "<small>Press F5 to check quotas. Use Sync for Claude API credits.</small>" : ""}</span>
-      <select id="interval" data-focus="interval" aria-label="Refresh">
-      <option value="0" ${selected(prefs.interval_secs===0)}>Manual</option>
-      ${[2,5,15].map(n => `<option value="${n*60}" ${selected(prefs.interval_secs===n*60)}>Every ${n} minutes</option>`).join("")}
-    </select></label>
     <label class="setting"><span>Quota alerts<small>${alertHint}</small></span>
       <select id="alerts" data-focus="alerts">${[["off","Off"],["limits","Reached and back"],[10,"Also at 10% left"],[20,"Also at 20% left"],[30,"Also at 30% left"]].map(([value, label]) =>
         `<option value="${value}" ${selected(String(value) === alertChoice())}>${label}</option>`).join("")}</select></label>
@@ -1502,15 +1527,12 @@ function customize() {
 function render() {
   if (!view || !prefs) return;
   if (page === "detail" && !provider(current)) page = "overview";
-  if (page === "mini" && !view.providers.length) {
-    page = dock = "widget";
-    suspended = null;
-  }
+  if (page === "mini" && !view.providers.length && !view.higgsfield?.enabled) miniDevices = true;
   document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
-  devicePanel.visible(visible && page === "devices");
+  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniDevices ? "mini" : false));
   const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
@@ -1555,7 +1577,7 @@ function go(next, id = null) {
   apiExpanded = false;
   if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
-  if (next === "devices") devicePanel.reset(page === "settings" ? "settings" : "overview");
+  if (next === "devices") devicePanel.reset(["settings","mini"].includes(page) ? page : "overview");
   page = next;
   current = id;
   historyData = [];
@@ -1752,7 +1774,11 @@ function act(d) {
     case "manage-api":
       apiExpanded = !apiExpanded;
       return;
-    case "settings": case "customize": case "resets": case "mini": case "devices": return go(d.act);
+    case "mini-ai": case "mini-devices": case "mini":
+      suspended = null;
+      miniDevices = d.act === "mini-devices";
+      return go("mini");
+    case "settings": case "customize": case "resets": case "devices": return go(d.act);
     case "minimize": return minimize();
     case "restore": return restore();
     case "open-api":
@@ -1776,6 +1802,11 @@ async function change(el) {
   const { id, value, checked, dataset: d } = el;
   if (id === "period") period = Number(value);
   if (id === "share-capacity") return devicePanel.share(checked);
+  if (id === "devices-auto") {
+    await invoke("set_devices_auto", {enabled: checked});
+    prefs.devices_auto = checked;
+    return;
+  }
   if (id === "chart") charted = value;
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
   if (id === "glass") return changeDisplay(o => o.solid = !checked);
@@ -1864,7 +1895,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    if (!e.repeat) dispatch(() => act({act: page === "devices" ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
+    if (!e.repeat) dispatch(() => act({act: page === "devices" || (page === "mini" && miniDevices)
+      ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
   }
 });
 document.addEventListener("contextmenu", e => {
@@ -1928,6 +1960,12 @@ async function start() {
   // Following the system appearance can change which palette applies.
   darkQuery.addEventListener("change", () => { lastDraw = ""; render(); });
   solidQuery.addEventListener("change", render);
-  setInterval(refresh, 30000);
+  // Device pages only need to age the on-screen timestamp. Reading fresh
+  // counters and polling the network are controlled separately in devicePanel.
+  setInterval(() => {
+    if (!visible) return;
+    if (page === "devices" || (page === "mini" && miniDevices)) render();
+    else refresh();
+  }, 30000);
 }
 start().catch(report);

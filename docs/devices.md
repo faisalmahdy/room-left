@@ -3,17 +3,17 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.8.0 for Windows](../README.md#get-started-on-windows),
+the list. Use [Room Left 0.8.1 for Windows](../README.md#get-started-on-windows),
 the [Android 0.3.1 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
-  <img src="devices.png" width="365" alt="Sample list with three live computers, a low drive and other devices awaiting readings">
+  <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
   <img src="device-detail.png" width="365" alt="Sample Linux details with RAM, a root filesystem, a removable drive and swap">
 </p>
 
 ## Start here
 
-1. For this computer alone, open **Devices**. It works offline and needs no AI account.
+1. For this computer alone, open **Devices** and choose **Check now**. It works offline and needs no AI account.
 2. For several devices, [set up or upgrade one Linux server](#linux-server).
    The server supplies its own local readings automatically.
 3. On Windows or Mac, open **Devices → Tailscale and sharing** using the
@@ -91,10 +91,12 @@ or expose the loopback listener.
 
 ## Other computers
 
-**Windows and macOS.** In Windows 0.8.0 or a macOS source build,
+**Windows and macOS.** In Windows 0.8.1 or a macOS source build,
 choose the same server and enable capacity sharing
-on that computer. Sharing runs about every 15 seconds while Room Left runs,
-including in the tray or menu bar. Quitting stops uploads. Disconnect or turn
+on that computer. In 0.8.1, manual refresh sends one reading when you refresh
+the full Devices dashboard with sharing enabled. For regular reports about
+every 15 seconds, also enable **Settings → Refresh → Auto-refresh Devices**.
+This includes time in the tray or menu bar. Quitting stops uploads. Disconnect or turn
 off the sharing switch to stop future uploads. A server change requires a
 new opt-in.
 
@@ -137,16 +139,33 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.1.sh
 
 ## Reading the dashboard
 
+On Windows 0.8.1, open **Devices** and choose **Check now** or press **F5**.
+The dashboard shows total CPU usage, available RAM and the fullest drive.
+Select this PC or another device to inspect its individual drives. Use the
+monitor icon on the floating button for a compact, local-only snapshot.
+
+**Top apps** groups running processes by app name in your current Windows
+session. Select **Memory** or **CPU** to sort, then expand from three apps to
+as many as twelve. CPU usage is a short sample across all cores. Memory shows
+private working sets when available. Older systems can include shared pages.
+Task Manager opens the full list. App names, per-app figures and CPU readings
+stay on this PC and are never written to the shared capacity feed.
+
+The desktop keeps snapshots in memory, hides readings older than a day and
+starts empty after quitting. With automatic refresh enabled, local readings
+update every five seconds while visible and the dashboard checks other
+devices every ten seconds. These settings leave Android and Linux schedules unchanged.
+
 - **Available** is space left. The desktop list shows RAM and the drive with
   the smallest percentage available. Open the row to inspect each drive.
   Point at a value in the desktop detail view for the exact byte count.
   Reserved space is free to the filesystem but unavailable to the current user.
   Available, used and reserved add up to the total before rounding.
-- **Live** requires an online device and a successful reading no more than
+- **Live** or **Recent** requires an online device and a successful reading no more than
   45 seconds old. **Online** or **Awaiting** without numbers means the device
   still needs to report. **Offline** is Tailscale's status. Grey or dated values
   are previous readings and cannot trigger low-space warnings.
-- **Desktop sharing** sends a fresh reading about every 15 seconds. After a
+- **Automatic desktop sharing** sends a fresh reading about every 15 seconds. After a
   Tailscale timeout or failed connection it retries after 2 seconds, then 5 seconds,
   then every 30 seconds while the outage continues. A Mac also checks again
   on wake. Sleeping devices cannot send readings.

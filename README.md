@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.8.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.8.0/RoomLeft_0.8.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.8.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.8.1 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.8.1/RoomLeft_0.8.1_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.8.1/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
@@ -11,7 +11,11 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New on Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
+**New in Windows 0.8.1** · Switch between **AI** and **PC** in the widget.
+Check your quotas, see which apps use the most memory or CPU, and set separate
+refresh schedules under **Settings → Refresh**. Both start on manual for new installs.
+
+**Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
 and [check RAM and disk space across your Tailscale devices](docs/devices.md).
 On macOS, these features require a [source build](#build-on-macos).
 
@@ -21,6 +25,12 @@ On macOS, these features require a [source build](#build-on-macos).
 </p>
 
 ## Memory and storage
+
+On Windows, click the monitor icon on the floating button to open the **PC**
+widget. For a closer look, open **Devices** and select **Check now** or press
+**F5**. Sort **Top apps** by memory or CPU. That list stays on this computer.
+
+<p align="center"><img src="docs/mini-devices.png" width="416" alt="Sample PC widget showing CPU use, available RAM and free space on the fullest drive"></p>
 
 Open **Devices** to see available RAM and the drive with the least space left
 by percentage. Select a computer to see every measured volume, usage, reserved
@@ -106,7 +116,7 @@ automatic unless you select Manual. Comet auto-sync is available on Windows.
 
 ## Higgsfield subscription credits
 
-Windows 0.8.0 and macOS source builds show your remaining Higgsfield
+Windows 0.8.1 and macOS source builds show your remaining Higgsfield
 plan credits on the overview and under **Credits & resets → Balances**.
 
 1. Install the [official Higgsfield CLI](https://github.com/higgsfield-ai/cli)
@@ -121,7 +131,8 @@ selected workspace or your only workspace. If you have several and none is
 selected, choose one with the CLI. Room Left never changes your selection or
 adds balances together. It saves only the credit count, plan and check time.
 **Disconnect** clears that reading and leaves your CLI sign-in intact.
-Credits have no quota window and do not affect the ready count or widget.
+Credits have no quota window and do not affect the ready count. The desktop
+0.8.1 quota card also shows the balance beside the subscription controls.
 
 On Android, [connect Higgsfield on the Linux server](android/README.md#higgsfield-credits)
 with the 0.3.1 app and reader. **Subscription credits** shows the server’s
@@ -189,8 +200,13 @@ palette whose accent sits close to amber or red, such as Ember, draws healthy
 meters in ink so that its own color never reads as a warning.
 
 Click the small window beside Refresh for a floating **Quota card**.
-Switch between the card and the **Slim strip** with the first button in the
-widget’s controls. Room Left remembers your choice.
+Use the layout button to switch between the card and the **Slim strip**.
+Room Left remembers your choice.
+
+In the 0.8.1 desktop build, choose **AI** for subscriptions or **PC** for local
+capacity. The monitor icon on the strip or minimized button opens the PC widget
+directly. Refresh on the PC widget checks only this computer. Click the gauges
+for the full [Devices dashboard](docs/devices.md#reading-the-dashboard).
 
 <p align="center">
   <img src="docs/dial-light.png" width="416" alt="Light quota card with sample readings and a reset countdown">
@@ -205,8 +221,8 @@ The widget shows the logos of the apps you track. The logos are bundled
 with Room Left and work offline.
 
 <p align="center">
-  <img src="docs/widget.png" width="144" alt="Claude, Codex, Grok and Antigravity logos above 3 of 4 apps ready and a ticket showing 2 reset credits">
-  <img src="docs/widget-pin.png" width="144" alt="The same button showing 43% left for a pinned Claude quota">
+  <img src="docs/widget.png" width="172" alt="Claude, Codex, Grok and Antigravity logos above 3 of 4 apps ready and a ticket showing 2 reset credits">
+  <img src="docs/widget-pin.png" width="172" alt="The same button showing 43% left for a pinned Claude quota">
 </p>
 
 - Click the reading to reopen the page you were using. Switch to another app
@@ -262,7 +278,7 @@ and pin the balance. Your pinned percentage stays the same. Unpin to restore
 the previous widget reading, or pick a new quota to show on both surfaces.
 Missing or stale balances disappear, and an unavailable pin shows a dash.
 
-<p align="center"><img src="docs/widget-balance.png" width="144" alt="Codex widget with a sample usage balance of 12,345.67 credits and two reset tickets"></p>
+<p align="center"><img src="docs/widget-balance.png" width="172" alt="Codex widget with a sample usage balance of 12,345.67 credits and two reset tickets"></p>
 
 ### Sync Claude API credits
 
@@ -282,7 +298,7 @@ reading when auto-sync is off, needs attention or last succeeded at least
 30 minutes ago. A dash means the chosen figure was missing. Choose **Off**
 to hide it and restore the narrower widget.
 
-<p align="center"><img src="docs/widget-claude.png" width="232" alt="Floating widget showing readiness, two reset credits and a sample Claude API balance"></p>
+<p align="center"><img src="docs/widget-claude.png" width="260" alt="Floating widget showing readiness, two reset credits and a sample Claude API balance"></p>
 
 On macOS, [paste the readings from Billing](#import-claude-readings-on-macos).
 The following sync options are for Windows.
@@ -526,15 +542,17 @@ and local activity. Keep them out of public bug reports. Room Left loads recent
 history once, rotates the log at 8 MiB with one previous segment, and sends
 at most 1,024 points per chart to the interface.
 
-Choose **Settings → Refresh → Manual** to pause desktop background quota checks,
-including startup, retries, checks after a reset and Windows Claude Billing sync.
+In desktop 0.8.1, **Settings → Refresh** controls AI subscriptions and Devices
+separately. Both default to manual on new installs. Upgrading keeps any existing
+subscription interval. Manual mode pauses background quota checks, including
+startup, retries, checks after a reset and Windows Claude Billing sync.
 Capacity sharing has its own switch under **Devices → Tailscale and sharing**.
 Use **Refresh all** on the dashboard or **Check now** in the menu bar or tray.
 On an app's details page, **⌘R** on Mac or **F5** on Windows checks just that app.
 Countdown timers keep using saved readings.
 
-With a schedule, each provider checks independently, every five minutes by
-default and shortly after a known reset or credit expiry.
+With a schedule, each provider checks independently at the selected interval
+and shortly after a known reset or credit expiry.
 Failures or readings older than 15 minutes dim the old
 figures. Passed resets hide the old percentage until there is a new reading.
 Unavailable apps do not count as ready. Apps with no installed CLI and no
