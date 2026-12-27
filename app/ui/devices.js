@@ -182,8 +182,18 @@ const devicePanel = (() => {
     if (link) updateLink({...link, share:on});
   }
 
-  const here = () => ({id:LOCAL, local:true, name:windows() ? deviceManager.localName() : network?.name || (onMac() ? "This Mac" : "This PC"),
-    os:onMac() ? "macOS" : prefs?.platform === "linux" ? "linux" : "windows", online:true, sample:local});
+  const here = () => ({
+    ...(windows() ? deviceManager.local(network) : {id:LOCAL, local:true, name:network?.name || (onMac() ? "This Mac" : "This PC"),
+      os:onMac() ? "macOS" : "linux"}), online:true, sample:local
+  });
+  // Keep the network identity separate from the local display name.
+  const nodeName = d => d.alias && d.tailscaleName !== d.name ? d.tailscaleName : "";
+  const fullName = d => nodeName(d) ? d.name + " · Tailscale · " + nodeName(d) : d.name;
+  function displayName(d, detail = false) {
+    const node = nodeName(d);
+    return `<b dir="auto" title="${esc(fullName(d))}">${esc(d.name)}</b>` +
+      (node ? `<small class="node-name" dir="ltr" title="Tailscale · ${esc(node)}">${detail ? "Tailscale · " : ""}${esc(node)}</small>` : "");
+  }
   const live = d => {
     const age = Date.now() - d.sample?.at;
     return d.online && !(d.local ? localError : network?.error) && age >= -1000 && age <= LIVE_MS;
@@ -209,7 +219,8 @@ const devicePanel = (() => {
   const severity = (m, ram) => !m ? "" : ratio(m) <= 5 ? "urgent" : ratio(m) <= (ram ? 10 : 15) ? "tight" : "";
   const scarcest = s => s?.disks.reduce((a, d) => !a || ratio(d) < ratio(a) ? d : a, null);
   const pressure = d => live(d) && !!(severity(d.sample.memory, true) || severity(scarcest(d.sample)));
-  const symbol = d => icon(["android", "iOS"].includes(d.os) ? "phone" : d.os === "linux" ? "drive" : "system");
+  const {symbol, iconButton} = deviceManager;
+  const personalized = d => d.icon || d.color;
   const platform = d => [labels[d.os] || "Device", d.local ? "This computer" : d.id === network?.link?.id ? "Server" : ""].filter(Boolean).join(" · ");
   const status = d => d.missing ? (network?.checkedAt ? "Unavailable" : "Unchecked") : !d.online ? "Offline" : live(d) ? (prefs.devices_auto ? "Live" : "Recent") : d.sample ? "Last reading"
     : d.local ? (localError ? "Unavailable" : localBusy ? "Reading…" : "Unchecked") : "Online";
@@ -251,7 +262,7 @@ const devicePanel = (() => {
   function deviceRow(d) {
     const s = d.sample, fresh = live(d);
     const attrs = `data-act="device-open" data-id="${esc(d.id)}" data-focus="machine-${esc(d.id)}"`;
-    const name = `<b title="${esc(d.name)}">${esc(d.name)}</b>`;
+    const name = displayName(d);
     if (!s) {
       const hint = d.missing ? !shared() ? "Connect a server" : network?.checkedAt ? "No matching device" : "Refresh for a reading"
         : !d.online ? (d.lastSeen ? `Seen ${age(d.lastSeen)}` : "Disconnected")
@@ -263,9 +274,9 @@ const devicePanel = (() => {
     const lowRam = severity(s.memory, true), lowDisk = severity(scarcest(s));
     const warning = pressure(d) ? `<span class="device-warning">${icon("low")}${lowRam && lowDisk ? "Low" : lowRam ? "Low RAM" : "Low disk"}</span>` : "";
     const withCpu = windows() && d.local;
-    const sub = [withCpu ? "CPU used · Windows" : platform(d), fresh ? "" : age(s.at)].filter(Boolean).join(" · ");
+    const sub = [withCpu ? cpuLabel(d) + " · Windows" : platform(d), fresh ? "" : age(s.at)].filter(Boolean).join(" · ");
     return `<button class="device-row sampled panel ${withCpu ? "home-card" : ""} ${fresh ? "" : "inactive"}" ${attrs}>
-      <span class="device-title">${withCpu ? cpuRing() : symbol(d)}<span>${name}<small>${esc(sub)}</small></span>
+      <span class="device-title">${withCpu ? cpuRing(d) : symbol(d)}<span>${name}<small>${esc(sub)}</small></span>
         ${warning}${badge(d)}${icon("next")}</span>
       <span class="device-readings capacity-overview">
         <span class="capacity-line capacity-legend"><span>GiB</span><span>Free %</span><span>Used</span><span>Free</span><span>Total</span></span>
@@ -352,7 +363,7 @@ const devicePanel = (() => {
       ? "Check your devices and share RAM and disk space once. App names stay on this PC."
       : windows() && !hasRemote() ? "See memory, drives and top apps on this PC." : "Read this computer and your selected devices.";
     return `<div class="device-intro${compact ? " compact" : " panel"}">
-      ${icon("system")}<span><b>${windows() ? "CPU, memory and storage" : "Memory and storage"}</b>
+      ${windows() ? iconButton(here()) : icon("system")}<span><b>${windows() ? "CPU, memory and storage" : "Memory and storage"}</b>
       <small>${busy() ? "Checking this computer…" : localError ? esc(localError) : hint}</small></span>
       <button class="action" data-act="device-check" data-focus="device-check" ${disabled(busy())}>Check now</button></div>`;
   }
@@ -372,7 +383,10 @@ const devicePanel = (() => {
   // Keep this PC in place while paging. All capacity bars show space left.
   const PAGE_SIZE = 3;
   const widgetPeers = () => orderedDevices().filter(d => !d.local);
-  function cpuRing() {
+  function cpuLabel(d) {
+    return personalized(d) ? cpuText(activity?.cpuPercent) + " CPU used" : "CPU used";
+  }
+  function cpuRing(d) {
     const cpu = activity?.cpuPercent;
     const value = Number.isFinite(cpu) ? Math.max(0,Math.min(100,cpu)) : null;
     const stale = !activity || Date.now()-activity.checkedAt > LIVE_MS;
@@ -380,7 +394,7 @@ const devicePanel = (() => {
     return `<span class="cpu-ring ${stale ? "old" : value >= 90 ? "tight" : ""}" title="${stale ? "Last CPU sample" : "CPU used across all cores"}">
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <circle cx="22" cy="22" r="19"/><circle cx="22" cy="22" r="19" pathLength="100" stroke-dasharray="${value || 0} 100"/>
-      </svg><b>${text}</b></span>`;
+      </svg>${personalized(d) ? symbol(d) : `<b>${text}</b>`}</span>`;
   }
 
   function freeMeter(m, ram, fresh, featured) {
@@ -400,13 +414,14 @@ const devicePanel = (() => {
   function widgetRow(d) {
     const s = d.sample, fresh = live(d), disk = scarcest(s);
     const note = d.missing ? status(d) : !d.online ? "Offline" : !s ? "Waiting for report" : !fresh ? "Saved" : "";
-    const hint = [d.name, status(d), shortStamp(s?.at), d.local && activity && "CPU " + cpuText(activity.cpuPercent),
+    const hint = [fullName(d), status(d), shortStamp(s?.at), d.local && activity && "CPU " + cpuText(activity.cpuPercent),
       s?.memory && "RAM · " + values(s.memory), disk && volume(disk) + " · " + values(disk)].filter(Boolean).join("\n");
     return `<button class="fleet-line fleet-device ${d.local ? "fleet-home" : ""} ${fresh ? "" : "inactive"}"
       data-act="devices" data-id="${esc(d.id)}" data-focus="fleet-${esc(d.id)}" title="${esc(hint)}" aria-label="${esc(hint)}">
       <span class="fleet-name">
-        ${d.local ? cpuRing() : pressure(d) ? icon("critical") : symbol(d)}
-        <span><b dir="auto">${esc(d.name)}</b>${d.local ? '<small>CPU used</small>' : ""}</span>
+        ${d.local ? cpuRing(d) : symbol(d)}
+        <span>${displayName(d)}${d.local ? `<small>${esc(cpuLabel(d))}</small>` : ""}</span>
+        ${!d.local && pressure(d) ? icon("critical") : ""}
         ${!d.local && s && note ? `<small>${note}</small>` : ""}
       </span>
       ${s ? freeMeter(s.memory,true,fresh,d.local) + freeMeter(disk,false,fresh,d.local)
@@ -434,8 +449,8 @@ const devicePanel = (() => {
     const nav = pages > 1 ? `<span class="fleet-pages">
       ${button("device-prev","Previous devices","next")}${fleetPage+1} / ${pages}${button("device-next","More devices","next")}
     </span>` : "";
-    const home = local ? widgetRow(here()) : `<div class="device-intro compact">${icon("system")}<span>
-      <b dir="auto">${esc(deviceManager.localName())}</b>
+    const home = local ? widgetRow(here()) : `<div class="device-intro compact">${iconButton(here())}<span>
+      ${displayName(here())}
       <small>${busy() ? "Checking devices…" : localError ? esc(localError) : "CPU, memory and drive space"}</small></span>
       <button class="action" data-act="device-check" data-focus="device-check" ${disabled(busy())}>Check now</button></div>`;
     const manage = label => `<button class="link" data-act="device-manage" data-focus="widget-manage"
@@ -541,7 +556,7 @@ const devicePanel = (() => {
     if (index < 0 || rows.length < 2) return "";
     const step = (n, label) => {
       const next = rows[(index + n + rows.length) % rows.length];
-      const title = esc(label + " device · " + next.name);
+      const title = esc(label + " device · " + fullName(next));
       return `<button class="icon" data-act="device-switch" data-focus="switch-${label}" data-id="${esc(next.id)}"
         title="${title}" aria-label="${title}">${icon("next")}</button>`;
     };
@@ -561,7 +576,10 @@ const devicePanel = (() => {
     const note = d.os === "macOS" || d.os === "iOS"
       ? "Available RAM is an estimate from free and inactive memory." : "Available RAM includes memory the system can reclaim.";
     return header("Device details", platform(d)) +
-      `<div class="device-identity">${symbol(d)}<b>${esc(d.name)}</b>${devicePicker(d)}</div>
+      `<div class="device-identity">${windows() ? iconButton(d) : symbol(d)}
+        <span class="identity-name">${displayName(d,true)}</span>
+        ${windows() ? button("device-rename","Edit name and icon for " + fullName(d),"pencil",`data-id="${esc(d.id)}"`) : ""}
+        ${devicePicker(d)}</div>
       <p class="device-stamp">${badge(d)} ${s ? `${fresh ? "Updated" : "Last reading"} ${age(s.at)}${esc(when)}` :
         d.lastSeen ? `Last seen ${age(d.lastSeen)}` : ""}</p>
       ${!fresh ? `<section class="panel device-guide"><p>${esc(explanation)}</p>
@@ -603,11 +621,15 @@ const devicePanel = (() => {
     const link = shared();
     const servers = windows() ? hosts || [] : (network?.peers || []).filter(p => p.canHost);
     const server = servers.find(d => d.id === link?.id);
+    const card = windows() && link && peers().find(d => d.id === link.id);
+    const host = server?.name || card?.tailscaleName;
     const sharing = savingLink ? pendingLink?.share : link?.share, error = connectionError || hostError || network?.error;
     return header("Tailscale", "Connection and sharing", false) +
       `${error ? `<p class="device-error" role="alert">${esc(error)}</p>` : ""}
       ${link ? `<section class="panel">
-        <div class="setting">${icon("network")}<span><b>${esc(server?.name || "Room Left server")}</b><small>${!network ? "Checking…" : network.error ? "Unavailable" : "Connected over Tailscale"}</small></span>
+        <div class="setting">${card && personalized(card) ? symbol(card) : icon("network")}<span>
+          ${displayName({name:card?.alias || host || "Room Left server", alias:card?.alias, tailscaleName:host})}
+          <small>${!network ? "Checking…" : network.error ? "Unavailable" : "Connected over Tailscale"}</small></span>
           <button class="link" data-act="device-disconnect" data-focus="disconnect" ${disabled(savingLink)}>Disconnect</button></div>
         ${network?.serverAddress ? `<button class="setting" data-act="device-copy-web" data-focus="copy-web">
           <span><b>${copied === "web" ? "Dashboard link copied" : "Copy dashboard link"}</b><small>View readings in a browser over Tailscale</small></span>${icon("next")}</button>
@@ -646,8 +668,8 @@ const devicePanel = (() => {
   }
 
   async function manage(action) {
-    const changed = await deviceManager.act(action);
-    if (!changed) return;
+    const changed = await deviceManager.act(action, network);
+    if (!changed || changed.action === "rename") return;
     filter = "all";
     if (changed.action === "remove") {
       if (network) network.peers = network.peers.filter(p => p.id !== changed.id);
@@ -663,7 +685,13 @@ const devicePanel = (() => {
       if (act === "device-add") return manage({act});
       return;
     }
-    if (active === "devices" && !setup && deviceManager.active() && act !== "device-setup") {
+    // The local computer can be personalized before its first manual reading.
+    if (windows() && act === "device-customize" && id === LOCAL && active === "fleet") {
+      go("devices");
+      return manage({act,id,fromWidget:true});
+    }
+    const renameDetail = windows() && (act === "device-customize" || (act === "device-rename" && selectedId === id));
+    if (active === "devices" && !setup && (deviceManager.active() || renameDetail) && act !== "device-setup") {
       return manage({act,id});
     }
     switch (act) {
@@ -742,7 +770,7 @@ const devicePanel = (() => {
   function view() {
     expire();
     if (setup) return settings();
-    if (deviceManager.active()) return deviceManager.view();
+    if (deviceManager.active()) return deviceManager.view(network);
     if (selectedId) return detail(machines().find(d => d.id === selectedId));
     return list();
   }

@@ -8,11 +8,47 @@ use tauri::State;
 
 const LOCAL: &str = "this-computer";
 const MAX_PEERS: usize = 64;
+const ICONS: &[&str] = &[
+    "laptop", "desktop", "tower", "mini", "server", "drive", "cloud", "phone", "tablet",
+    "terminal", "chip", "gamepad", "home", "work",
+];
+const COLORS: &[&str] = &["blue", "violet", "rose", "orange", "green", "graphite"];
+
+// Ignore a missing, damaged or newer cosmetic choice independently of the roster.
+fn read_choice<'de, D: serde::Deserializer<'de>>(
+    source: D,
+    options: &[&str],
+) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(source)? {
+        serde_json::Value::String(s) if options.contains(&s.as_str()) => s,
+        _ => String::new(),
+    })
+}
+
+fn read_icon<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    read_choice(source, ICONS)
+}
+
+fn read_color<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    read_choice(source, COLORS)
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceList {
     local_name: String,
+    #[serde(
+        default,
+        deserialize_with = "read_icon",
+        skip_serializing_if = "String::is_empty"
+    )]
+    local_icon: String,
+    #[serde(
+        default,
+        deserialize_with = "read_color",
+        skip_serializing_if = "String::is_empty"
+    )]
+    local_color: String,
     peers: Vec<Selection>,
 }
 
@@ -23,6 +59,18 @@ struct Selection {
     name: String,
     os: String,
     alias: String,
+    #[serde(
+        default,
+        deserialize_with = "read_icon",
+        skip_serializing_if = "String::is_empty"
+    )]
+    icon: String,
+    #[serde(
+        default,
+        deserialize_with = "read_color",
+        skip_serializing_if = "String::is_empty"
+    )]
+    color: String,
 }
 
 #[derive(Serialize)]
@@ -105,9 +153,18 @@ impl DeviceList {
         action: Action,
         id: &str,
         alias: &str,
+        icon: Option<&str>,
+        color: Option<&str>,
         discovered: &[Device],
     ) -> Result<(), &'static str> {
+        if icon.is_some_and(|s| !s.is_empty() && !ICONS.contains(&s)) {
+            return Err("Choose an icon from the list.");
+        }
+        if color.is_some_and(|s| !s.is_empty() && !COLORS.contains(&s)) {
+            return Err("Choose a color from the list.");
+        }
         let index = self.peers.iter().position(|peer| peer.id == id);
+        let missing = "This device is no longer on your list.";
         match action {
             Action::Add => {
                 if index.is_some() {
@@ -125,15 +182,31 @@ impl DeviceList {
                     name: peer.name.clone(),
                     os: peer.os.clone(),
                     alias: alias.to_owned(),
+                    icon: String::new(),
+                    color: String::new(),
                 });
             }
-            Action::Rename if id == LOCAL => self.local_name = alias.to_owned(),
-            Action::Rename | Action::Remove => {
-                let index = index.ok_or("This device is no longer on your list.")?;
-                if action == Action::Remove {
-                    self.peers.remove(index);
+            Action::Remove => {
+                self.peers.remove(index.ok_or(missing)?);
+            }
+            Action::Rename => {
+                let (name, glyph, tint) = if id == LOCAL {
+                    (
+                        &mut self.local_name,
+                        &mut self.local_icon,
+                        &mut self.local_color,
+                    )
                 } else {
-                    self.peers[index].alias = alias.to_owned();
+                    let peer = &mut self.peers[index.ok_or(missing)?];
+                    (&mut peer.alias, &mut peer.icon, &mut peer.color)
+                };
+                alias.clone_into(name);
+                // Older clients omit these fields. An explicit empty value resets one.
+                if let Some(value) = icon {
+                    value.clone_into(glyph);
+                }
+                if let Some(value) = color {
+                    value.clone_into(tint);
                 }
             }
         }
@@ -162,6 +235,8 @@ pub async fn edit_device_list(
     action: Action,
     id: String,
     alias: String,
+    icon: Option<String>,
+    color: Option<String>,
 ) -> Result<DeviceList, String> {
     if !tailnet::valid_id(&id) || (id == LOCAL && action != Action::Rename) {
         return Err("Choose a device from the list.".into());
@@ -179,7 +254,16 @@ pub async fn edit_device_list(
     } else {
         Vec::new()
     };
-    engine.edit_device_list(|list| list.edit(action, &id, alias.trim(), &peers))
+    engine.edit_device_list(|list| {
+        list.edit(
+            action,
+            &id,
+            alias.trim(),
+            icon.as_deref(),
+            color.as_deref(),
+            &peers,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -209,10 +293,13 @@ mod tests {
         let mut visible = inventory.to_vec();
         list.retain_selected(&mut visible);
         assert!(visible.is_empty());
-        assert!(list.edit(Action::Add, "missing", "", &inventory).is_err());
-        list.edit(Action::Add, "one", "Studio", &inventory).unwrap();
         assert!(list
-            .edit(Action::Add, "one", "duplicate", &inventory)
+            .edit(Action::Add, "missing", "", None, None, &inventory)
+            .is_err());
+        list.edit(Action::Add, "one", "Studio", None, None, &inventory)
+            .unwrap();
+        assert!(list
+            .edit(Action::Add, "one", "duplicate", None, None, &inventory)
             .is_err());
         let mut changed = vec![
             peer("two", "box"),
@@ -227,8 +314,10 @@ mod tests {
             picker,
             json!({"id":"one","name":"renamed","os":"linux","canHost":true,"online":false})
         );
-        list.edit(Action::Rename, LOCAL, "自宅", &[]).unwrap();
-        list.edit(Action::Rename, "one", "Library", &[]).unwrap();
+        list.edit(Action::Rename, LOCAL, "自宅", None, None, &[])
+            .unwrap();
+        list.edit(Action::Rename, "one", "Library", None, None, &[])
+            .unwrap();
         let saved = serde_json::to_value(&settings).unwrap();
         assert_eq!(
             saved["device_list"],
@@ -238,19 +327,111 @@ mod tests {
         assert_eq!(reloaded.device_list, settings.device_list);
         reloaded
             .device_list
-            .edit(Action::Remove, "one", "", &[])
+            .edit(Action::Remove, "one", "", None, None, &[])
             .unwrap();
         assert!(reloaded.device_list.is_empty());
         assert!(reloaded
             .device_list
-            .edit(Action::Remove, LOCAL, "", &[])
+            .edit(Action::Remove, LOCAL, "", None, None, &[])
             .is_err());
         assert!(reloaded
             .device_list
-            .edit(Action::Rename, "one", "unknown", &[])
+            .edit(Action::Rename, "one", "unknown", None, None, &[])
             .is_err());
         assert_eq!(reloaded.devices, settings.devices);
         assert!(reloaded.devices_auto);
+    }
+
+    #[test]
+    fn appearance_is_local_to_each_selection_and_resets_independently() {
+        let inventory = [peer("one", "box"), peer("two", "spare")];
+        let mut list = DeviceList::default();
+        for p in &inventory {
+            list.edit(Action::Add, &p.id, "", None, None, &inventory)
+                .unwrap();
+        }
+        list.edit(
+            Action::Rename,
+            LOCAL,
+            "Desk",
+            Some("laptop"),
+            Some("blue"),
+            &[],
+        )
+        .unwrap();
+        list.edit(
+            Action::Rename,
+            "one",
+            "Lab",
+            Some("server"),
+            Some("violet"),
+            &[],
+        )
+        .unwrap();
+        list.edit(Action::Rename, "one", "Studio", None, None, &[])
+            .unwrap();
+        let saved = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            saved,
+            json!({
+                "localName":"Desk", "localIcon":"laptop", "localColor":"blue",
+                "peers":[
+                    {"id":"one","name":"box","os":"linux","alias":"Studio","icon":"server","color":"violet"},
+                    {"id":"two","name":"spare","os":"linux","alias":""}
+                ]
+            })
+        );
+        let settings: Settings = serde_json::from_value(json!({"device_list":saved})).unwrap();
+        assert_eq!(settings.device_list, list);
+
+        list.edit(Action::Rename, LOCAL, "Desk", Some(""), None, &[])
+            .unwrap();
+        list.edit(Action::Rename, "one", "Studio", None, Some(""), &[])
+            .unwrap();
+        let reset = serde_json::to_value(&list).unwrap();
+        assert!(reset.get("localIcon").is_none());
+        assert_eq!(reset["localColor"], "blue");
+        assert_eq!(reset["peers"][0]["icon"], "server");
+        assert!(reset["peers"][0].get("color").is_none());
+        list.edit(Action::Remove, "one", "", None, None, &[])
+            .unwrap();
+        list.edit(Action::Add, "one", "", None, None, &inventory)
+            .unwrap();
+        assert!(list.peers[1].icon.is_empty());
+    }
+
+    #[test]
+    fn invalid_appearance_is_ignored_on_load_and_rejected_on_edit() {
+        let settings: Settings = serde_json::from_value(json!({"device_list":{
+            "localName":"Local","localIcon":{"laptop":null},"localColor":"rose",
+            "peers":[
+                {"id":"one","name":"box","os":"linux","alias":"Lab","icon":"chip","color":42},
+                {"id":"two","name":"spare","os":"linux","alias":"","icon":"future","color":"future"}
+            ]
+        }}))
+        .unwrap();
+        let mut list = settings.device_list.clone();
+        assert_eq!(list.local_name, "Local");
+        assert!(list.local_icon.is_empty());
+        assert_eq!(list.local_color, "rose");
+        assert_eq!(list.peers[0].alias, "Lab");
+        assert_eq!(list.peers[0].icon, "chip");
+        assert!(list.peers[0].color.is_empty());
+        assert!(list.peers[1].icon.is_empty());
+        assert!(list.peers[1].color.is_empty());
+        for (icon, color) in [("blue", "green"), ("home", "#123"), ("<svg>", "")] {
+            assert!(list
+                .edit(
+                    Action::Rename,
+                    "one",
+                    "Changed",
+                    Some(icon),
+                    Some(color),
+                    &[]
+                )
+                .is_err());
+            assert_eq!(list, settings.device_list);
+        }
     }
 
     #[test]

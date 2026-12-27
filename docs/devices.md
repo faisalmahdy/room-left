@@ -3,7 +3,7 @@
 Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.9.0 for Windows](../README.md#get-started-on-windows),
+the list. Use [Room Left 0.9.2 for Windows](../README.md#get-started-on-windows),
 the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
@@ -20,7 +20,7 @@ the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../R
    network icon at the top. Choose that Linux machine. Connecting lets you
    view the data. To let your other devices see this machine, enable
    **Share this PC’s capacity** or **Share this Mac’s capacity**.
-4. On Windows 0.9.0, [add the machines you want to see](#choose-your-devices-on-windows).
+4. On Windows, [add the machines you want to see](#choose-your-devices-on-windows).
 5. Use **Copy dashboard link** to view readings in a browser, **Copy server
    address** for the mobile app, or **Copy reporter command** for a Mac or
    Linux computer without the desktop app. Each machine needs
@@ -34,9 +34,9 @@ OS or a re-enrolled machine can appear separately. Totals are per device.
 
 ## Choose your devices on Windows
 
-Room Left 0.9.0 starts with **This PC** only on new installs and upgrades
-from earlier versions. It keeps your server connection, sharing preference
-and refresh schedule.
+New installs and upgrades from versions before 0.9.0 start with **This PC**
+only. Upgrading from 0.9.0 or 0.9.1 keeps your devices and nicknames.
+Your server connection, sharing preference and refresh schedule stay in place.
 
 1. Open **Devices → Add device**, or **My devices → Add from Tailscale** in
    the widget. Search by device name or operating system. You can add an
@@ -45,9 +45,9 @@ and refresh schedule.
    want to see its storage. Choose **Done** and go back to **Devices**.
 3. Refresh to read the latest reports. A device that has never sent a reading
    appears without numbers. Open its row for setup instructions.
-4. Under **My devices**, use the pencil to rename a device, including this PC.
-   Leave the field blank to restore its original name. Use the trash icon and
-   confirm **Remove** to take a remote card off the list. You can add it again.
+4. Under **My devices**, use the pencil to edit a device’s name, icon and color.
+   Use the trash icon and confirm **Remove** to take a remote card off the
+   list. You can add it again.
 
 <p align="center">
   <img src="devices-manage.png" width="365" alt="My devices with local names and edit controls">
@@ -59,6 +59,36 @@ keeps the server connection, Tailscale membership and sharing permissions
 intact. To stop sending readings, turn off capacity sharing on the reporting
 device. The phone, browser view and explicit `--capacity --all` command still
 use their own full lists.
+
+### Change a device's icon, color or name
+
+In Room Left 0.9.2 for Windows, open **Devices → My devices** and click
+the icon or pencil beside **This PC** or any saved device. You can also open
+the editor from a device’s details. Before the first reading, click the icon
+next to **This PC** in the widget.
+
+1. Choose from 14 icons and six colors. The preview updates as you choose.
+2. Optionally enter a **Display name** of up to 32 characters.
+3. Select **Save changes**. Your choices appear in the widget and dashboard,
+   even offline. With a custom icon inside the CPU ring, the percentage moves
+   below the device name.
+
+Choose **Auto** to restore the default icon, **Theme** to follow the app’s
+colors, or clear the display name to use the original. You can reset each
+choice independently.
+
+For example, if you call `workshop` **Home server**, Room Left shows **Home
+server** first and keeps `workshop` underneath. Open the row to see both
+names in full. Your choices stay on this PC and follow the device’s
+Tailscale ID. The Tailscale name and connection stay unchanged.
+
+**Before downgrading to 0.9.0 or 0.9.1**, choose **Auto** and **Theme** for
+each customized device and save. Those versions can show an empty device
+list if it contains custom icons or colors.
+
+<p align="center">
+  <img src="devices-rename.png" width="365" alt="Edit device with a violet laptop icon, a custom display name and the original Tailscale name">
+</p>
 
 ## View from a browser
 
@@ -172,11 +202,11 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh
 Open **Devices** and choose **Check now** or press **F5**. With sharing on,
 refreshing the full dashboard also sends this PC’s capacity to the server.
 
-The **Windows 0.9.0 dashboard** shown above lists RAM and every reported
+The **Windows dashboard** shown above lists RAM and every reported
 drive together. Compare **Used**, **Free** and **Total** in GiB. Select a
 device for details and use the arrows to step through devices with readings.
 
-In the Windows 0.9.0 widget, **Devices** checks this PC and reads the latest
+In the Windows widget, **Devices** checks this PC and reads the latest
 reports without uploading this PC’s capacity. Each page compares this PC
 and up to three selected devices. The ring shows CPU use. The bars show
 free / total RAM and space on the drive with the smallest percentage free.
@@ -246,7 +276,7 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
 - `GET /v1/capacity` returns up to 128 visible devices, their Tailscale IDs,
   short names, operating systems, status, last seen time and latest readings.
   The desktop verifies server and viewer IDs and only shows peers its own
-  Tailscale session recognizes. Windows 0.9.0 also checks the selected device
+  Tailscale session recognizes. The Windows app also checks the selected device
   IDs before displaying remote readings. A new node with the same name
   needs to be added separately.
 - `GET /devices` and `GET /` require the same private identity. The dashboard
@@ -260,15 +290,15 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
   24 hours. Restarting the service clears the reports. Turning off sharing
   stops future uploads, so a dated reading may remain visible until it expires.
   The desktop saves the server ID and sharing preference with your settings.
-  Windows also saves each selected node’s ID, short name, OS and local nickname
-  on this PC. It excludes nicknames from shared reports and keeps capacity
-  readings out of quota history.
+  Windows also saves each selected node’s ID, short name, OS, nickname, icon
+  and color on this PC. Shared reports exclude nicknames, icons and colors.
+  Capacity readings stay out of quota history.
 
 ## Troubleshooting
 
 | What you see | What to check |
 | --- | --- |
-| Only this computer | In Windows 0.9.0, choose **Add device** first. If discovery fails, check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
+| Only this computer | On Windows, choose **Add device** first. If discovery fails, check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
 | Upgrade requested | Check for `(Devices v1)` on the server, then use the current `--upgrade` installer if needed. |
 | Server unavailable | Check the user service, private HTTPS on 8443, both devices' Tailscale access and the current server name. |
 | Online without figures | Open Room Left and enable sharing on that device, or run its reporter. |

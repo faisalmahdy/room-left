@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.0 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.0/RoomLeft_0.9.0_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.0/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.2 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.2/RoomLeft_0.9.2_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.2/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
@@ -11,11 +11,11 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.0** · The widget has two views, **AI** and
-**Devices**. You start with **This PC** only, even after upgrading.
-[Choose which Tailscale devices to
-show](docs/devices.md#choose-your-devices-on-windows) and give them names
-you recognize. App names and per-app usage stay on your PC.
+**New in Windows 0.9.2** · Give each computer or phone its own icon, color
+and display name. Open **Devices → My devices** and click a device’s icon
+or pencil to [preview your choices](docs/devices.md#change-a-devices-icon-color-or-name).
+The widget and dashboard keep the original Tailscale name under your
+nickname. These changes stay on this PC.
 
 **Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
 and [check RAM and disk space across your Tailscale devices](docs/devices.md).

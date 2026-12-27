@@ -36,9 +36,14 @@ function installDevices(savedList) {
   const windows = prefs.platform === "windows";
   const entry = ({id,name,os}, alias = "") => ({id,name,os,alias});
   if (windows) {
+    const appearance = {
+      host:{alias:"Home server",icon:"server",color:"violet"},
+      long:{alias:"Travel Mac"},
+    };
     fixture.prefs.devices = structuredClone(state.remote.link);
     fixture.prefs.device_list = savedList ?? {
-      localName:"", peers:state.remote.peers.filter(d => d.id !== "phone").map(d => entry(d))
+      localName:"", localIcon:"laptop", localColor:"blue",
+      peers:state.remote.peers.filter(d => d.id !== "phone").map(d => ({...entry(d), ...appearance[d.id]}))
     };
     // Keep persisted settings separate from the copy held by the WebView.
     prefs.devices = structuredClone(fixture.prefs.devices);
@@ -57,7 +62,7 @@ function installDevices(savedList) {
         if (state.discoveryError) throw state.discoveryError;
         return state.remote.peers.map(({id,name,os,online,canHost}) => ({id,name,os,online,canHost}));
       case "edit_device_list": {
-        const {action,id,alias} = args;
+        const {action,id,alias,icon,color} = args;
         if (state.editError) throw state.editError;
         const list = fixture.prefs.device_list;
         const existing = list.peers.find(p => p.id === id);
@@ -67,10 +72,16 @@ function installDevices(savedList) {
           list.peers.push(entry(candidate, alias));
         } else if (action === "remove" && existing) {
           list.peers = list.peers.filter(p => p.id !== id);
-        } else if (action === "rename" && id === "this-computer") {
-          list.localName = alias;
-        } else if (action === "rename" && existing) {
-          existing.alias = alias;
+        } else if (action === "rename" && (id === "this-computer" || existing)) {
+          const local = id === "this-computer";
+          const target = local ? list : existing;
+          target[local ? "localName" : "alias"] = alias;
+          const set = (key,value) => {
+            if (value) target[key] = value;
+            else delete target[key];
+          };
+          set(local ? "localIcon" : "icon",icon);
+          set(local ? "localColor" : "color",color);
         } else throw "Invalid device edit.";
         return structuredClone(list);
       }
@@ -115,6 +126,25 @@ module.exports = async function testDevices(browser, setup) {
   const key = () => page.keyboard.press(mac ? "Meta+r" : "F5");
   const esc = () => page.keyboard.press("Escape");
   const row = id => page.locator(`.device-row[data-id="${id}"]`);
+  const card = id => page.locator(`.fleet-device[data-id="${id}"]`);
+  const identity = page.locator(".device-identity");
+  const iconShown = (where, icon, color) =>
+    where.locator(`[data-device-icon="${icon}"][data-device-color="${color}"]`).first().waitFor();
+  const selectedIcon = async (icon, color) => {
+    assert.equal(await control("icon",icon).getAttribute("aria-pressed"), "true");
+    assert.equal(await control("color",color).getAttribute("aria-pressed"), "true");
+  };
+  const chooseIcon = async (icon, color) => {
+    await control("icon",icon).click();
+    await control("color",color).click();
+    await selectedIcon(icon,color);
+  };
+  const bothNames = async (where, alias, node) => {
+    await where.waitFor();
+    const label = await where.innerText();
+    assert.ok(label.includes(alias) && label.indexOf(node) > label.indexOf(alias),
+      `Expected the preferred name "${alias}" followed by "${node}" in visible text: ${label}`);
+  };
   const text = () => page.locator("#app").innerText();
   const shot = async name => {
     if (process.env.DEVICE_DOCS) await page.locator("#app").screenshot({path:path.join(process.env.DEVICE_DOCS,`${name}.png`)});
@@ -133,6 +163,22 @@ module.exports = async function testDevices(browser, setup) {
   const calls = () => page.evaluate(() => machines.calls);
   await page.locator('header [data-act="device-refresh"]').waitFor();
   assert.deepEqual(await calls(), [], "opening Devices in manual mode reads nothing");
+  if (!mac) {
+    await bothNames(row("host"),"Home server","workshop");
+    await iconShown(row("host"),"server","violet");
+    await row("host").click();
+    await bothNames(identity,"Home server","workshop");
+    await iconShown(identity,"server","violet");
+    await control("customize","host").click();
+    await selectedIcon("server","violet");
+    assert.equal(await page.locator(".icon-grid button").count(),14);
+    assert.equal(await page.locator(".color-grid button").count(),6);
+    await chooseIcon("home","green");
+    await esc();
+    await iconShown(identity,"server","violet");
+    await esc();
+    assert.deepEqual(await calls(), [], "saved names and icons are available before the first reading");
+  }
   await shot("devices-manual");
   await key();
   await row("host").waitFor();
@@ -170,6 +216,12 @@ module.exports = async function testDevices(browser, setup) {
   if (mac) assert.match(await row("phone").innerText(), /Waiting for a report/);
   else assert.equal(await row("phone").count(), 0, "never add a discovered device automatically");
   assert.match(await row("long").innerText(), /Offline/);
+  if (!mac) {
+    await bothNames(row("host"),"Home server","workshop");
+    await bothNames(row("long"),"Travel Mac","travel-macbook");
+    await iconShown(row("this-computer"),"laptop","blue");
+    assert.match(await row("this-computer").innerText(), /18%/, "the local icon keeps the CPU reading visible");
+  }
   await fit();
   await shot("devices");
   await page.clock.runFor(30000);
@@ -199,9 +251,13 @@ module.exports = async function testDevices(browser, setup) {
   if (!mac) {
     assert.equal(await page.locator(".fleet-device").count(), 4);
     const local = page.locator('.fleet-device[data-id="this-computer"]');
+    await iconShown(local,"laptop","blue");
     assert.match(await local.innerText(), /18%/);
     assert.match(await local.innerText(), /124/);
-    const host = page.locator('.fleet-device[data-id="host"]');
+    const host = card("host");
+    await bothNames(host,"Home server","workshop");
+    await iconShown(host,"server","violet");
+    await host.locator(".critical").waitFor();
     assert.match(await host.innerText(), /26/);
     assert.match(await text(), /Saved/);
     assert.doesNotMatch(await text(), /pocket/);
@@ -210,7 +266,7 @@ module.exports = async function testDevices(browser, setup) {
     await shot("widget-devices");
     await host.click();
     await page.setViewportSize({width:416,height:680});
-    await page.locator(".device-identity").waitFor();
+    await bothNames(identity,"Home server","workshop");
     assert.match(await text(), /workshop/);
     assert.doesNotMatch(await text(), /Top apps|CPU used/);
     await page.locator('[data-focus="switch-Next"]').click();
@@ -227,8 +283,15 @@ module.exports = async function testDevices(browser, setup) {
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await click("device-next");
     assert.match(await text(), /travel-macbook/);
+    await bothNames(card("long"),"Travel Mac","travel-macbook");
     assert.equal(await local.count(), 1, "this PC remains pinned on every page");
     await fit();
+    await card("long").click();
+    await page.setViewportSize({width:416,height:680});
+    await bothNames(identity,"Travel Mac","travel-macbook");
+    await esc();
+    await page.setViewportSize({width:416,height:244});
+    await compact.waitFor();
     await click("device-prev");
     assert.match(await text(), /workshop/);
     assert.equal(await page.evaluate(() => machines.peerReads), 3, "paging reuses existing readings");
@@ -294,6 +357,7 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await page.locator(".space-track.urgent").count(), 0, "swap is neutral");
   assert.equal(await page.locator(".space-track.tight").count(), 1);
   assert.equal(await page.locator(".device-tools").count(), 0);
+  if (!mac) await bothNames(identity,"Home server","workshop");
   await fit();
   await shot("devices-disk");
   for (let i = 0; i < 2; i++) {
@@ -435,6 +499,19 @@ module.exports = async function testDevices(browser, setup) {
       await page.setViewportSize({width:416,height:244});
       await page.clock.runFor(60000);
       assert.deepEqual(await calls(), [], "no polling after opening the linked widget");
+      // A click on the local icon works before there is a CPU sample.
+      await control("customize","this-computer").click();
+      await page.setViewportSize({width:416,height:680});
+      await chooseIcon("tablet","rose");
+      await page.evaluate(() => {display.theme = "light"; render();});
+      await fit();
+      await shot("devices-icon-light");
+      await page.evaluate(() => {display.theme = "dark"; render();});
+      await click("device-cancel");
+      await page.setViewportSize({width:416,height:244});
+      await compact.waitFor();
+      await iconShown(compact,list.localIcon || "desktop",list.localColor || "auto");
+      assert.deepEqual(await calls(), [], "opening or canceling the icon picker makes no background request");
       await click("device-check");
       await compact.waitFor();
     };
@@ -449,6 +526,8 @@ module.exports = async function testDevices(browser, setup) {
       await click("device-save");
     };
     const roster = () => page.evaluate(() => fixture.prefs.device_list);
+    const managed = id => page.locator(".roster-row").filter({has:control("rename",id)});
+    const editor = page.locator(".roster-editor");
 
     // A previously configured server is independent of the new, opt-in list.
     await openWidget({localName:"",peers:[]}, false);
@@ -468,13 +547,20 @@ module.exports = async function testDevices(browser, setup) {
     await key();
     assert.equal(await page.evaluate(() => machines.peerReads), 0, "no sharing and no selected peers stays local");
     await click("device-manage");
+    const beforeLocalEdit = await calls();
     await control("rename","this-computer").click();
+    await selectedIcon("auto","auto");
     await page.locator("#device-name").fill("x".repeat(33));
     await click("device-save");
     await page.getByText("Choose a name up to 32 characters.").waitFor();
     assert.equal((await roster()).localName,"");
     await page.locator("#device-name").fill("Studio PC");
+    await chooseIcon("laptop","blue");
+    await iconShown(editor,"laptop","blue");
+    assert.deepEqual(await calls(),beforeLocalEdit,"previewing an icon only changes the draft");
     await page.locator("#device-name").press("Enter");
+    await iconShown(managed("this-computer"),"laptop","blue");
+    assert.deepEqual(await calls(),[...beforeLocalEdit,"edit_device_list"],"one save updates both name and icon");
     await click("device-add");
     await control("pick","host").waitFor();
     await fit();
@@ -489,8 +575,12 @@ module.exports = async function testDevices(browser, setup) {
     await control("pick","host").click();
     await control("pick","mac").click();
     await esc();
-    await rename("mac","Editing desk");
+    await control("rename","mac").click();
+    await chooseIcon("laptop","violet");
+    await page.locator("#device-name").fill("Editing desk");
+    await click("device-save");
     await control("rename","mac").waitFor();
+    await iconShown(managed("mac"),"laptop","violet");
     await fit();
     await shot("devices-manage");
     const malicious = "<img src=x onerror=alert(1)>";
@@ -504,6 +594,8 @@ module.exports = async function testDevices(browser, setup) {
     await control("rename","mac").waitFor();
     const saved = await roster();
     assert.equal(saved.localName, "Studio PC");
+    assert.equal(saved.localIcon,"laptop");
+    assert.equal(saved.localColor,"blue");
     assert.equal(saved.peers.find(d => d.id === "mac").alias, malicious);
     assert.equal(await page.evaluate(() => machines.changes.length), 0, "list edits never change the server");
 
@@ -513,6 +605,9 @@ module.exports = async function testDevices(browser, setup) {
     assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity","get_devices"]);
     assert.match(await text(), /Studio PC/);
     assert.ok((await text()).includes(malicious));
+    await iconShown(card("this-computer"),"laptop","blue");
+    await iconShown(card("mac"),"laptop","violet");
+    await bothNames(card("mac"),malicious,"mac-studio");
     assert.equal(await page.locator("#app img[src=x]").count(), 0);
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false]);
     await page.evaluate(() => { machines.remote.error = "Server offline"; });
@@ -521,6 +616,12 @@ module.exports = async function testDevices(browser, setup) {
     assert.match(await page.locator('.fleet-device[data-id="host"]').innerText(), /Saved/);
     await fit();
     await expand();
+    await bothNames(row("mac"),malicious,"mac-studio");
+    await iconShown(row("mac"),"laptop","violet");
+    await row("mac").click();
+    await bothNames(identity,malicious,"mac-studio");
+    assert.equal(await page.locator("#app img[src=x]").count(), 0);
+    await esc();
     await key();
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true]);
     // Offline edits work from the local list. Removing the sync server's card
@@ -546,10 +647,60 @@ module.exports = async function testDevices(browser, setup) {
     await page.evaluate(() => {
       machines.unfiltered = true;
       machines.remote.error = machines.discoveryError = null;
+      // Another node now has the old short name. Only the ID carries the alias.
+      machines.remote.peers[0].name = "mac-studio";
+      machines.remote.peers[1].name = "studio-v2";
     });
     await key();
     assert.deepEqual(await page.locator(".device-row").evaluateAll(rows => rows.map(r => r.dataset.id)),
       ["this-computer","mac"]);
+    await bothNames(row("mac"),"Desk Mac","studio-v2");
+    assert.doesNotMatch(await row("mac").innerText(), /mac-studio/);
+    await row("mac").click();
+    await bothNames(identity,"Desk Mac","studio-v2");
+    const beforeEdit = await calls();
+    await control("rename","mac").click();
+    const field = page.locator("#device-name");
+    assert.equal(await field.inputValue(),"Desk Mac");
+    await selectedIcon("laptop","violet");
+    await iconShown(editor,"laptop","violet");
+    await fit();
+    await shot("devices-rename");
+    await field.fill("Never saved");
+    await chooseIcon("server","blue");
+    await iconShown(editor,"server","blue");
+    await esc();
+    await bothNames(identity,"Desk Mac","studio-v2");
+    await iconShown(identity,"laptop","violet");
+    await control("rename","mac").click();
+    await selectedIcon("laptop","violet");
+    await chooseIcon("auto","auto");
+    await click("device-cancel");
+    await bothNames(identity,"Desk Mac","studio-v2");
+    await iconShown(identity,"laptop","violet");
+    assert.deepEqual(await calls(),beforeEdit,"cancel and Escape keep this detail open without editing or refreshing");
+    await rename("mac","Workstation");
+    await bothNames(identity,"Workstation","studio-v2");
+    assert.equal((await roster()).peers.find(d => d.id === "mac").alias,"Workstation");
+    await rename("mac","");
+    assert.match(await identity.innerText(), /studio-v2/);
+    assert.doesNotMatch(await identity.innerText(), /Workstation|Desk Mac|mac-studio/);
+    assert.equal((await roster()).peers.find(d => d.id === "mac").alias,"");
+    await iconShown(identity,"laptop","violet");
+    assert.deepEqual(await calls(),[...beforeEdit,"edit_device_list","edit_device_list"],
+      "detail edits only update the local device list");
+    await control("rename","mac").click();
+    await chooseIcon("auto","auto");
+    await click("device-save");
+    await identity.waitFor();
+    const reset = await roster();
+    const peer = reset.peers.find(d => d.id === "mac");
+    assert.ok(!peer.icon && !peer.color,"reset removes both icon overrides");
+    assert.equal(reset.localIcon,"laptop");
+    assert.equal(reset.localColor,"blue","a remote reset leaves the laptop's choices intact");
+    assert.deepEqual(await calls(),[...beforeEdit,...Array(3).fill("edit_device_list")]);
+    await esc();
+    assert.match(await row("mac").innerText(), /studio-v2/);
     await click("device-manage");
     await click("device-add");
     await control("pick","host").click();

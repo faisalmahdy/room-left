@@ -42,13 +42,47 @@
 .roster-row { width: 100%; min-height: 56px; padding: 7px 0; gap: 7px }
 .roster-row:not([hidden]) ~ .roster-row { border-top: 1px solid var(--line) }
 .roster-row[hidden] { display: none }
-.roster-row > .ico { flex: none; width: 30px; height: 30px; padding: 6px; border-radius: var(--r2); color: var(--accent); background: var(--accent-soft) }
+.roster-row > .ico, .edit-symbol .ico, .node-reference .ico {
+  flex: none; width: 32px; height: 32px; padding: 6px; border-radius: var(--r2);
+  color: var(--accent); background: var(--accent-soft);
+}
+.edit-symbol { display: grid; flex: none; border-radius: var(--r2) }
+.edit-symbol:hover { box-shadow: 0 0 0 1px var(--accent) }
 .roster-name { flex: 1; margin: 0 2px }
 .roster-name b, .roster-name small { display: block; overflow-wrap: anywhere }
 .roster-name small { margin-top: 2px; font-size: 11.5px }
 .roster-row .remove:hover { color: var(--red) }
 .roster-row .fixed-label { color: var(--subtle); font-size: 11px }
 .roster-editor p { line-height: 1.5; font-size: 13px }
+.node-reference {
+  display: flex; align-items: center; gap: 9px; margin-bottom: 12px;
+  padding-bottom: 11px; border-bottom: 1px solid var(--line);
+}
+.node-reference .ico { width: 44px; height: 44px; padding: 9px; border-radius: var(--radius) }
+.node-reference b { display: block; overflow-wrap: anywhere; margin-top: 2px }
+.device-appearance { margin: 12px 0 }
+.appearance-label { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-bottom: 6px }
+.appearance-label small { font-size: 12px }
+.appearance-label button {
+  margin-left: auto; font-size: 12px; border-radius: var(--r2); padding: 4px 9px; color: var(--muted);
+}
+.icon-grid, .color-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px }
+.color-grid { grid-template-columns: repeat(6, 1fr) }
+.icon-grid button, .color-grid button {
+  display: grid; place-items: center; height: 37px; border-radius: var(--r2); color: var(--muted);
+}
+.icon-grid button { background: var(--well) }
+.icon-grid .ico { width: 20px; height: 20px }
+.device-appearance button:hover { background: var(--hover); color: var(--text) }
+.device-appearance button[aria-pressed=true] {
+  color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.color-grid span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--device-color) }
+.color-grid [aria-pressed=true] span::after {
+  content: ""; width: 8px; height: 4px; border: solid light-dark(white,#101116); border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.roster-editor .line { padding-top: 12px; border-top: 1px solid var(--line) }
 .roster-editor .action.remove { background: color-mix(in srgb,var(--red) 10%,transparent); color: var(--red) }
 .picker-tools { margin: 10px 0 12px }
 .picker-tools .action { color: var(--accent) }
@@ -91,8 +125,13 @@
 .fleet-device small { font-size: 11px; color: var(--muted) }
 .fleet-home .fleet-name > span + span b { font-size: 13.5px; padding-bottom: 2px }
 .fleet-name > small { flex: none; font-size: 10.5px }
+.fleet-name > span:not(.cpu-ring) { line-height: 15px }
+.fleet-name .node-name, .fleet-body .device-intro .node-name {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 10.5px; line-height: 13px; margin: 0;
+}
 .cpu-ring { flex: none; position: relative; display: grid; place-items: center; width: 44px; height: 44px }
-.cpu-ring svg { position: absolute; inset: 0; fill: none; stroke: var(--track); stroke-width: 3.5px; transform: rotate(-90deg) }
+.cpu-ring > svg:first-child { position: absolute; inset: 0; fill: none; stroke: var(--track); stroke-width: 3.5px; transform: rotate(-90deg) }
 .cpu-ring circle + circle { stroke: var(--fill); stroke-linecap: round }
 .cpu-ring.tight circle + circle { stroke: var(--low) }
 .cpu-ring.old circle + circle { stroke: var(--subtle) }
@@ -101,6 +140,8 @@
 .fleet-device .ico { color: var(--accent); width: 15px; height: 15px; flex: none }
 .fleet-device .critical { color: var(--amber) }
 .fleet-device.inactive .ico { color: var(--subtle) }
+.cpu-ring .ico.device-symbol { width: 21px; height: 21px; color: var(--accent) }
+.fleet-device .fleet-name .critical { width: 13px; height: 13px }
 .fleet-number { display: grid; color: var(--muted); line-height: 16px; gap: 2px; text-align: right }
 .fleet-amount { display:flex; align-items:baseline; justify-content:flex-end; gap:3px }
 .fleet-amount small { margin-right: auto }
@@ -216,15 +257,28 @@
 .device-others .device-row { padding: 10px 12px }
 .device-others .device-row + .device-row { border-top: 1px solid var(--line) }
 .device-title, .device-identity { display: flex; align-items: center; gap: 8px }
-.device-title > .ico:first-child, .device-identity .ico {
+.device-title > .ico:first-child, .device-identity > .ico {
   flex: none; color: var(--accent); background: var(--accent-soft); width: 32px; height: 32px;
   border-radius: var(--r2); padding: 7px;
 }
-.device-row.inactive .device-title > .ico:first-child { color: var(--muted); background: var(--well) }
-.device-title > span:first-of-type:not(.cpu-ring), .device-title > .cpu-ring + span, .device-identity b { flex: 1 }
+.device-row.inactive .device-title > .ico:first-child[data-device-color=auto] { color: var(--muted); background: var(--well) }
+[data-device-color=blue] { --device-color: light-dark(#2263ba,#8cbcff) }
+[data-device-color=violet] { --device-color: light-dark(#7847c2,#c4a1ff) }
+[data-device-color=rose] { --device-color: light-dark(#b42e68,#ff98bb) }
+[data-device-color=orange] { --device-color: light-dark(#b5530e,#ffb273) }
+[data-device-color=green] { --device-color: light-dark(#227846,#74dd9d) }
+[data-device-color=graphite] { --device-color: light-dark(#465366,#c1cad7) }
+:is(.roster-row,.device-identity,.node-reference,.device-title,.device-intro,.fleet-name,.setting) .ico.device-symbol:not([data-device-color=auto]) {
+  color: var(--device-color);
+}
+:is(.roster-row,.edit-symbol,.node-reference,.device-title) > .ico.device-symbol:not([data-device-color=auto]) {
+  background: color-mix(in srgb,var(--device-color) 12%,transparent);
+}
+.device-title > span:first-of-type:not(.cpu-ring), .device-title > .cpu-ring + span, .identity-name { flex: 1 }
 .device-title b, .device-title small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .device-title b { font-size: 13.5px }
 .device-title small { color: var(--subtle); font-size: 11.5px; margin-top: 1px }
+.device-title .node-name { color: var(--muted) }
 .device-title .next { margin-left: -2px }
 .device-badge, .device-warning, .space-card .line b {
   display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; flex: none;
@@ -247,6 +301,9 @@
 .device-empty { text-align: center; padding: 24px 12px }
 .device-identity { margin: 12px 2px 2px; gap: 9px }
 .device-identity b { font-size: 16px; letter-spacing: calc(-.2px * var(--tight)); overflow-wrap: anywhere }
+.identity-name .node-name { margin-top: 2px; line-height: 1.35; overflow-wrap: anywhere }
+.device-identity [data-act=device-rename] { color: var(--accent); background: var(--accent-soft) }
+.device-identity [data-act=device-rename] .ico { width: 15px; height: 15px }
 .device-picker { flex: none; display: flex; align-items: center; color: var(--muted); font-size: 12px; font-weight: 600; border: 1px solid var(--line); border-radius: var(--r2) }
 .device-picker button:first-child { transform: rotate(180deg) }
 .device-picker button { width: 28px; height: 28px }
