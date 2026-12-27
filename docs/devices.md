@@ -4,7 +4,7 @@ Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
 the list. Use [Room Left 0.8.1 for Windows](../README.md#get-started-on-windows),
-the [Android 0.3.1 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
+the [Android 0.3.2 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -15,7 +15,7 @@ the [Android 0.3.1 preview](../android/README.md) or a [macOS source build](../R
 
 1. For this computer alone, open **Devices** and choose **Check now**. It works offline and needs no AI account.
 2. For several devices, [set up or upgrade one Linux server](#linux-server).
-   The server supplies its own local readings automatically.
+   The server measures its own capacity when a viewer requests it.
 3. On Windows or Mac, open **Devices → Tailscale and sharing** using the
    network icon at the top. Choose that Linux machine. Connecting lets you
    view the data. To let your other devices see this machine, enable
@@ -39,7 +39,8 @@ The root URL works too. Keep this address private. You can bookmark it or
 add it to the home screen. No app installation, password or API key is needed.
 
 The read-only page shows available and used RAM, each drive, swap, warning
-levels and timestamps. It checks for new data every ten seconds while visible.
+levels and timestamps. Select **Refresh** for a snapshot, or turn on **Auto-refresh**
+for checks every ten seconds while visible. Your browser remembers this choice.
 Leaving the page clears the displayed readings and pauses requests. A browser
 can view the latest reports but cannot collect the phone or computer's own
 capacity. To add readings from that device, follow the steps below.
@@ -53,8 +54,8 @@ capacity. To add readings from that device, follow the steps below.
 Use a trusted single-user Linux host with Python 3.10+, systemd user services,
 Tailscale, MagicDNS and HTTPS. Run one of the following commands at the
 repository root as the regular user, without sudo. For the bundled installer,
-download [RoomLeft-Server-0.3.1.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh)
-and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.1.sh`.
+download [RoomLeft-Server-0.3.2.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh)
+and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.2.sh`.
 
 **Already running the Room Left service for Android?** Upgrade as the original
 user. This backs up the managed server code when it changes, preserves your
@@ -100,7 +101,7 @@ This includes time in the tray or menu bar. Quitting stops uploads. Disconnect o
 off the sharing switch to stop future uploads. A server change requires a
 new opt-in.
 
-**Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Reporter.pyz) to the
+**Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
 name. The desktop can copy the command for you.
@@ -119,17 +120,17 @@ To package the standalone reporter and installer, use
 
 ```sh
 python3 -I android/server/bundle.py --reporter RoomLeft-Reporter.pyz
-python3 -I android/server/bundle.py RoomLeft-Server-0.3.1.sh
+python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh
 ```
 
 ## Phones and tablets
 
 - **Android 8+** on ARM64 or x86-64. Install the [current preview APK](../android/README.md#install-on-your-phone).
   Open **Devices**, choose **Connect server** if necessary, and enter the
-  copied address. Turn on **Share this phone’s capacity** for RAM and internal
-  storage. Readings refresh every 12 seconds in the foreground. When automatic
-  sync is enabled, Android can also upload with the existing 15-minute job.
-  Battery management can delay it. Keep the app open for live readings.
+  copied address. Tap **Check now** to see RAM and storage. To send a reading
+  to other devices, enable **Share this phone’s capacity** and tap **Check now**
+  again. [Automatic device updates](../android/README.md#refresh-settings) are optional.
+  The **Room Left · Phone** widget’s refresh is always local.
 - **iPhone and iPad** on iOS or iPadOS 16+. [Build and sign the companion in
   Xcode](../ios/README.md). Connect to the same server. **Share RAM** is
   optional and runs every 12 seconds in the foreground. Disk space appears

@@ -73,6 +73,49 @@ class WidgetTest {
         else -> listOf(this)
     }
 
+    @Test fun phoneWidgetStaysLocalAndOnlyReplaysTheLastCheck() {
+        val sample = DeviceSample(now, Capacity(12L shl 30, 3L shl 30),
+            listOf(Disk("Internal", "Storage", Capacity(256L shl 30, 32L shl 30, 36L shl 30), false)))
+        PhoneWidget.record(app, sample)
+        assertNull(PhoneWidget.saved(app))
+        val manager = AppWidgetManager.getInstance(app)
+        val launcher = shadowOf(manager)
+        val ids = launcher.createWidgets(PhoneWidget::class.java, R.layout.phone_widget, 2)
+        assertNull(PhoneWidget.saved(app))
+        val empty = launcher.getViewFor(ids.first())
+        assertEquals("Check now", empty.findViewById<TextView>(R.id.phone_check).text)
+        assertEquals(View.GONE, empty.findViewById<View>(R.id.widget_subtitle).visibility)
+        empty.performClick()
+        assertEquals(DevicesActivity::class.java.name, shadowOf(app).nextStartedActivity.component?.className)
+        empty.findViewById<View>(R.id.phone_check).performClick()
+        val check = shadowOf(app).broadcastIntents.last { it.component?.className == PhoneWidget::class.java.name }
+        PhoneWidget().onReceive(app, check)
+        assertNotNull(PhoneWidget.saved(app))
+        assertEquals(0L, Store.synced(app))
+        PhoneWidget.record(app, sample)
+        PhoneWidget().onUpdate(app, manager, ids)
+        assertEquals(sample, PhoneWidget.saved(app))
+        for (id in ids) {
+            val root = launcher.getViewFor(id)
+            assertEquals("RAM free · 25%", root.findViewById<TextView>(R.id.phone_ram_label).text)
+            assertEquals("3.0 GiB", root.findViewById<TextView>(R.id.phone_ram_value).text)
+            assertEquals("32.0 GiB", root.findViewById<TextView>(R.id.phone_disk_value).text)
+            assertTrue(root.findViewById<TextView>(R.id.widget_subtitle).text.toString().contains("9:41"))
+        }
+        for (mode in listOf(WidgetMode.LIGHT, WidgetMode.DARK)) {
+            Store.setWidgetAppearance(app, WidgetAppearance(mode))
+            assertEquals(sample, PhoneWidget.saved(app))
+            val root = launcher.getViewFor(ids.first())
+            assertEquals(mode == WidgetMode.DARK, Color.red(backgroundColor(root)) < 100)
+            for (w in listOf(180, 300)) {
+                measureAndDraw(root, w, 110, "phone-${mode.name}-$w")
+                assertTrue(root.children().filterIsInstance<TextView>().all { it.layout.getEllipsisCount(0) == 0 })
+            }
+        }
+        PhoneWidget().onDisabled(app)
+        assertNull(PhoneWidget.saved(app))
+    }
+
     @Test fun responsiveLayoutsFitAndKeepOrder() {
         val views = RoomWidget.layouts(app, readings, now)
         val square = render(views, 180, 168, "square")

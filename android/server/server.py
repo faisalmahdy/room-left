@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sys
 import threading
+import time
 
 # The service runs python3 -I so it cannot accidentally import from the current directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,12 +31,30 @@ def dashboard():
 
 
 PAGE, POLICY = dashboard()
+REFRESH_WAIT = 3
+REFRESH_COOLDOWN = 30
+
+
+def automatic_mode(root):
+    # Older managed units used scheduled checks and have no refresh-mode file.
+    path = root / "refresh-mode"
+    try:
+        mode = path.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        return True
+    if mode not in ("automatic", "manual"):
+        raise SystemExit("Choose --manual or --automatic when upgrading Room Left.")
+    return mode == "automatic"
 
 
 class Readings:
-    def __init__(self, providers, state):
+    def __init__(self, providers, state, *, automatic=True):
         self.state = state
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
+        self.automatic = automatic and bool(providers)
+        self.running = set()
+        self.blocked = set()
+        self.next_refresh = 0
         self.rows = {name: {"error": "pending"} for name in providers}
         self.labels = {}
         self.homes = {}
@@ -82,25 +101,58 @@ class Readings:
             self.rows[name] = row
         return row.get("error")
 
+    def start(self, stop):
+        if self.automatic:
+            with self.lock:
+                self._launch(stop)
+
+    def _launch(self, stop):
+        # Register the whole batch before exposing its status to another request.
+        for name in self.rows.keys() - self.blocked:
+            self.running.add(name)
+            try:
+                threading.Thread(target=self.watch, args=(name, stop), daemon=True).start()
+            except RuntimeError:
+                self.running.remove(name)
+                self.rows[name] = {"error": "failed"}
+
     def watch(self, name, stop):
-        while not stop.is_set():
+        # A manual check has no repeat timer. Automatic checks retain per-slot backoff.
+        while True:
             try:
                 error = self.update(name)
             except Exception:
                 # In particular, do not retry on failure to write a pause marker.
                 with self.lock:
                     self.rows[name] = {"error": "failed"}
+                    self.blocked.add(name)
+                error = "spent"
+            with self.lock:
+                self.running.discard(name)
+                if not self.running:
+                    self.next_refresh = time.monotonic() + REFRESH_COOLDOWN
+                    self.lock.notify_all()
+            if error == "spent" or stop is None:
                 return
-            if error == "spent":
+            if stop.wait(1800 if error in ("missing", "signed_out", "choose_workspace") else 300):
                 return
-            stop.wait(1800 if error in ("missing", "signed_out", "choose_workspace") else 300)
+            with self.lock:
+                self.running.add(name)
+
+    def refresh(self):
+        with self.lock:
+            if not self.automatic and not self.running and time.monotonic() >= self.next_refresh:
+                self._launch(None)
+            self.lock.wait_for(lambda: not self.running, timeout=REFRESH_WAIT)
+            return self.payload(), 202 if self.running else 200
 
     def payload(self):
         with self.lock:
             providers = {name: {**row, "label": self.labels[name]} if name in self.labels else row
                          for name, row in self.rows.items()}
             # Keep the wire schema independent of the installed reader version.
-            return json.dumps({"version": 1, "serverVersion": check.VERSION, "providers": providers},
+            return json.dumps({"version": 1, "serverVersion": check.VERSION, "providers": providers,
+                               "automatic": self.automatic, "refreshInProgress": bool(self.running)},
                               allow_nan=False, separators=(",", ":")).encode()
 
 
@@ -118,8 +170,8 @@ class Usage(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, body, *, html=False):
-        self.send_response(200)
+    def reply(self, body, status=200, *, html=False):
+        self.send_response(status)
         self.send_header("Cache-Control", "private, no-store")
         self.send_header("Content-Type", "text/html; charset=utf-8" if html else "application/json")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -156,7 +208,21 @@ class Usage(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def devices(self, upload):
+    def do_POST(self):
+        if not self.owner_request():
+            return self.send_error(403)
+        if self.path != "/v1/usage/refresh" or not self.fleet:
+            return self.send_error(404)
+        # A native app action only. No forms, browser fetches or request payloads.
+        if (self.headers.get_all("X-Room-Left-Refresh") != ["1"]
+                or any(key in self.headers for key in ("Origin", "Sec-Fetch-Site", "Cookie"))):
+            return self.send_error(403)
+        if (self.headers.get_all("Content-Length") != ["0"] or
+                "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers):
+            return self.send_error(400)
+        self.devices(refresh=True)
+
+    def devices(self, upload=False, *, refresh=False):
         # Only the HTTPS proxy can identify a device. Reject multiple addresses,
         # forwarded chains and client-supplied IDs, even for the right login.
         forwarded = self.headers.get_all("X-Forwarded-For", [])
@@ -164,6 +230,9 @@ class Usage(BaseHTTPRequestHandler):
                 or "," in forwarded[0]):
             return self.send_error(403)
         try:
+            if refresh:
+                self.fleet.authorize(forwarded[0])
+                return self.reply(*self.readings.refresh())
             if not upload:
                 if self.path in ("/", "/devices"):
                     self.fleet.authorize(forwarded[0])
@@ -206,14 +275,13 @@ def main():
         parser.error("Supply the owner login and a subset of " + ", ".join(check.COMMANDS))
     state = Path.home() / ".local/state/room-left"
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    readings = Readings(enabled, state)
+    readings = Readings(enabled, state, automatic=automatic_mode(Path(__file__).resolve().parent))
     fleet = capacity.Fleet(args.owner)
     handler = partial(Usage, owner=args.owner, readings=readings, fleet=fleet)
     stop = threading.Event()
     with ThreadingHTTPServer(("127.0.0.1", 38761), handler) as server:
         threading.Thread(target=fleet.cleanup, args=(stop,), daemon=True).start()
-        for provider in list(readings.rows):
-            threading.Thread(target=readings.watch, args=(provider, stop), daemon=True).start()
+        readings.start(stop)
         try:
             server.serve_forever()
         finally:

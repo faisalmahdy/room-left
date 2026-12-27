@@ -320,10 +320,21 @@ class RoomLeftTest {
     @Test fun schedulesAndCancelsPeriodicChecks() {
         save()
         val scheduler = app.getSystemService(JobScheduler::class.java)!!
+        assertFalse(Store.automatic(app))
+        assertFalse(Store.devicesAutomatic(app))
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        Store.setAutomatic(app, true)
         val job = scheduler.allPendingJobs.single()
         assertTrue(job.isPersisted)
         assertEquals(15 * MINUTE, job.intervalMillis)
         Store.setAutomatic(app, false)
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        Store.setDevicesAutomatic(app, true)
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        Store.setSharing(app, host, true)
+        assertEquals(1, scheduler.allPendingJobs.size)
+        assertFalse(Store.automatic(app))
+        Store.setSharing(app, host, false)
         assertTrue(scheduler.allPendingJobs.isEmpty())
     }
 

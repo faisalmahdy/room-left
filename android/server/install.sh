@@ -153,7 +153,21 @@ def with_higgsfield(content):
     return b"".join(lines)
 
 
-def upgrade(source, home, *, enable_higgsfield=False):
+def refresh_mode(root, refresh, *, new=False):
+    path = root / "refresh-mode"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise SystemExit("Check the Room Left refresh-mode file before upgrading.")
+    if refresh is None:
+        # Existing units without this setting have always used scheduled checks.
+        if not new and path.is_file() and path.read_bytes().strip() not in (b"automatic", b"manual"):
+            raise SystemExit("Choose --manual or --automatic when upgrading Room Left.")
+        if not new:
+            return {}
+        refresh = "manual"
+    return {path: (refresh + "\n").encode("ascii")}
+
+
+def upgrade(source, home, *, enable_higgsfield=False, refresh=None):
     """Replace only the managed reader. Leave the service unit, owner and proxy alone."""
     root = home / ".local/share/room-left"
     unit = home / ".config/systemd/user" / UNIT
@@ -164,11 +178,12 @@ def upgrade(source, home, *, enable_higgsfield=False):
             or any((root / name).is_symlink() for name in SOURCES)):
         raise SystemExit("No managed Room Left installation found. Use --devices-only or --providers for first setup.")
     updated = {root / name: (source / name).read_bytes() for name in SOURCES}
+    updated.update(refresh_mode(root, refresh))
     original = {file: file.read_bytes() if file.exists() else None for file in updated}
     for file, content in updated.items():
         if file.suffix == ".py":
             compile(content, str(file), "exec")
-        elif b"<script>" not in content or b"<style>" not in content:
+        elif file.suffix == ".html" and (b"<script>" not in content or b"<style>" not in content):
             raise SystemExit("The Room Left dashboard is incomplete.")
     if enable_higgsfield:
         # Include the env edit in the same private backup and rollback as the reader.
@@ -201,6 +216,8 @@ def upgrade(source, home, *, enable_higgsfield=False):
                 systemctl("restart", UNIT)
             raise SystemExit("Upgrade failed. Restored the previous Room Left files.") from None
     print("Room Left with Devices v1 is up to date. Existing connections are unchanged.")
+    if refresh:
+        print(f"Subscription refresh is {refresh}.")
     if enable_higgsfield:
         print("Higgsfield checks enabled. Sign in separately with the official Higgsfield CLI.")
     if active != "active":
@@ -208,7 +225,7 @@ def upgrade(source, home, *, enable_higgsfield=False):
     print("Add a subscription with python3 -I ~/.local/share/room-left/accounts.py add work Work")
 
 
-def install(source, home, providers):
+def install(source, home, providers, *, refresh=None):
     owner, address = identity(status())
     route = existing_route(status("serve"), address)
     root = home / ".local/share/room-left"
@@ -225,10 +242,11 @@ def install(source, home, providers):
     if local_bin not in path.split(":"):
         path += ":" + local_bin
     env = environment(owner, providers, path)
+    mode = refresh_mode(root, refresh, new=not managed)
     for name in ([] if providers == "none" else providers.split(",")):
         cli = PROVIDERS[name]
         if not shutil.which(cli, path=path):
-            print(f"{cli} is missing. Checks will retry after installation.", file=sys.stderr)
+            print(f"{cli} is missing. Install it before checking usage.", file=sys.stderr)
     files = {name: (source / name).read_bytes() for name in SOURCES}
     try:
         if not route:
@@ -248,6 +266,8 @@ def install(source, home, providers):
     unit.parent.mkdir(parents=True, exist_ok=True)
     write(unit, SERVICE.encode())
     write(root / "service.env", env)
+    for file, content in mode.items():
+        write(file, content)
     for name, content in files.items():
         write(root / name, content)
     systemctl("daemon-reload")
@@ -261,6 +281,8 @@ def install(source, home, providers):
             raise SystemExit("Could not verify private HTTPS. Check tailscale serve status.")
     print("Room Left starts at sign-in. For unattended reboots, ask your administrator "
           "to enable user lingering if needed.", file=sys.stderr)
+    if providers != "none" and mode:
+        print(f"Subscription refresh is {refresh or 'manual'}.", file=sys.stderr)
     print(address)
 
 
@@ -270,6 +292,11 @@ def main():
     mode.add_argument("--providers", help="Choose from " + ",".join(PROVIDERS))
     mode.add_argument("--devices-only", action="store_true", help="Track devices without starting any AI tools")
     mode.add_argument("--upgrade", action="store_true", help="Update a managed server in place")
+    refresh = parser.add_mutually_exclusive_group()
+    refresh.add_argument("--manual", dest="refresh", action="store_const", const="manual",
+                         help="Check subscriptions on request from Android 0.3.2+ (default on first setup)")
+    refresh.add_argument("--automatic", dest="refresh", action="store_const", const="automatic",
+                         help="Schedule subscription checks on the server every five minutes")
     parser.add_argument("--enable-higgsfield", action="store_true",
                         help="Add Higgsfield to an existing subscription server during --upgrade")
     args = parser.parse_args(sys.argv[2:])
@@ -286,9 +313,9 @@ def main():
     try:
         source = Path(sys.argv[1]).resolve().parent
         if args.upgrade:
-            upgrade(source, Path.home(), enable_higgsfield=args.enable_higgsfield)
+            upgrade(source, Path.home(), enable_higgsfield=args.enable_higgsfield, refresh=args.refresh)
         else:
-            install(source, Path.home(), args.providers)
+            install(source, Path.home(), args.providers, refresh=args.refresh)
     except (ValueError, TypeError, AttributeError, KeyError):
         raise SystemExit("Could not verify the Tailscale configuration. Check its status.") from None
     except OSError:

@@ -4,7 +4,7 @@
 
 **[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
 
-**[Download Android 0.3.1 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Android-0.3.1-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/SHA256SUMS.txt)
+**[Download Android 0.3.2 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Android-0.3.2-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
@@ -50,9 +50,10 @@ Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
-The 0.3.1 preview adds **Subscription credits** for Higgsfield and **Devices**
-for memory and storage. Tap a quota to see its pace or **Hold my
-place** on a blocked account to save a private reminder on your phone.
+The 0.3.2 preview adds a **Phone** widget for available memory and storage.
+Keep it alongside your AI widget. Tap **Sync now** to check subscriptions or
+**Devices → Check now** to check capacity. [Choose separate refresh settings](android/README.md#refresh-settings)
+on the phone and Linux server. [Higgsfield credits](android/README.md#higgsfield-credits) remain available on the dashboard.
 
 Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
@@ -135,7 +136,7 @@ Credits have no quota window and do not affect the ready count. The desktop
 0.8.1 quota card also shows the balance beside the subscription controls.
 
 On Android, [connect Higgsfield on the Linux server](android/README.md#higgsfield-credits)
-with the 0.3.1 app and reader. **Subscription credits** shows the server’s
+with the 0.3.2 app and reader. **Subscription credits** shows the server’s
 balance even when your Windows laptop is off.
 
 ## Multiple subscriptions

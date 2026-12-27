@@ -1,12 +1,10 @@
 # Room Left for Android
 
-This preview pairs a native Android dashboard and home screen widget with a small Linux service. Your Windows laptop can be switched off. The service uses the accounts signed in **on the Linux host**. Each phone sync fetches a saved snapshot, so opening the app never starts an AI request.
+Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.1** · Track [Higgsfield credits](#higgsfield-credits) and see
-[available memory and storage](../docs/devices.md). Update the app and the
-Linux service to use these features. Existing connections carry over.
+**New in 0.3.2** · Place your AI and phone widgets side by side. Tap **Sync now** for quotas or **Devices → Check now** for RAM and storage. New installations start with [manual refresh](#refresh-settings).
 
-**[Download the Android 0.3.1 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Android-0.3.1-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/RoomLeft-Server-0.3.1.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.1-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.2 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Android-0.3.2-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/RoomLeft-Server-0.3.2.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.2-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -26,7 +24,7 @@ Choose **Explore sample readings** to try the dashboard offline. For live readin
   <img src="../docs/android-devices.png" width="320" alt="Devices preview showing a phone with low storage, the sharing switch and a Linux server">
 </p>
 
-- **Devices** shows this phone's RAM and internal storage even before setup. Connect your own Tailscale server to view other devices. **Share this phone’s capacity** starts off. Enabling it sends readings every 12 seconds while Room Left is active and with the existing background job if automatic sync is enabled. Android may delay background updates. You can open **Apps** or **Storage settings** on this phone.
+- **Devices** shows this phone's available memory and internal storage. Tap a device for details. Open Android’s Apps or Storage settings for a closer look. Other devices’ running apps stay private.
 - **Overview** counts accounts with usable quotas. Tap a warning to jump to that subscription. The boats represent accounts and the tide rises with the average remaining allowance. Greyed-out readings may have changed since the last check.
 - **Next 24h** lists upcoming resets and expiring reset credits in the phone’s local time. Tap an event to open the account or **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
 - **History** opens the selected quota. The mark on each bar and the dashed line in the chart show an even pace. For exhausted quotas the bar shows how much of the quota window has passed. Tap another quota to compare.
@@ -48,10 +46,10 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 sh android/server/install.sh --providers codex,claude,grok,antigravity
 ```
 
-   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.1.sh`.
+   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.2.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
-4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
+4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect and sync**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
 
 ## Higgsfield credits
 
@@ -66,7 +64,27 @@ The upgrade adds Higgsfield to the enabled providers, backs up changed files and
 
 Tap **Sync now** on Android. **Subscription credits** shows the plan when recognized, remaining credits and the time of the server check. If you have several workspaces, select one in the CLI. Room Left reads only the selected or sole workspace. The server sends no workspace names, IDs or credentials to Android. Higgsfield has no quota window, so its balance stays out of the ready count, forecasts and widget.
 
-After a sign-in or workspace change, run `systemctl --user restart room-left.service` for an immediate check. A saved balance is marked **Saved** when a check fails or gets old. Signing out, losing the CLI or needing to select a workspace clears that balance on the next successful sync with the server.
+After a sign-in or workspace change, tap **Sync now** in manual mode. On an automatic server, restart the service to check immediately. A saved balance is marked **Saved** when a check fails or gets old. Signing out, losing the CLI or needing to select a workspace clears that balance on the next successful sync with the server.
+
+## Refresh settings
+
+In **Settings → Refresh**, set subscription and device updates separately. Both switches start off. A saved subscription preference carries over. Turning off both cancels the phone's background sync job.
+
+- **Sync now** requests a check from a manual 0.3.2 server. Simultaneous requests and taps within 30 seconds of completion share a result. Older servers and hosts in automatic mode supply their latest snapshot.
+- **Auto-refresh subscriptions** requests updates on open, every five minutes while visible and about every 15 minutes in the background. Android may delay background jobs. This switch can trigger checks even when the server has no schedule of its own.
+- **Devices → Check now** checks this phone and your connected server. The phone shares capacity only with **Share this phone’s capacity** enabled. **Auto-refresh devices** updates the Devices screen every 12 seconds. With sharing also on, the phone reports while the main app is visible and during Android’s periodic job. Device checks never call subscription providers.
+
+A new Linux installation waits for Android requests. Upgrading with `--upgrade` alone keeps the existing mode. Version 0.3.1 checked automatically. To switch modes on a managed server, run one of these commands as the original user.
+
+```sh
+# Wait for requests from Android 0.3.2 or later
+sh android/server/install.sh --upgrade --manual
+
+# Alternatively, let the host check subscriptions every five minutes
+sh android/server/install.sh --upgrade --automatic
+```
+
+For fully manual operation, turn both phone switches off and select `--manual` on the host. Update the APK before switching the host to manual. Older clients can read snapshots but cannot start a check.
 
 ## Multiple subscriptions
 
@@ -134,25 +152,31 @@ new slot for a different subscription.
 
 The server uses one private working directory at `~/.local/state/room-left/claude-work` for Claude checks to avoid creating a new project on every check. Existing Claude project records are left alone.
 
-Only enable tools you trust and have tested. On Linux, the Claude Console balance and manually synced Claude reset tickets from Windows are unavailable. Missing or signed-out CLIs show setup guidance and retry in 30 minutes. After a new sign-in or installation, restart the user service for an immediate check. If the CLI directory has changed, rerun the installer to refresh its PATH.
+Only enable tools you trust and have tested. On Linux, the Claude Console balance and manually synced Claude reset tickets from Windows are unavailable. In automatic mode, missing or signed-out tools retry in 30 minutes. In manual mode, tap **Sync now** after signing in. If the CLI directory has changed, rerun the installer to refresh its PATH.
 
-- The host checks subscriptions independently every five minutes. A reported model turn, cost or token use pauses only the affected account across restarts. After verifying the CLI’s usage command is free, remove its pause file from `~/.local/state/room-left` and restart the service. For example, `claude.paused` belongs to the primary Claude login and `claude-work.paused` to its work profile.
-- Android requests a background sync every 15 minutes. [Android schedules periodic jobs](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)) and may delay them during sleep or battery saving. With automatic sync enabled, the dashboard also syncs on open and every five minutes while visible. **Sync now** fetches the server’s last check. **Settings** can pause phone updates or clear this phone’s readings. Server checks continue until stopped on the host.
+- A reported model turn, cost or token use pauses only the affected account across restarts. After verifying the CLI’s usage command is free, remove its pause file from `~/.local/state/room-left` and restart the service. For example, `claude.paused` belongs to the primary Claude login and `claude-work.paused` to its work profile.
 - The dashboard shows when each provider was checked. Readings older than 15 minutes and failed checks do not count as ready. Expired quotas disappear on refresh.
 
 ## Home screen widget
+
+Choose **Add widget** or use the launcher widget picker. **Room Left · Phone** shows this phone’s free RAM and storage. Tap **Check now** on the widget to check just this phone, or tap the body to open Devices. The widget keeps the latest local counters and time until you remove its last copy.
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/phone_widget_preview.png" width="320" alt="Phone widget with sample free memory and storage">
+  <img src="app/src/main/res/drawable-night-nodpi/phone_widget_preview.png" width="320" alt="Phone widget in dark glass">
+</p>
 
 Tap **Style** at the top of the dashboard or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 
 Long-press the widget and drag its edges to change the layout. A short strip or narrow square shows each logo and the percentage remaining. A wider card adds the update time. Make it taller to see names and then the limiting quotas and reset times. Tap the widget to open Room Left.
 
-Claude shows the **weekly allowance for all models** in the widget and the dashboard’s **Widget view**. If the weekly reading is unavailable or expired, Claude shows a dash until the next valid reading. **All quotas** keeps the session and individual models such as Fable visible. To use the lowest active Claude limit again, turn off **Settings → Claude weekly limit** and tap **Save and sync**.
+Claude shows the **weekly allowance for all models** in the widget and the dashboard’s **Widget view**. If the weekly reading is unavailable or expired, Claude shows a dash until the next valid reading. **All quotas** keeps the session and individual models such as Fable visible. To use the lowest active Claude limit again, turn off **Settings → Claude weekly limit** and tap **Save**.
 
 Other providers show their lowest unexpired allowance. Amber means 30% or less and coral means 10% or less. A dash means no active reading. A grey clock marks saved data that could not be refreshed or is over 15 minutes old. The shared time reflects the oldest reading shown. Balances and reset credits stay inside the app.
 
 ## Privacy and removal
 
-The host binds to `127.0.0.1:38761` only. Keep this a trusted single-user machine because local processes can also reach loopback. Use only the installed Serve route. Never expose the port with Funnel or another proxy. Room Left checks the exact Tailscale login header. The subscription endpoint `GET /v1/usage` filters provider responses, caches them in memory and omits raw command output. The phone saves normalized subscription readings and connection settings in app-private storage with backups disabled. The preview is locally signed with the Android development key. Do not distribute a private build containing your server name.
+The host binds to `127.0.0.1:38761` only. Keep this a trusted single-user machine because local processes can also reach loopback. Use only the installed Serve route. Never expose the port with Funnel or another proxy. Room Left checks the exact Tailscale login header. The subscription endpoint `GET /v1/usage` filters provider responses, caches them in memory and omits raw command output. A separate `POST /v1/usage/refresh` from a verified same-owner peer can start a check in manual mode. The phone saves normalized subscription readings and connection settings in app-private storage with backups disabled. The preview is locally signed with the Android development key. Do not distribute a private build containing your server name.
 
 The current service also checks the HTTPS proxy's source address against Tailscale for the [private browser dashboard](../docs/devices.md#view-from-a-browser), `GET /v1/capacity` and `PUT /v1/capacity`. The server assigns the device and timestamp. It keeps the latest capacity sample per reporting device in memory for up to a day. Turning sharing off stops uploads. Changing or disconnecting the server resets consent. See [data and privacy](../docs/devices.md#data-and-privacy) for details.
 

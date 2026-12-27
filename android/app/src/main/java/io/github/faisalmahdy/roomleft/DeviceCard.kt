@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import java.util.Locale
@@ -74,15 +75,20 @@ internal fun gib(bytes: Long): String {
 
 private enum class Metric { RAM, DISK, SWAP }
 
+internal fun DeviceSample.lowCapacity() =
+    memory?.low(disk = false) == true || disks.any { it.space.low(disk = true) }
+
+private fun Context.capacityColor(space: Capacity, live: Boolean, kind: Metric) = when {
+    !live -> dim
+    kind == Metric.SWAP || !space.low(disk = kind == Metric.DISK) -> ink
+    space.critical -> coral
+    else -> low
+}
+
 private fun Context.metric(title: String, space: Capacity, live: Boolean, kind: Metric): View {
     val box = column()
     val warning = live && kind != Metric.SWAP && space.low(disk = kind == Metric.DISK)
-    val color = when {
-        !live -> dim
-        warning && space.critical -> coral
-        warning -> low
-        else -> ink
-    }
+    val color = capacityColor(space, live, kind)
     val label = text(title, 15, if (live) ink else dim, true)
     val value = text(gib(space.available) + " available", 14, color, true)
     if (stackLabels) {
@@ -106,6 +112,76 @@ private fun Context.metric(title: String, space: Capacity, live: Boolean, kind: 
     return box
 }
 
+/** Same three-quarter dial as the desktop widget. Keep the percentage as accessible text. */
+@android.annotation.SuppressLint("ViewConstructor")
+private class SpaceDial(context: Context, percent: Int, private val fill: Int) : FrameLayout(context) {
+    private val track = context.palette.track
+    private val sweep = percent * 2.7f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 6f
+    }
+
+    init {
+        setWillNotDraw(false)
+        addView(context.text("$percent%", 17, context.ink, true).apply {
+            gravity = Gravity.CENTER
+        }, LayoutParams(FULL, FULL))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        val scale = height / 76f
+        canvas.translate((width - 84 * scale) / 2, 0f)
+        canvas.scale(scale, scale)
+        paint.color = track
+        canvas.drawArc(4f, 4f, 80f, 80f, 135f, 270f, false, paint)
+        paint.color = fill
+        if (sweep > 0) canvas.drawArc(4f, 4f, 80f, 80f, 135f, sweep, false, paint)
+        canvas.restore()
+    }
+}
+
+private fun Context.overview(sample: DeviceSample, live: Boolean, local: Boolean): View {
+    val stacked = stackLabels
+    val grid = if (stacked) column() else row()
+    fun cell(label: String, space: Capacity?, kind: Metric) {
+        val gap = if (grid.childCount == 0) 0 else 12
+        val box = if (stacked) grid.put(column(), top = gap)
+            else grid.put(column(), 0, WRAP, 1f, start = gap)
+        fun center(v: android.widget.TextView, margin: Int = 0) {
+            box.put(v.apply { gravity = Gravity.CENTER }, top = margin)
+        }
+        center(text(label, 13, dim, true))
+        if (space == null) {
+            center(text("Unavailable", 14, dim), 4)
+            return
+        }
+        val color = capacityColor(space, live, kind)
+        val fill = if (live && !space.low(kind == Metric.DISK)) palette.healthy else color
+        val size = gib(space.available)
+        if (local && !stacked) {
+            box.put(SpaceDial(this, space.availablePercent, fill), h = dp(76), top = 7)
+            center(text(size, 16, color, true), 2)
+        } else {
+            center(text(size + " · " + space.availablePercent + "%", 13, color, true), 3)
+            box.put(PaceBar(this, space.availablePercent, fill), h = dp(5), top = 6)
+        }
+    }
+    cell("RAM free", sample.memory, Metric.RAM)
+    // Choose the tightest volume by ratio before rounding to whole percentages.
+    val disk = sample.disks.minByOrNull { it.space.available.toDouble() / it.space.total }
+    val label = when {
+        local -> "Storage free"
+        disk == null -> "Disk free"
+        disk.name == "/" -> "Root free"
+        else -> disk.name + " free"
+    }
+    cell(label, disk?.space, Metric.DISK)
+    return grid
+}
+
 private fun String.platformLabel() = when (lowercase()) {
     "android" -> "Android"
     "ios" -> "iOS"
@@ -115,23 +191,17 @@ private fun String.platformLabel() = when (lowercase()) {
     else -> this
 }
 
-private fun age(now: Long, at: Long): String {
-    val elapsed = (now - at).coerceAtLeast(0)
-    return when {
-        elapsed < 1_000 -> "Just now"
-        elapsed < MINUTE -> (elapsed / 1_000).toString() + "s ago"
-        elapsed < 60 * MINUTE -> (elapsed / MINUTE).toString() + "m ago"
-        elapsed < 1440 * MINUTE -> (elapsed / (60 * MINUTE)).toString() + "h ago"
-        else -> (elapsed / (1440 * MINUTE)).toString() + "d ago"
-    }
-}
-
-internal fun Context.remoteCard(device: Device, serverTime: Long, hub: Boolean): View {
+internal fun Context.remoteCard(device: Device, serverTime: Long, hub: Boolean,
+                                expanded: Boolean = true, toggle: (() -> Unit)? = null): View {
     val status = device.status(serverTime)
+    // Manual snapshots can stay on screen. Clock times don't need periodic age updates.
+    val offset = System.currentTimeMillis() - serverTime
     val subtitle = listOfNotNull(device.os.platformLabel(), "Server".takeIf { hub },
-        device.sample?.let { age(serverTime, it.at) }).joinToString("  ·  ")
+        device.sample?.let { shortTime(offset + it.at) }).joinToString("  ·  ")
     val box = capacityCard(device.name, subtitle, status, device.sample,
-        phone = device.os.lowercase() in listOf("android", "ios"))
+        phone = device.os.lowercase() in listOf("android", "ios"), local = false,
+        expanded = expanded, toggle = toggle)
+    if (!expanded) return box
     if (device.sample == null) {
         val message = when {
             !device.online -> "No capacity reading available."
@@ -143,16 +213,17 @@ internal fun Context.remoteCard(device: Device, serverTime: Long, hub: Boolean):
         box.put(text(message, 14, dim), top = 12)
     }
     if (!device.online && device.lastSeen != null)
-        box.put(text("Last seen " + age(serverTime, device.lastSeen), 13, dim), top = 8)
+        box.put(text("Last seen " + shortTime(offset + device.lastSeen), 13, dim), top = 8)
     return box
 }
 
-internal fun Context.phoneCard(sample: DeviceSample): View {
+internal fun Context.phoneCard(sample: DeviceSample, fresh: Boolean = true,
+                               expanded: Boolean = true, toggle: (() -> Unit)? = null): View {
     val available = sample.memory != null || sample.disks.isNotEmpty()
-    val interval = resources.getQuantityString(R.plurals.capacity_phone,
-        CAPACITY_INTERVAL_SECONDS, CAPACITY_INTERVAL_SECONDS)
-    return capacityCard("This phone", interval,
-        if (available) DeviceStatus.LIVE else null, sample, phone = true).apply {
+    val state = if (!available) null else if (fresh) DeviceStatus.LIVE else DeviceStatus.STALE
+    return capacityCard("This phone", "Checked " + shortTime(sample.at), state, sample, phone = true,
+        local = true, expanded = expanded, toggle = toggle).apply {
+        if (!expanded) return@apply
         val tools = if (stackLabels) column() else row()
         put(tools, top = 12)
         val width = if (stackLabels) FULL else 0
@@ -176,22 +247,35 @@ private fun Context.openTool(action: String) {
 }
 
 private fun Context.capacityCard(name: String, detail: String, status: DeviceStatus?,
-                                 sample: DeviceSample?, phone: Boolean): LinearLayout {
-    val box = column().apply { background = shape(panel, 19, border); pad(15) }
-    val header = box.put(row())
-    header.put(DeviceIcon(this, phone, !phone), dp(28), dp(28))
+                                 sample: DeviceSample?, phone: Boolean, local: Boolean,
+                                 expanded: Boolean, toggle: (() -> Unit)?): LinearLayout {
+    val box = column().apply { background = shape(panel, 19, border); pad(14, 12) }
+    val summary = box.put(column())
+    val header = summary.put(row()).apply { minimumHeight = dp(48) }
+    header.put(DeviceIcon(this, phone, !phone), dp(24), dp(24))
     val identity = header.put(column(), 0, WRAP, 1f, start = 10)
     identity.put(text(name, 17, ink, true))
     identity.put(text(detail, 12, dim), top = 3)
-    val color = if (status == DeviceStatus.LIVE) mint else dim
-    val badge = text(status?.label ?: "Unavailable", 12, color, true).apply {
+    val live = status == DeviceStatus.LIVE
+    val warning = live && sample?.lowCapacity() == true
+    val color = if (!live) dim else if (warning) low else mint
+    val badge = text(if (warning) "Low" else status?.label ?: "Unavailable", 12, color, true).apply {
         pad(9, 5)
         background = shape((color and 0xffffff) or 0x18000000, 12)
     }
     if (stackLabels) identity.put(badge, WRAP, top = 6)
     else header.put(badge, WRAP, start = 6)
+    if (toggle != null) {
+        header.put(text(if (expanded) "−" else "+", 21, mint, true).apply {
+            contentDescription = if (expanded) "Hide details" else "Show details"
+        }, WRAP, start = 10)
+        summary.tap(toggle)
+    }
     if (sample == null) return box
-    val live = status == DeviceStatus.LIVE
+    if (!expanded) {
+        summary.put(overview(sample, live, local), top = 10)
+        return box
+    }
     box.put(sample.memory?.let { metric("RAM", it, live, Metric.RAM) }
         ?: text("RAM unavailable", 14, dim), top = 16)
     for (disk in sample.disks) {

@@ -35,10 +35,10 @@ class Install(unittest.TestCase):
             argv = ["-", str(script)]
             with patch.object(installer.sys, "argv", argv + ["--providers", "grok,higgsfield"]):
                 installer.main()
-                install.assert_called_once_with(script.parent, Path.home(), "grok,higgsfield")
+                install.assert_called_once_with(script.parent, Path.home(), "grok,higgsfield", refresh=None)
             with patch.object(installer.sys, "argv", argv + ["--upgrade", "--enable-higgsfield"]):
                 installer.main()
-                upgrade.assert_called_once_with(script.parent, Path.home(), enable_higgsfield=True)
+                upgrade.assert_called_once_with(script.parent, Path.home(), enable_higgsfield=True, refresh=None)
             for invalid in (["--devices-only", "--enable-higgsfield"],
                             ["--providers", "codex", "--enable-higgsfield"],
                             ["--providers", "higgsfield,higgsfield"]):
@@ -103,7 +103,62 @@ class Install(unittest.TestCase):
                 patch.object(installer.os, "geteuid", return_value=1000, create=True), \
                 patch.object(installer, "install") as install:
             installer.main()
-            install.assert_called_once_with(script.parent, Path.home(), "none")
+            install.assert_called_once_with(script.parent, Path.home(), "none", refresh=None)
+
+    def test_refresh_flags_are_exclusive(self):
+        with patch.object(installer.sys, "platform", "linux"), \
+                patch.object(installer.os, "geteuid", return_value=1000, create=True), \
+                patch.object(installer, "install") as install, \
+                patch.object(installer, "upgrade") as upgrade, \
+                contextlib.redirect_stderr(io.StringIO()):
+            argv = ["-", str(script)]
+            with patch.object(installer.sys, "argv", argv + ["--providers", "codex", "--automatic"]):
+                installer.main()
+                install.assert_called_once_with(script.parent, Path.home(), "codex", refresh="automatic")
+            with patch.object(installer.sys, "argv", argv + ["--upgrade", "--manual"]):
+                installer.main()
+                upgrade.assert_called_once_with(script.parent, Path.home(), enable_higgsfield=False, refresh="manual")
+            with patch.object(installer.sys, "argv", argv + ["--upgrade", "--manual", "--automatic"]), \
+                    self.assertRaises(SystemExit):
+                installer.main()
+
+    def test_switch_modes_without_changes_to_code_accounts_route_or_unit(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(installer, "run", return_value="active") as command, \
+                patch.object(installer, "wait_ready") as ready, \
+                contextlib.redirect_stdout(io.StringIO()):
+            home = Path(tmp)
+            root = home / ".local/share/room-left"
+            root.mkdir(parents=True)
+            unit = home / ".config/systemd/user" / installer.UNIT
+            unit.parent.mkdir(parents=True)
+            unit.write_bytes(installer.SERVICE.encode() + b"# retained\n")
+            env = root / "service.env"
+            env.write_bytes(b"ROOMLEFT_PROVIDERS=codex\n# retained\n")
+            for name in installer.SOURCES:
+                (root / name).write_bytes((script.parent / name).read_bytes())
+            path = root / "refresh-mode"
+            installer.upgrade(script.parent, home)
+            self.assertFalse(path.exists())  # Existing 0.3.1 schedule.
+            ready.assert_not_called()
+            installer.upgrade(script.parent, home, refresh="manual")
+            self.assertEqual(path.read_bytes(), b"manual\n")
+            if os.name == "posix":
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
+            for refresh in (None, "manual"):
+                installer.upgrade(script.parent, home, refresh=refresh)
+                self.assertEqual(path.read_bytes(), b"manual\n")
+            self.assertEqual(ready.call_count, 1)
+            ready.side_effect = SystemExit("failed")
+            with self.assertRaisesRegex(SystemExit, "Restored"):
+                installer.upgrade(script.parent, home, refresh="automatic")
+            self.assertEqual(path.read_bytes(), b"manual\n")
+            ready.side_effect = None
+            installer.upgrade(script.parent, home, refresh="automatic")
+            self.assertEqual(path.read_bytes(), b"automatic\n")
+            self.assertEqual(unit.read_bytes(), installer.SERVICE.encode() + b"# retained\n")
+            self.assertEqual(env.read_bytes(), b"ROOMLEFT_PROVIDERS=codex\n# retained\n")
+            self.assertTrue(all(c.args[:2] == ("systemctl", "--user") for c in command.call_args_list))
 
     def test_upgrade_preserves_provider_settings_and_routes_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as tmp, \
@@ -200,7 +255,11 @@ class Install(unittest.TestCase):
             env_patch.start()
             self.addCleanup(env_patch.stop)
             installer.install(script.parent, home, "codex,claude")
+            mode = home / ".local/share/room-left/refresh-mode"
+            self.assertEqual(mode.read_bytes(), b"manual\n")
+            mode.write_bytes(b"automatic\n")
             installer.install(script.parent, home, "grok")
+            self.assertEqual(mode.read_bytes(), b"automatic\n")
             self.assertEqual(out.getvalue(), (ADDRESS + "\n") * 2)
             self.assertNotIn(OWNER, err.getvalue())
             self.assertIn("grok is missing", err.getvalue())

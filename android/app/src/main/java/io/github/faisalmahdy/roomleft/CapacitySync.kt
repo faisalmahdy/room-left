@@ -106,7 +106,7 @@ internal class CapacitySync(
 ) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    private val next = Runnable { refresh() }
+    private val next = Runnable { if (Store.devicesAutomatic(app)) refresh() }
     @Volatile private var generation = 0
     private var task: Future<*>? = null
 
@@ -125,7 +125,7 @@ internal class CapacitySync(
     }
 
     fun periodic(host: String, done: () -> Unit) {
-        if (!Store.automatic(app) || !Store.sharing(app, host)) return done()
+        if (!Store.devicesAutomatic(app) || !Store.sharing(app, host)) return done()
         request(host, done)
     }
 
@@ -133,10 +133,11 @@ internal class CapacitySync(
         val ticket = generation
         val started = SystemClock.elapsedRealtime()
         fun current() = generation == ticket && Store.capacityHost(app) == host
-        fun canSend() = current() && Store.sharing(app, host) && (jobDone == null || Store.automatic(app))
+        fun canSend() = current() && Store.sharing(app, host) && (jobDone == null || Store.devicesAutomatic(app))
         task = worker.submit {
             val phone = sample(app)
             if (local != null) main.post { if (current()) local.invoke(phone) }
+            if (current()) PhoneWidget.record(app, phone)
             var issue: CapacityIssue? = null
             var feed: Devices? = null
             var uploaded: Boolean? = null
@@ -161,8 +162,9 @@ internal class CapacitySync(
                 if (generation != ticket) return@post
                 task = null
                 if (jobDone != null) jobDone()
-                else {
-                    if (current()) updated(CapacityUpdate(feed, issue, uploaded, receivedAt))
+                else if (current()) {
+                    updated(CapacityUpdate(feed, issue, uploaded, receivedAt))
+                    if (!Store.devicesAutomatic(app)) return@post
                     val elapsed = SystemClock.elapsedRealtime() - started
                     main.postDelayed(next, (CAPACITY_INTERVAL_SECONDS * 1000L - elapsed).coerceAtLeast(1_000))
                 }

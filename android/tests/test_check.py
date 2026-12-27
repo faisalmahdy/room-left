@@ -43,11 +43,11 @@ print('Starting up', flush=True)
 print('{"id":9,"result":{"accountId":"private"}}', flush=True)
 print('{"id":1,"result":{}}', flush=True)
 if "jsonrpc" in init:
-    assert init["params"]["_meta"]["clientVersion"] == "0.3.1"
+    assert init["params"]["_meta"]["clientVersion"] == "0.3.2"
     assert not init["params"]["clientCapabilities"]["terminal"]
     assert json.loads(input()) == {"id":2,"jsonrpc":"2.0","method":"_x.ai/billing","params":{}}
 else:
-    assert init["params"]["clientInfo"]["version"] == "0.3.1"
+    assert init["params"]["clientInfo"]["version"] == "0.3.2"
     assert json.loads(input()) == {"method":"initialized"}
     assert json.loads(input()) == {"id":2,"method":"account/rateLimits/read"}
 print('{"method":"notification","params":{"private":true}}', flush=True)

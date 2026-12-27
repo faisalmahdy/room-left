@@ -3,6 +3,7 @@ package io.github.faisalmahdy.roomleft
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.widget.RemoteViews
@@ -58,14 +59,17 @@ internal class WidgetPalette(private val context: Context, style: WidgetAppearan
     }
 
     // Draw only once for all sizes. The preview uses the editor's pending selection.
-    fun dial(reading: Reading, percent: Int?, stale: Boolean): (RemoteViews) -> Unit {
-        fun draw(c: RoomPalette) = context.widgetDial(reading.id, percent, stale, reading.accountNumber, c)
+    fun dial(reading: Reading, percent: Int?, stale: Boolean) = image(R.id.widget_logo) {
+        context.widgetDial(reading.id, percent, stale, reading.accountNumber, it)
+    }
+
+    fun image(id: Int, draw: (RoomPalette) -> Bitmap): (RemoteViews) -> Unit {
         if (Build.VERSION.SDK_INT >= 31 && followSystem) {
             val day = Icon.createWithBitmap(draw(light))
             val night = Icon.createWithBitmap(draw(dark))
-            return { it.setIcon(R.id.widget_logo, "setImageIcon", day, night) }
+            return { it.setIcon(id, "setImageIcon", day, night) }
         }
         val bitmap = draw(current)
-        return { it.setImageViewBitmap(R.id.widget_logo, bitmap) }
+        return { it.setImageViewBitmap(id, bitmap) }
     }
 }

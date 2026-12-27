@@ -29,8 +29,11 @@ class RoomWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            RESET, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> refresh(context)
+            RESET, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> refresh(context)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                SyncJob.schedule(context)
+                refresh(context)
+            }
             else -> super.onReceive(context, intent)
         }
     }

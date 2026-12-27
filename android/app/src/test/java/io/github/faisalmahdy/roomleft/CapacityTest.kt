@@ -234,6 +234,7 @@ class CapacityTest {
 
     @Test fun refreshIsSerialStopsOnPauseAndRechecksConsentBeforeWriting() {
         Store.connect(app, host)
+        Store.setDevicesAutomatic(app, true)
         val worker = PausedExecutorService()
         val calls = mutableListOf<Probe>()
         var revoke = false
@@ -268,6 +269,38 @@ class CapacityTest {
         assertEquals(2, local)
         assertEquals(2, updates.size)
         assertFalse(worker.hasQueuedTasks())
+        worker.shutdown()
+    }
+
+    @Test fun checkNowTakesOneSnapshotAndNeverFollowsTheSubscriptionSchedule() {
+        Store.connect(app, host)
+        Store.setAutomatic(app, true)
+        Store.setSharing(app, host, true)
+        assertFalse(Store.devicesAutomatic(app))
+        val worker = PausedExecutorService()
+        val calls = mutableListOf<Probe>()
+        val client = CapacityClient { url ->
+            Probe(url, if (calls.size % 2 == 0) 200 else 204).also { calls.add(it) }
+        }
+        var local = 0
+        val sync = CapacitySync(app, { local++ }, {}, client, { syntheticPhone() }, worker)
+        fun once() {
+            sync.refresh()
+            assertEquals(1, worker.runAll())
+            main.idle()
+        }
+        once()
+        main.idleFor(5, TimeUnit.MINUTES)
+        assertFalse(worker.hasQueuedTasks())
+        Store.setDevicesAutomatic(app, true)
+        once()
+        // A callback that was queued in automatic mode must respect a later opt-out.
+        Store.setDevicesAutomatic(app, false)
+        main.idleFor(1, TimeUnit.MINUTES)
+        assertFalse(worker.hasQueuedTasks())
+        assertEquals(2, local)
+        assertEquals(listOf("GET", "PUT", "GET", "PUT"), calls.map { it.requestMethod })
+        sync.stop()
         worker.shutdown()
     }
 
@@ -323,7 +356,7 @@ class CapacityTest {
         Store.setAutomatic(app, false)
         run()
         assertTrue(calls.isEmpty())
-        Store.setAutomatic(app, true)
+        Store.setDevicesAutomatic(app, true)
         assertEquals(1, app.getSystemService(JobScheduler::class.java).allPendingJobs.size)
         run()
         run()

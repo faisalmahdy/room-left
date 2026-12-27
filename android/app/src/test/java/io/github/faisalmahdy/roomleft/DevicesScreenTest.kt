@@ -30,6 +30,11 @@ class DevicesScreenTest {
         (0 until childCount).flatMap { getChildAt(it).flatten() } else emptyList()
     private fun View.labels() = flatten().filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE }
     private fun View.values() = labels().map { it.text.toString() }
+    private fun View.toggleCard(title: String) {
+        var view: View = labels().single { it.text == title }
+        while (!view.isClickable) view = view.parent as View
+        assertTrue(view.performClick())
+    }
 
     @Test fun localActionsOpenOnlySystemSettings() {
         val phone = app.phoneCard(syntheticPhone())
@@ -64,7 +69,8 @@ class DevicesScreenTest {
         val stale = rows.devices.single { it.id == "pc" }
         assertTrue(app.remoteCard(stale, rows.generatedAt, false).labels()
             .none { it.currentTextColor == app.low || it.currentTextColor == app.coral })
-        assertTrue(card("offline").containsAll(listOf("Offline", "Storage unavailable", "Last seen 1m ago")))
+        assertTrue(card("offline").containsAll(listOf("Offline", "Storage unavailable")))
+        assertTrue(card("offline").any { it.startsWith("Last seen ") })
         assertTrue("Awaiting" in card("mac"))
         assertTrue("Swap" in card("server"))
         assertTrue("10.0 GiB reserved" in card("server"))
@@ -89,6 +95,23 @@ class DevicesScreenTest {
         main.pause().stop().destroy()
     }
 
+    @Test fun compactCardsShowTheFullestDriveAndOnlyWarnOnCurrentReadings() {
+        val data = decodeDevices(FEED)
+        val peer = data.devices.first()
+        val sample = requireNotNull(peer.sample)
+        val extra = Disk("/data", "ext4", Capacity(256L shl 30, 4L shl 30), false)
+        val host = peer.copy(sample = sample.copy(disks = sample.disks + extra))
+        val fresh = app.remoteCard(host, data.generatedAt, true, expanded = false).values()
+        assertTrue(fresh.containsAll(listOf("/data free", "4.0 GiB · 2%", "Low")))
+        assertFalse("Swap" in fresh)
+        val stale = app.remoteCard(host, data.generatedAt + 1, true, expanded = false).values()
+        assertTrue("Stale" in stale)
+        assertFalse("Low" in stale)
+        val old = app.phoneCard(syntheticPhone(), fresh = false, expanded = false).values()
+        assertTrue("Stale" in old)
+        assertFalse("Low" in old)
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w320dp-h700dp-xxhdpi")
     fun narrowPhoneStacksLargeMonospaceValuesWithoutClipping() {
@@ -100,8 +123,10 @@ class DevicesScreenTest {
                 pad(16)
                 put(app.devicesLink {})
                 put(app.phoneCard(syntheticPhone()), top = 12)
+                put(app.phoneCard(syntheticPhone(), expanded = false), top = 12)
                 val data = decodeDevices(FEED)
                 put(app.remoteCard(data.devices.first(), data.generatedAt, true), top = 12)
+                put(app.remoteCard(data.devices.first(), data.generatedAt, true, expanded = false), top = 12)
             }
             body.measure(View.MeasureSpec.makeMeasureSpec(app.dp(320), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -129,11 +154,18 @@ class DevicesScreenTest {
             val controller = Robolectric.buildActivity(DevicesActivity::class.java).create()
             val activity = controller.get()
             var changes = 0
-            val screen = DevicesScreen(activity, {}) { changes++ }
+            var checks = 0
+            val screen = DevicesScreen(activity, {}, { checks++ }) { changes++ }
             val root = screen.root
             activity.dashboardContent(root)
             screen.connection()
-            screen.local(syntheticPhone())
+            assertEquals(0, checks)
+            root.labels().single { it.text == "Check now" }.performClick()
+            assertEquals(1, checks)
+            screen.busy(true)
+            assertFalse(root.labels().single { it.text == "Checking…" }.isEnabled)
+            screen.local(syntheticPhone().copy(at = System.currentTimeMillis()))
+            screen.update(CapacityUpdate(null, null, null))
             fun draw(name: String) {
                 val width = 1080
                 val height = 2340
@@ -149,8 +181,13 @@ class DevicesScreenTest {
                 assertTrue(root.labels().none { it.width == 0 && it.text.isNotBlank() })
             }
             draw("devices-local-" + mode.name.lowercase())
+            assertTrue(root.values().containsAll(listOf("Manual refresh", "Check now", "RAM free", "Storage free",
+                "38%", "7%", "3.0 GiB", "9.0 GiB", "Low")))
+            root.toggleCard("This phone")
+            draw("devices-local-detail-" + mode.name.lowercase())
             assertTrue(root.values().containsAll(listOf("Devices", "This phone", "RAM", "Internal storage",
                 "Low space", "3.0 GiB available", "9.0 GiB available", "Connect server")))
+            root.toggleCard("This phone")
             assertTrue(root.flatten().none { it is Switch })
             val host = syntheticHost()
             Store.connect(app, host)
@@ -158,8 +195,13 @@ class DevicesScreenTest {
             val data = decodeDevices(FEED.replace("55000", "95000"))
             screen.update(CapacityUpdate(data, null, null))
             draw("devices-" + mode.name.lowercase())
-            assertTrue(root.values().containsAll(listOf("home", "1 of 4 live  ·  Updates every 12 seconds")))
+            assertTrue(root.values().containsAll(listOf("home", "Live 1/4  ·  Low 0  ·  Offline 1")))
             assertFalse("my-phone" in root.values())
+            val peer = screen.getView(0, null, root)
+            assertFalse("Swap" in peer.values())
+            peer.toggleCard("home")
+            assertTrue("Swap" in screen.getView(0, null, root).values())
+            peer.toggleCard("home")
             val toggle = root.flatten().filterIsInstance<Switch>().single()
             assertFalse(toggle.isChecked)
             assertTrue(toggle.isEnabled)
@@ -174,7 +216,14 @@ class DevicesScreenTest {
             assertEquals(2, changes)
             screen.update(CapacityUpdate(data, null, null))
             shadowOf(Looper.getMainLooper()).idleFor(41, TimeUnit.SECONDS)
-            assertTrue("0 of 4 live  ·  Updates every 12 seconds" in root.values())
+            assertTrue("Live 0/4  ·  Low 0  ·  Offline 1" in root.values())
+            assertEquals(1, checks)
+            screen.pause()
+            Store.setDevicesAutomatic(app, true)
+            screen.connection()
+            assertTrue("Every 12 seconds" in root.values())
+            Store.setDevicesAutomatic(app, false)
+            screen.connection()
             val list = root.flatten().filterIsInstance<ListView>().single()
             list.setSelection(1)
             draw("devices-peers-" + mode.name.lowercase())

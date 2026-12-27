@@ -44,7 +44,12 @@ module.exports = async function testDeviceWeb(browser) {
   });
   await page.clock.install({time:new Date(now)});
   await page.goto(origin + "/devices");
+  await page.clock.runFor(21000);
+  assert.equal(calls.length, 0, "manual by default, including on load");
+  await page.locator("#refresh").click();
   await page.locator(".card.live").first().waitFor();
+  await page.clock.runFor(11000);
+  assert.equal(calls.length, 1, "manual refresh runs just once");
   const fit = async () => {
     const overflow = await page.evaluate(() => [...document.querySelectorAll("body,.tabs button,article,.row,.identity,.metric")]
       .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.tagName + node.className));
@@ -88,7 +93,10 @@ module.exports = async function testDeviceWeb(browser) {
   assert.equal(await page.locator(".card.live").count(),0);
   assert.equal(await page.locator(".card.past").count(),2);
   online = true;
+  const attempts = calls.length;
   await page.clock.runFor(10500);
+  assert.equal(calls.length, attempts, "manual mode never retries after failure");
+  await page.locator("#auto").check();
   await page.locator(".card.live").first().waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   assert.equal(await page.locator("article").count(),0);
@@ -98,6 +106,10 @@ module.exports = async function testDeviceWeb(browser) {
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   await page.locator(".card.live").first().waitFor();
   assert.ok(calls.length > prior);
+  await page.locator("#auto").uncheck();
+  const stopped = calls.length;
+  await page.clock.runFor(21000);
+  assert.equal(calls.length, stopped, "turning automatic refresh off stops polling");
   assert.deepEqual(errors,[]);
   await page.close();
   console.log("Read-only device dashboard tests passed.");

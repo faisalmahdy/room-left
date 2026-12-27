@@ -31,6 +31,8 @@ header { padding:22px 0; border-bottom:1px solid var(--line) }
 .brand { gap:10px; font-size:18px; font-weight:680; letter-spacing:-.6px }
 .brand svg { width:31px; height:31px }
 .tools { gap:14px }
+.cadence { display:flex; align-items:center; gap:7px; margin:0 0 16px; width:fit-content; min-height:32px; color:var(--muted); font-size:14px; cursor:pointer }
+.cadence input { margin:0; width:17px; height:17px; accent-color:var(--accent) }
 h1,h2,h3,p { margin:0 }
 h1 { font-size:clamp(27px,4vw,36px); font-weight:670; line-height:1.1; letter-spacing:-1.25px }
 h2, .label { font-size:12px; font-weight:650; letter-spacing:1px; text-transform:uppercase; color:var(--muted) }
@@ -126,7 +128,7 @@ footer { padding-top:17px; max-width:86ch; font-size:12px; line-height:1.65 }
         <path d="M7 19c7 5 12-7 18-2v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#60dcbe"/></svg>
       Room Left
     </div>
-    <div class="tools"><span id="updated">Connecting…</span>
+    <div class="tools"><span id="updated">Manual</span>
       <button id="refresh" aria-label="Refresh readings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg><span>Refresh</span></button>
     </div>
   </header>
@@ -139,6 +141,7 @@ footer { padding-top:17px; max-width:86ch; font-size:12px; line-height:1.65 }
       <button data-filter="offline" aria-pressed="false">Offline<span></span></button>
     </div>
   </div>
+  <label class="cadence"><input type="checkbox" id="auto" autocomplete="off">Auto-refresh every 10 seconds</label>
   <noscript>Enable JavaScript to see this dashboard.</noscript>
   <div id="problem" role="status" hidden></div>
   <p id="empty" hidden></p>
@@ -148,7 +151,7 @@ footer { padding-top:17px; max-width:86ch; font-size:12px; line-height:1.65 }
   <details>
     <summary>How to add a device</summary>
     <p>Open Devices in Room Left on the device, choose this server and enable sharing.
-      For Android, iPhone or iPad, use <code id="address"></code>. Keep the mobile app open.
+      For Android, iPhone or iPad, use <code id="address"></code>. On Android, choose Check now to share a reading.
       iPhone and iPad share RAM only.</p>
     <p>On Mac or Linux without the app, run the following from the folder with the reporter.</p>
     <p><code id="command"></code></p>
@@ -156,11 +159,13 @@ footer { padding-top:17px; max-width:86ch; font-size:12px; line-height:1.65 }
   </details>
   <footer>Bars show space left. Low means 10% or less RAM or 15% or less storage available.
     Only online devices with a reading from the last 45 seconds count as live.
-    The page refreshes every 10 seconds while visible.</footer>
+    Automatic updates pause while this tab is hidden.</footer>
 </main>
 <script>
 "use strict";
 const byId = id => document.getElementById(id);
+const auto = byId("auto");
+try { auto.checked = localStorage.getItem("roomleft.devices.auto") === "1"; } catch {}
 const tabs = [...document.querySelectorAll("[data-filter]")];
 const types = {macOS:"macOS", windows:"Windows", iOS:"iOS", linux:"Linux", android:"Android"};
 let filter = "all", feed, received, failed = false, request, timer;
@@ -275,21 +280,25 @@ function draw() {
   byId("waiting").replaceChildren(...waiting.map(card));
   byId("waiting-title").hidden = !waiting.length;
   byId("waiting-title").textContent = filter === "offline" ? "Offline devices" : "No readings yet";
-  byId("empty").hidden = !feed || !!visible.length;
-  byId("empty").textContent = filter === "offline" ? "No offline devices." :
+  byId("empty").hidden = failed || !!visible.length;
+  byId("empty").textContent = !feed ? (request ? "Checking devices…" : "Select Refresh to check memory and disk space.") :
+    filter === "offline" ? "No offline devices." :
     filter === "low" && rows.some(match.live) ? "No low readings on live devices." : "No live readings yet.";
   byId("problem").hidden = !failed;
-  byId("problem").textContent = failed ? "Readings unavailable. Check Tailscale and the server. Retrying automatically." : "";
+  byId("problem").textContent = failed ? "Readings unavailable. Check Tailscale and the server." +
+    (auto.checked ? " Retrying automatically." : "") : "";
   byId("connection").textContent = feed
     ? `Via ${feed.devices.find(d => d.id === feed.selfId).name} · Private Tailscale connection`
     : "Private Tailscale connection";
-  byId("updated").textContent = failed ? "Disconnected" : feed ? "Updated " + ago(elapsed) : "Connecting…";
+  byId("updated").textContent = failed ? "Disconnected" : feed ? "Updated " + ago(elapsed) :
+    request ? "Checking…" : "Manual";
 }
 async function refresh() {
   if (request || document.hidden) return;
   const task = request = new AbortController();
   const timeout = setTimeout(() => task.abort(), 7000);
   byId("refresh").disabled = true;
+  if (!feed) draw();
   try {
     const res = await fetch("/v1/capacity", {cache:"no-store",credentials:"omit",
       mode:"same-origin",redirect:"error",signal:task.signal});
@@ -325,15 +334,21 @@ function pause() {
 }
 function resume() {
   if (timer || document.hidden) return;
-  refresh();
+  if (auto.checked) refresh();
+  else draw();
   let ticks = 0;
   timer = setInterval(() => {
-    if (++ticks % 2 === 0) refresh();
+    if (auto.checked && ++ticks % 2 === 0) refresh();
     if (feed) draw();
   },5000);
 }
 for (const tab of tabs) tab.addEventListener("click", () => { filter = tab.dataset.filter; draw(); });
 byId("refresh").addEventListener("click", refresh);
+auto.addEventListener("change", () => {
+  try { localStorage.setItem("roomleft.devices.auto", auto.checked ? "1" : "0"); } catch {}
+  if (auto.checked) refresh();
+  else draw();
+});
 byId("address").textContent = location.host;
 byId("command").textContent = "python3 -I RoomLeft-Reporter.pyz " + location.hostname.split(".")[0];
 document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());

@@ -1,17 +1,11 @@
 <resources>
     <string name="app_name">Room Left</string>
-    <string name="automatic_sync">Automatic sync</string>
+    <string name="automatic_sync">Auto-refresh subscriptions</string>
+    <string name="automatic_devices">Auto-refresh devices</string>
     <string name="capacity_connect">Connect a Room Left server to see your other devices. No AI account is needed.</string>
     <string name="capacity_share">Share this phone’s capacity</string>
     <string name="capacity_checking">Checking other devices…</string>
-    <plurals name="capacity_summary">
-        <item quantity="one">"%1$d of %2$d live  ·  Updates every %3$d second"</item>
-        <item quantity="other">"%1$d of %2$d live  ·  Updates every %3$d seconds"</item>
-    </plurals>
-    <plurals name="capacity_phone">
-        <item quantity="one">"Android  ·  Every %1$d second"</item>
-        <item quantity="other">"Android  ·  Every %1$d seconds"</item>
-    </plurals>
+    <string name="capacity_summary">"Live %1$d/%2$d  ·  Low %3$d  ·  Offline %4$d"</string>
     <string name="claude_weekly">Claude weekly limit</string>
     <string name="claude_weekly_hint">Show each Claude account’s weekly limit for all models in the widget and Widget view. Turn off to show each account’s lowest limit.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">

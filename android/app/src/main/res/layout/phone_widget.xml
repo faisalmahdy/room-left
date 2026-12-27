@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingBottom="8dp"
+    tools:ignore="Overdraw">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@null"
+            android:src="@drawable/tide" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/widget_title"
+                style="@style/PhoneWidgetText"
+                android:autoSizeMaxTextSize="15sp"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/phone_widget_title"
+                android:textColor="@color/widget_text" />
+            <TextView
+                android:id="@+id/widget_subtitle"
+                style="@style/PhoneWidgetText"
+                android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/phone_check"
+            style="@style/PhoneWidgetText"
+            android:layout_width="68dp"
+            android:layout_height="match_parent"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:paddingHorizontal="5dp"
+            android:text="@string/phone_widget_check"
+            android:textColor="@color/widget_mint" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="14dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/phone_ram_label"
+                style="@style/PhoneWidgetText"
+                android:text="@string/phone_widget_memory" />
+            <TextView
+                android:id="@+id/phone_ram_value"
+                style="@style/PhoneWidgetText.Value" />
+            <ImageView
+                android:id="@+id/phone_ram_bar"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginTop="4dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/phone_disk_label"
+                style="@style/PhoneWidgetText"
+                android:text="@string/phone_widget_disk" />
+            <TextView
+                android:id="@+id/phone_disk_value"
+                style="@style/PhoneWidgetText.Value" />
+            <ImageView
+                android:id="@+id/phone_disk_bar"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginTop="4dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

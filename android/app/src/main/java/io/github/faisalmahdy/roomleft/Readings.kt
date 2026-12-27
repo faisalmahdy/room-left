@@ -87,6 +87,9 @@ object Store {
     fun host(context: Context) = prefs(context).getString("host", "").orEmpty()
     fun error(context: Context) = prefs(context).getString("error", null)
     fun serverVersion(context: Context) = prefs(context).getString("serverVersion", null)
+    internal fun serverAutomatic(context: Context): Boolean? = prefs(context).let {
+        if (it.contains("serverAuto")) it.getBoolean("serverAuto", false) else null
+    }
     fun synced(context: Context) = prefs(context).getLong("synced", 0)
     internal fun higgsfield(context: Context): Higgsfield? {
         val saved = prefs(context).getString(HIGGSFIELD, null) ?: return null
@@ -110,6 +113,7 @@ object Store {
         appearance(context).edit().putString("widgetMode", style.mode.name)
             .putBoolean("widgetGlass", style.glass).also { style.palette.write(it) }.apply()
         RoomWidget.refresh(context)
+        PhoneWidget.redraw(context)
     }
 
     fun claudeWeekly(context: Context) = appearance(context).getBoolean("claudeWeekly", true)
@@ -118,7 +122,8 @@ object Store {
         appearance(context).edit().putBoolean("claudeWeekly", enabled).apply()
         RoomWidget.refresh(context)
     }
-    fun automatic(context: Context) = prefs(context).getBoolean("automatic", true)
+    fun automatic(context: Context) = prefs(context).getBoolean("automatic", false)
+    internal fun devicesAutomatic(context: Context) = prefs(context).getBoolean("devicesAutomatic", false)
     internal fun capacityHost(context: Context) = host(context).takeIf { normalize(it) == it }
 
     // Consent lives with the connection, so connect() clears it on disconnect or a host change.
@@ -126,7 +131,14 @@ object Store {
         target != null && target == capacityHost(context) && prefs(context).getBoolean("shareCapacity", false)
 
     internal fun setSharing(context: Context, target: String, enabled: Boolean) {
-        if (target == capacityHost(context)) prefs(context).edit().putBoolean("shareCapacity", enabled).apply()
+        if (target != capacityHost(context)) return
+        prefs(context).edit().putBoolean("shareCapacity", enabled).apply()
+        SyncJob.schedule(context)
+    }
+
+    internal fun setDevicesAutomatic(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("devicesAutomatic", on).apply()
+        SyncJob.schedule(context)
     }
 
     fun setAutomatic(context: Context, on: Boolean) {
@@ -245,11 +257,12 @@ object Store {
     }
 
     internal fun finish(context: Context, target: String, rows: Map<String, JSONObject>?,
-                        issue: String?, version: String? = null) {
+                        issue: String?, version: String? = null, serverAuto: Boolean? = null) {
         if (target != host(context) || target.isBlank()) return
         val saved = prefs(context)
         val edit = saved.edit().putString("error", issue)
         if (rows != null) {
+            if (serverAuto == null) edit.remove("serverAuto") else edit.putBoolean("serverAuto", serverAuto)
             edit.putLong("synced", System.currentTimeMillis()).putString("serverVersion", version)
                 .putBoolean("devicesOnly", rows.isEmpty())
             val balance = rows[HIGGSFIELD]

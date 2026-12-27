@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         dashboardBars()
         if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
             System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
-        if (!demo) capacity.refresh()
+        if (!demo && Store.devicesAutomatic(this)) capacity.refresh()
         handler.postDelayed(tick, MINUTE)
     }
 
@@ -210,7 +210,7 @@ class MainActivity : Activity() {
                 controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
                 for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
             }
-            if (!demo && list.isNotEmpty()) body.put(button("Add widget") { addWidget() }, top = 18)
+            if (!demo) body.put(button("Add widget") { addWidget() }, top = 18)
             val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
             body.put(text("Room Left  ${BuildConfig.VERSION_NAME}$version", 12, dim).apply {
                 gravity = Gravity.CENTER
@@ -413,13 +413,27 @@ class MainActivity : Activity() {
         form.put(text("Use the private HTTPS address printed by the Room Left server. Keep Tailscale connected.", 14, dim), top = 8)
         val original = Store.host(this)
         val field = form.put(serverField(original), top = 10)
+        form.put(text("Refresh", 16, ink, true), top = 18)
+        val serverMode = when (Store.serverAutomatic(this)) {
+            true -> "This server checks subscriptions every 5 minutes. Sync now fetches its latest readings."
+            false -> "This server checks subscriptions on request. Tap Sync now or enable phone updates."
+            null -> null
+        }
+        if (serverMode != null) form.put(text(serverMode, 13, dim), top = 6)
         val automatic = form.put(Switch(this).apply {
             setText(R.string.automatic_sync)
             setTextColor(ink)
             isChecked = Store.automatic(this@MainActivity)
             minimumHeight = dp(48)
         })
-        form.put(text("Check quotas and credits on open and every 15 minutes when Android allows. Scheduled sync includes this phone’s capacity if sharing is on in Devices.", 13, dim))
+        form.put(text("Check on open, every 5 minutes while visible and about every 15 minutes in the background. Leave off to use Sync now.", 13, dim))
+        val devices = form.put(Switch(this).apply {
+            setText(R.string.automatic_devices)
+            setTextColor(ink)
+            isChecked = Store.devicesAutomatic(this@MainActivity)
+            minimumHeight = dp(48)
+        }, top = 8)
+        form.put(text("Update Devices while open. If you share this phone, also send RAM and storage while Room Left is open and during Android’s background updates.", 13, dim))
         val weekly = form.put(Switch(this).apply {
             setText(R.string.claude_weekly)
             setTextColor(ink)
@@ -430,17 +444,18 @@ class MainActivity : Activity() {
         form.put(text("Multiple subscriptions", 16, ink, true), top = 18)
         form.put(text("Sign in to each Claude, Codex, Grok Build or Antigravity account on your Room Left server. Tap Sync now to see them here. Widget numbers match each app’s account cards.", 13, dim), top = 6)
         form.put(text("For Higgsfield credits, sign in to the official CLI and enable Higgsfield on your server.", 13, dim), top = 6)
-        form.put(button(if (original.isEmpty()) "Connect" else "Save and sync", true) {
+        form.put(button(if (original.isEmpty()) "Connect and sync" else "Save", true) {
             field.checkedHost()?.let { host ->
-                if (host != original) {
-                    expanded = null
-                    capacity.stop()
-                }
+                val startSync = host != original || automatic.isChecked && !Store.automatic(this)
+                if (host != original) expanded = null
+                capacity.stop()
                 Store.connect(this, host)
                 Store.setAutomatic(this, automatic.isChecked)
+                Store.setDevicesAutomatic(this, devices.isChecked)
                 Store.setClaudeWeekly(this, weekly.isChecked)
                 dialog?.dismiss()
-                sync()
+                if (devices.isChecked) capacity.refresh()
+                if (startSync) sync() else render()
             }
         }, top = 20)
         if (original.isNotEmpty()) form.put(button("Disconnect and clear readings") {
@@ -459,9 +474,16 @@ class MainActivity : Activity() {
     }
 
     private fun addWidget() {
+        dialog = alert().setTitle("Add a home screen widget")
+            .setItems(arrayOf("AI subscriptions", "Phone memory and storage")) { _, choice ->
+                pinWidget(if (choice == 0) RoomWidget::class.java else PhoneWidget::class.java)
+            }.show()
+    }
+
+    private fun pinWidget(provider: Class<*>) {
         val manager = AppWidgetManager.getInstance(this)
         if (!manager.isRequestPinAppWidgetSupported ||
-            !manager.requestPinAppWidget(ComponentName(this, RoomWidget::class.java), null, null))
+            !manager.requestPinAppWidget(ComponentName(this, provider), null, null))
             Toast.makeText(this, "Long-press the home screen, open Widgets and select Room Left.", Toast.LENGTH_LONG).show()
     }
 }
@@ -481,6 +503,7 @@ internal fun EditText.checkedHost() = Store.normalize(text.toString()).also {
 }
 
 internal fun explanation(key: String) = when (key) {
+    "checking" -> "The server is still checking subscriptions. Your saved readings are here. Try Sync now again shortly."
     "offline" -> "Server unavailable. Check Tailscale and the server address."
     "denied" -> "Use the same Tailscale account as the server owner."
     "certificate" -> "Couldn’t verify the HTTPS certificate. Check the server name."
