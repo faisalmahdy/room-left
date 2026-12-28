@@ -5,7 +5,7 @@ In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
 [0.9.5 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
-check capacity on your phone with the [Android 0.3.4 preview](../android/README.md).
+check capacity on your phone with the [Android 0.3.5 preview](../android/README.md).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -78,7 +78,11 @@ use their own full lists.
 
 ### Change a device's icon, color or name
 
-Customization requires Room Left 0.9.4+ on macOS or 0.9.2+ on Windows.
+**Android 0.3.5+** · Open **Devices** and tap the pencil on a device icon.
+The [Android editor](../android/README.md#customize-a-device) updates the dashboard,
+widget and picker on this phone. Each device keeps its original Tailscale identity.
+
+**macOS 0.9.4+ and Windows 0.9.2+** ·
 Open **Devices → My devices**. Click the icon or pencil beside **This Mac**,
 **This PC** or any saved device. You can also open the editor from a
 device’s details. Before the first reading, click your computer’s icon

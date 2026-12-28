@@ -43,7 +43,7 @@ class WidgetDevicesTest {
         assertEquals("server", selected.single().id)
         assertFalse(Store.prefs(app).all.values.joinToString().contains("ipad"))
         WidgetDevices.clearReadings(app)
-        assertEquals(WidgetPeer("server", "home"), selected.single())
+        assertEquals(WidgetPeer("server", "home", os = "linux"), selected.single())
         WidgetDevices.clear(app)
         assertTrue(selected.isEmpty())
         assertEquals(host, Store.capacityHost(app))
@@ -57,6 +57,21 @@ class WidgetDevicesTest {
         WidgetDevices.select(app, host, feed.copy(devices = listOf(pc)), received, listOf("pc"))
         assertEquals(tight, selected.single().disk)
         assertNull(selected.single().memory)
+    }
+
+    @Test fun upgrading034KeepsTheSameWidgetPeersAndReportsBeforeTheFirstCheck() {
+        WidgetDevices.select(app, host, feed, received, listOf("pc", "server"))
+        val original = selected
+        val prefs = Store.prefs(app)
+        val old = org.json.JSONObject(prefs.getString("widgetPeers", null)!!)
+        val peers = old.getJSONArray("peers")
+        for (i in 0 until peers.length()) peers.getJSONObject(i).remove("os")
+        prefs.edit().putString("widgetPeers", old.toString()).apply()
+        assertEquals(original.map { it.copy(os = "") }, selected)
+        assertTrue(DeviceStyles.save(app, "pc", host, DeviceStyle("Studio", "laptop", "blue")))
+        WidgetDevices.record(app, host, feed, received)
+        assertEquals(listOf("windows", "linux"), selected.map { it.os })
+        assertEquals("Studio", DeviceStyles.get(app, selected.first().id).alias)
     }
 
     @Test fun serverClockAndPickerDelayDoNotMakeAnOldReadingNew() {
@@ -73,7 +88,7 @@ class WidgetDevicesTest {
         WidgetDevices.record(app, host, feed, time)
         assertNull(selected.single().online)
         val expired = WidgetDevices.selected(app, System.currentTimeMillis() + 24 * 60 * MINUTE)
-        assertEquals(WidgetPeer("pc", "studio"), expired.single())
+        assertEquals(WidgetPeer("pc", "studio", os = "windows"), expired.single())
         assertFalse(Store.prefs(app).all.values.joinToString().contains("NTFS"))
     }
 
@@ -83,7 +98,7 @@ class WidgetDevicesTest {
         WidgetDevices.record(app, host, feed.copy(devices = listOf(pc.copy(name = "desktop"))), received)
         assertEquals("desktop", selected.single().name)
         WidgetDevices.record(app, host, feed.copy(devices = listOf(pc.copy(id = "different"))), received)
-        assertEquals(WidgetPeer("pc", "desktop"), selected.single())
+        assertEquals(WidgetPeer("pc", "desktop", os = "windows"), selected.single())
         WidgetDevices.select(app, host, null, received, emptyList())
         WidgetDevices.record(app, host, feed, received)
         assertTrue(selected.isEmpty())
@@ -95,7 +110,7 @@ class WidgetDevicesTest {
         for (at in listOf(now + 1, now - 24 * 60 * MINUTE, 0L)) {
             val bad = device.copy(sample = device.sample!!.copy(at = at))
             WidgetDevices.select(app, host, feed.copy(generatedAt = now, devices = listOf(bad)), received, listOf(device.id))
-            assertEquals(WidgetPeer(device.id, device.name, true), selected.single())
+            assertEquals(WidgetPeer(device.id, device.name, true, os = device.os), selected.single())
         }
     }
 
@@ -108,7 +123,7 @@ class WidgetDevicesTest {
         WidgetDevices.select(app, other, feed, received, listOf("mac"))
         WidgetDevices.record(app, host, null, received)
         WidgetDevices.select(app, host, feed, received, listOf("pc"))
-        assertEquals(WidgetPeer("mac", "laptop", true), selected.single())
+        assertEquals(WidgetPeer("mac", "laptop", true, os = "macOS"), selected.single())
         Store.connect(app, "")
         assertTrue(selected.isEmpty())
         Store.connect(app, host)

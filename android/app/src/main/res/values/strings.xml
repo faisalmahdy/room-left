@@ -6,6 +6,9 @@
     <string name="capacity_connect">Connect a Room Left server to see your other devices. No AI account is needed.</string>
     <string name="capacity_share">Share this phone’s capacity</string>
     <string name="capacity_checking">Checking other devices…</string>
+    <string name="device_name_count">%1$d / 32</string>
+    <string name="device_icon">"Icon  ·  %1$s"</string>
+    <string name="device_color">"Color  ·  %1$s"</string>
     <string name="capacity_summary">"Live %1$d/%2$d  ·  Low %3$d  ·  Offline %4$d"</string>
     <string name="claude_weekly">Claude weekly limit</string>
     <string name="claude_weekly_hint">Show each Claude account’s weekly limit for all models in the widget and Widget view. Turn off to show each account’s lowest limit.</string>

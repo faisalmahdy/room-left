@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** A null online flag means the last check could not confirm this device. */
 internal data class WidgetPeer(
     val id: String, val name: String, val online: Boolean? = null, val at: Long? = null,
-    val memory: Capacity? = null, val disk: Disk? = null
+    val memory: Capacity? = null, val disk: Disk? = null, val os: String = ""
 )
 
 /** Persist only chosen peers, in widget order. Store.connect clears this private
@@ -31,7 +31,7 @@ internal object WidgetDevices {
         val known = feed?.devices.orEmpty().associateBy { it.id }
         // An offline picker can remove or reorder choices but cannot invent new ones.
         val chosen = ids.distinct().mapNotNull { id ->
-            old[id] ?: known[id]?.let { WidgetPeer(it.id, it.name) }
+            old[id] ?: known[id]?.let { WidgetPeer(it.id, it.name, os = it.os) }
         }.take(LIMIT)
         val selection = saved.copy(peers = chosen)
         val next = if (feed == null) selection else selection.merge(feed, receivedAt)
@@ -55,7 +55,7 @@ internal object WidgetDevices {
     @Synchronized
     fun clearReadings(context: Context) {
         val host = Store.capacityHost(context) ?: return clear(context)
-        val choices = load(context).peers.map { WidgetPeer(it.id, it.name) }
+        val choices = load(context).peers.map { WidgetPeer(it.id, it.name, os = it.os) }
         if (choices.isNotEmpty()) save(context, host, Snapshot(peers = choices))
     }
 
@@ -71,9 +71,9 @@ internal object WidgetDevices {
             // A failed fetch may show a dated reading. A successful list without
             // this peer must discard the old report, even if a name is reused.
             if (feed == null) return@map previous.copy(online = null)
-            val device = reports[previous.id] ?: return@map WidgetPeer(previous.id, previous.name)
+            val device = reports[previous.id] ?: return@map WidgetPeer(previous.id, previous.name, os = previous.os)
             val sample = device.sample
-            val empty = WidgetPeer(device.id, device.name, device.online)
+            val empty = WidgetPeer(device.id, device.name, device.online, os = device.os)
             if (sample == null || sample.at !in 1..feed.generatedAt) return@map empty
             val at = checked - (feed.generatedAt - sample.at)
             if (at <= 0 || now - at >= DAY) return@map empty
@@ -93,7 +93,7 @@ internal object WidgetDevices {
         if (snapshot.peers.isEmpty()) return clear(context)
         val rows = JSONArray()
         for (peer in snapshot.peers) {
-            val row = JSONObject().put("id", peer.id).put("name", peer.name)
+            val row = JSONObject().put("id", peer.id).put("name", peer.name).put("os", peer.os)
                 .put("online", peer.online).put("at", peer.at).put("ram", peer.memory?.json())
             peer.disk?.let { disk ->
                 row.put("disk", disk.space.json().put("name", disk.name)
@@ -118,7 +118,8 @@ internal object WidgetDevices {
             val valid = checked in 1..now && now - checked < DAY
             val peers = List(rows.length()) { i ->
                 val row = rows.getJSONObject(i)
-                val choice = WidgetPeer(row.getString("id"), row.getString("name"))
+                // Android 0.3.4 saved no OS. The next manual check fills it in.
+                val choice = WidgetPeer(row.getString("id"), row.getString("name"), os = row.optString("os"))
                 val at = row.optLong("at")
                 if (!valid || at !in 1..checked || now - at >= DAY) {
                     if (row.has("at") || !valid && row.has("online")) expired = true

@@ -38,6 +38,30 @@ internal class DeviceWidgetLayout(
     // Reuse bitmaps between the launcher's size alternatives.
     private val ramBar = palette.image(R.id.phone_ram_bar) { meter(sample?.memory, false, it) }
     private val diskBar = palette.image(R.id.phone_disk_bar) { meter(storage, true, it) }
+    private val phone = DeviceStyles.get(context, null)
+    private val phoneIcon = if (phone.icon.isEmpty() && phone.color.isEmpty()) null else
+        symbol(R.id.phone_tide, phone, "android", 54)
+    private val visiblePeers = mutableMapOf<String, PeerImages>()
+
+    private fun symbol(id: Int, style: DeviceStyle, os: String, pixels: Int) = palette.image(id) {
+        val icon = style.icon.ifEmpty { DeviceSymbols.automatic(os) }
+        DeviceSymbols.bitmap(icon, DeviceSymbols.tint(style.color, it), pixels)
+    }
+
+    private inner class PeerImages(peer: WidgetPeer) {
+        val style = DeviceStyles.get(context, peer.id)
+        val recent = peer.online == true && peer.at != null && now - peer.at in 0..LIVE_FOR
+        val icon = symbol(R.id.peer_icon, style, peer.os, 45)
+        val ram = palette.image(R.id.peer_ram_bar) { meter(peer.memory, false, it, !recent) }
+        val disk = palette.image(R.id.peer_disk_bar) { meter(peer.disk?.space, true, it, !recent) }
+    }
+
+    private fun RemoteViews.identity(id: Int, style: DeviceStyle, original: String) {
+        val name = style.alias.ifEmpty { original }
+        setTextViewText(id, name)
+        setContentDescription(id, if (name == original) name else "$name, $original")
+        palette.text(this, id, R.color.widget_text)
+    }
 
     fun layouts(id: Int): Map<SizeF, RemoteViews> = buildMap {
         fun add(height: Int, count: Int, detail: Boolean = false) {
@@ -51,12 +75,15 @@ internal class DeviceWidgetLayout(
                 setOnClickPendingIntent(R.id.phone_check, refresh)
                 setTextViewText(R.id.phone_check, context.getString(
                     if (checking) R.string.phone_widget_checking else R.string.phone_widget_check))
-                palette.text(this, R.id.widget_title, R.color.widget_text)
+                identity(R.id.widget_title, phone, context.getString(R.string.phone_widget_title))
+                // Reapplying to an existing launcher view must also undo a previous icon.
+                show(R.id.phone_tide, true)
+                if (phoneIcon == null) setImageViewResource(R.id.phone_tide, R.drawable.tide)
+                else phoneIcon(this)
                 palette.text(this, R.id.widget_subtitle, R.color.widget_muted)
                 palette.text(this, R.id.phone_check, R.color.widget_mint)
                 palette.text(this, R.id.phone_next, R.color.widget_muted)
                 palette.text(this, R.id.phone_choose, R.color.widget_mint)
-                show(R.id.phone_tide, pages <= 1 || wide)
                 show(R.id.phone_next, pages > 1)
                 show(R.id.widget_subtitle, sample != null)
                 show(R.id.phone_choose, peers.isEmpty() && height >= 158)
@@ -141,7 +168,8 @@ internal class DeviceWidgetLayout(
 
     private fun peerRow(peer: WidgetPeer, compact: Boolean, wide: Boolean) =
         RemoteViews(context.packageName, R.layout.phone_peer).apply {
-            val recent = peer.online == true && peer.at != null && now - peer.at in 0..LIVE_FOR
+            val images = visiblePeers.getOrPut(peer.id) { PeerImages(peer) }
+            val recent = images.recent
             val stamp = when {
                 peer.online == false -> "Offline"
                 peer.at == null -> if (peer.online == true) "No report" else "Unavailable"
@@ -149,8 +177,8 @@ internal class DeviceWidgetLayout(
             }
             val pad = if (compact) 0 else context.dp(4)
             setViewPadding(R.id.peer_row, 0, pad, 0, pad)
-            setTextViewText(R.id.peer_name, peer.name)
-            palette.text(this, R.id.peer_name, R.color.widget_text)
+            identity(R.id.peer_name, images.style, peer.name)
+            images.icon(this)
             show(R.id.peer_stamp, !compact)
             setTextViewText(R.id.peer_stamp, stamp)
             palette.text(this, R.id.peer_stamp, R.color.widget_muted)
@@ -169,7 +197,7 @@ internal class DeviceWidgetLayout(
                         else -> "$label ${value.availablePercent}%"
                     })
                     palette.text(this, title, R.color.widget_muted)
-                    palette.image(bar) { meter(value, disk, it, !recent) }(this)
+                    if (disk) images.disk(this) else images.ram(this)
                 }
                 val reading = when {
                     compact && !recent -> when {
@@ -190,8 +218,10 @@ internal class DeviceWidgetLayout(
         }
 
     private fun meter(value: Capacity?, disk: Boolean, colors: RoomPalette, old: Boolean = false): Bitmap {
-        val bitmap = Bitmap.createBitmap(240, 8, Bitmap.Config.ARGB_8888)
+        // Keep dual day/night images small even when Android parcels all 14 sizes.
+        val bitmap = Bitmap.createBitmap(120, 4, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.scale(.5f, .5f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val fill = when {
             value == null || old -> colors.dim

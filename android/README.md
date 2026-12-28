@@ -2,9 +2,9 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.4** · Choose which computers to show in the [Devices widget](#devices-widget). See free RAM and storage on your phone and compare readings from your other devices. New installations start with [manual refresh](#refresh-settings).
+**New in 0.3.5** · [Customize the name, icon and color](#customize-a-device) of your phone and computers in the dashboard and [Devices widget](#devices-widget). New installations start with [manual refresh](#refresh-settings).
 
-**[Download the Android 0.3.4 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/RoomLeft-Android-0.3.4-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.5 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.5-preview/RoomLeft-Android-0.3.5-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.5-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -191,11 +191,25 @@ Tap **Check now** on the widget to check this phone and fetch the selected devic
 
 The bars show the percentage free. Each remote row highlights the drive with the lowest percentage free. Taller layouts can show how much free RAM and storage changed from the previous phone check. Tap the widget body for **Devices** and expand **This phone** for **Apps** or **Storage settings**.
 
-Device choices stay on this phone, separate from the dashboard list. Widget snapshots include only the selected peers’ names, IDs, status, timestamps, RAM and one drive. Room Left discards old remote readings after 24 hours when next loaded. Removing the last widget clears its readings. Changing or disconnecting the server clears the selection.
+Device choices stay on this phone, separate from the dashboard list. Widget snapshots include only the selected peers’ names, IDs, operating systems, status, timestamps, RAM and one drive. Room Left discards old remote readings after 24 hours when next loaded. Removing the last widget clears its readings. Changing or disconnecting the server clears the selection.
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/phone_widget_preview.png" width="320" alt="Devices widget with sample RAM and storage for a phone and selected computers">
   <img src="app/src/main/res/drawable-night-nodpi/phone_widget_preview.png" width="320" alt="Devices widget in dark glass">
+</p>
+
+### Customize a device
+
+1. Open **Devices** or tap the body of the Devices widget. Tap **Check now** to find computers that are not already listed.
+2. Tap a device icon with a pencil, or expand its card and tap **Edit name and icon**. You can also edit your phone and saved widget devices offline.
+3. Enter an optional display name of up to 32 characters. Pick one of 14 icons and six colors. Tap **Save changes** to update the dashboard, widget and device picker.
+
+The dashboard keeps each computer’s original Tailscale name under your nickname. **Auto** follows the device type and **Theme** follows your palette. **Reset** previews the original settings. Tap **Save changes** to apply them or **Cancel** to keep your last saved choices.
+
+These choices stay on this phone. Editing a name or icon never sends a report or changes a Tailscale device. Other computers and Windows nicknames are unaffected. Switching or disconnecting the server clears its device overrides and keeps this phone’s appearance.
+
+<p align="center">
+  <img src="../docs/android-device-editor.png" width="302" alt="Android device editor with a live preview, original Tailscale name, laptop icon and blue accent">
 </p>
 
 ### Widget style and subscriptions

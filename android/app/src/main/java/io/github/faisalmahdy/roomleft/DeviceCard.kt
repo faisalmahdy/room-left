@@ -19,7 +19,7 @@ internal fun Context.devicesLink(open: () -> Unit) = row().apply {
     background = shape(palette.soft, 16)
     minimumHeight = dp(56)
     pad(14, 8)
-    put(DeviceIcon(context, phone = true, monitor = true), dp(26), dp(26))
+    put(DevicesLogo(context), dp(26), dp(26))
     val title = text("Devices", 16, ink, true)
     val detail = text("RAM & storage", 13, dim)
     if (stackLabels) {
@@ -36,7 +36,7 @@ internal fun Context.devicesLink(open: () -> Unit) = row().apply {
 }
 
 @android.annotation.SuppressLint("ViewConstructor")
-private class DeviceIcon(context: Context, val phone: Boolean, val monitor: Boolean) : View(context) {
+private class DevicesLogo(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.mint
         style = Paint.Style.STROKE
@@ -46,23 +46,17 @@ private class DeviceIcon(context: Context, val phone: Boolean, val monitor: Bool
 
     override fun onDraw(canvas: Canvas) {
         canvas.scale(width / 28f, height / 28f)
-        if (monitor) {
-            canvas.drawRoundRect(2f, 4f, 26f, 20f, 2.5f, 2.5f, paint)
-            canvas.drawLine(14f, 20f, 14f, 24f, paint)
-            canvas.drawLine(9f, 24f, 19f, 24f, paint)
-        }
-        if (phone) {
-            if (monitor) canvas.translate(8f, 5f)
-            val end = if (monitor) 21f else 26f
-            val left = if (monitor) 10f else 7f
-            paint.style = Paint.Style.FILL
-            paint.color = if (monitor) context.night else context.panel
-            canvas.drawRoundRect(left, 2f, 28 - left, end, 2.5f, 2.5f, paint)
-            paint.style = Paint.Style.STROKE
-            paint.color = context.mint
-            canvas.drawRoundRect(left, 2f, 28 - left, end, 2.5f, 2.5f, paint)
-            canvas.drawLine(13f, end - 3f, 15f, end - 3f, paint)
-        }
+        canvas.drawRoundRect(2f, 4f, 26f, 20f, 2.5f, 2.5f, paint)
+        canvas.drawLine(14f, 20f, 14f, 24f, paint)
+        canvas.drawLine(9f, 24f, 19f, 24f, paint)
+        canvas.translate(8f, 5f)
+        paint.style = Paint.Style.FILL
+        paint.color = context.night
+        canvas.drawRoundRect(10f, 2f, 18f, 21f, 2.5f, 2.5f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = context.mint
+        canvas.drawRoundRect(10f, 2f, 18f, 21f, 2.5f, 2.5f, paint)
+        canvas.drawLine(13f, 18f, 15f, 18f, paint)
     }
 }
 
@@ -192,15 +186,15 @@ private fun String.platformLabel() = when (lowercase()) {
 }
 
 internal fun Context.remoteCard(device: Device, serverTime: Long, hub: Boolean,
-                                expanded: Boolean = true, toggle: (() -> Unit)? = null): View {
+                                expanded: Boolean = true, edit: (() -> Unit)? = null,
+                                toggle: (() -> Unit)? = null): View {
     val status = device.status(serverTime)
     // Manual snapshots can stay on screen. Clock times don't need periodic age updates.
     val offset = System.currentTimeMillis() - serverTime
     val subtitle = listOfNotNull(device.os.platformLabel(), "Server".takeIf { hub },
         device.sample?.let { shortTime(offset + it.at) }).joinToString("  ·  ")
-    val box = capacityCard(device.name, subtitle, status, device.sample,
-        phone = device.os.lowercase() in listOf("android", "ios"), local = false,
-        expanded = expanded, toggle = toggle)
+    val box = capacityCard(DeviceIdentity(device.id, device.name, device.os), subtitle, status,
+        device.sample, expanded, edit, toggle)
     if (!expanded) return box
     if (device.sample == null) {
         val message = when {
@@ -218,11 +212,12 @@ internal fun Context.remoteCard(device: Device, serverTime: Long, hub: Boolean,
 }
 
 internal fun Context.phoneCard(sample: DeviceSample, fresh: Boolean = true,
-                               expanded: Boolean = true, toggle: (() -> Unit)? = null): View {
+                               expanded: Boolean = true, edit: (() -> Unit)? = null,
+                               toggle: (() -> Unit)? = null): View {
     val available = sample.memory != null || sample.disks.isNotEmpty()
     val state = if (!available) null else if (fresh) DeviceStatus.LIVE else DeviceStatus.STALE
-    return capacityCard("This phone", "Checked " + shortTime(sample.at), state, sample, phone = true,
-        local = true, expanded = expanded, toggle = toggle).apply {
+    return capacityCard(thisPhone, "Checked " + shortTime(sample.at), state, sample,
+        expanded, edit, toggle).apply {
         if (!expanded) return@apply
         val tools = if (stackLabels) column() else row()
         put(tools, top = 12)
@@ -246,16 +241,38 @@ private fun Context.openTool(action: String) {
     }
 }
 
-private fun Context.capacityCard(name: String, detail: String, status: DeviceStatus?,
-                                 sample: DeviceSample?, phone: Boolean, local: Boolean,
-                                 expanded: Boolean, toggle: (() -> Unit)?): LinearLayout {
+internal val thisPhone = DeviceIdentity(null, "This phone", "android")
+
+internal fun Context.deviceShortcut(device: DeviceIdentity, hint: String, edit: () -> Unit) =
+    row().apply {
+        val style = DeviceStyles.get(context, device.id)
+        background = shape(panel, 17, border)
+        pad(14, 10)
+        put(deviceBadge(device, style), dp(48), dp(48))
+        val labels = put(column(), 0, WRAP, 1f, start = 10)
+        labels.put(text(device.title(style), 16, ink, true))
+        labels.put(text(if (style.alias.isEmpty()) hint else device.name, 13, dim), top = 3)
+        put(text("Edit", 14, mint, true), WRAP, start = 8)
+        contentDescription = "Customize " + device.title(style)
+        tap(edit)
+    }
+
+private fun Context.capacityCard(device: DeviceIdentity, detail: String, status: DeviceStatus?,
+                                 sample: DeviceSample?, expanded: Boolean, edit: (() -> Unit)?,
+                                 toggle: (() -> Unit)?): LinearLayout {
+    val style = DeviceStyles.get(this, device.id)
+    val local = device.id == null
     val box = column().apply { background = shape(panel, 19, border); pad(14, 12) }
     val summary = box.put(column())
     val header = summary.put(row()).apply { minimumHeight = dp(48) }
-    header.put(DeviceIcon(this, phone, !phone), dp(24), dp(24))
+    header.put(deviceBadge(device, style, edit), dp(48), dp(48))
     val identity = header.put(column(), 0, WRAP, 1f, start = 10)
-    identity.put(text(name, 17, ink, true))
-    identity.put(text(detail, 12, dim), top = 3)
+    identity.put(text(device.title(style), 17, ink, true))
+    if (style.alias.isNotEmpty() && style.alias != device.name)
+        identity.put(text(device.name, 13, dim), top = 2)
+    identity.put(text(detail, 12, dim).apply {
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+    }, top = 3)
     val live = status == DeviceStatus.LIVE
     val warning = live && sample?.lowCapacity() == true
     val color = if (!live) dim else if (warning) low else mint
@@ -271,6 +288,7 @@ private fun Context.capacityCard(name: String, detail: String, status: DeviceSta
         }, WRAP, start = 10)
         summary.tap(toggle)
     }
+    if (expanded && edit != null) box.put(button("Edit name and icon", action = edit), top = 12)
     if (sample == null) return box
     if (!expanded) {
         summary.put(overview(sample, live, local), top = 10)

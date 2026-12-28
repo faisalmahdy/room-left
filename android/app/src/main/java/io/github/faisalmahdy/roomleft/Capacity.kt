@@ -72,7 +72,8 @@ internal data class Device(
     }
 }
 
-internal data class Devices(val generatedAt: Long, val selfId: String, val devices: List<Device>)
+internal data class Devices(val generatedAt: Long, val selfId: String, val devices: List<Device>,
+                            val viewerName: String? = null)
 
 // Match the server's limits, including its generic mount names. Use a streaming reader
 // so hostile nesting, implicit string/number conversions and oversized lists can't
@@ -220,5 +221,6 @@ internal fun decodeDevices(body: String): Devices = JsonReader(StringReader(body
     val ids = rows.map { it.id }.toSet()
     require(server != caller && server in ids && caller in ids && ids.size == rows.size)
     Devices(at, server, rows.filterNot { it.id == caller }
-        .sortedWith(compareBy({ it.id != server }, { !it.online }, { it.name })))
+        .sortedWith(compareBy({ it.id != server }, { !it.online }, { it.name })),
+        viewerName = rows.first { it.id == caller }.name)
 }

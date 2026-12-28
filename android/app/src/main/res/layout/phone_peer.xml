@@ -11,13 +11,25 @@
         android:layout_height="wrap_content"
         android:layout_weight="1.35"
         android:orientation="vertical">
-        <TextView
-            android:id="@+id/peer_name"
-            style="@style/PhoneWidgetText"
-            android:fontFamily="sans-serif-medium"
-            android:textSize="12sp"
-            android:autoSizeTextType="none"
-            android:ellipsize="end" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="17dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/peer_icon"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter" />
+            <TextView
+                android:id="@+id/peer_name"
+                style="@style/PhoneWidgetText"
+                android:fontFamily="sans-serif-medium"
+                android:autoSizeMinTextSize="10sp"
+                android:ellipsize="end" />
+        </LinearLayout>
         <TextView
             android:id="@+id/peer_stamp"
             style="@style/PhoneWidgetText"

@@ -131,6 +131,11 @@ class WidgetTest {
                 Disk("/", "ext4", Capacity(256*gib, 25*gib), false)),
             WidgetPeer("backup", "travel-mac", false, at - MINUTE, Capacity(24*gib, 16*gib), null),
             WidgetPeer("tablet", "drawing-tablet"))
+        val host = syntheticHost()
+        Store.connect(app, host)
+        assertTrue(DeviceStyles.save(app, "pc", host, DeviceStyle("Studio", "laptop", "blue")))
+        assertTrue(DeviceStyles.save(app, "server", host, DeviceStyle("Vault", "server", "violet")))
+        assertTrue(DeviceStyles.save(app, "backup", host, DeviceStyle("Travel", "work", "graphite")))
         for (mode in listOf(WidgetMode.DARK, WidgetMode.LIGHT)) {
             Store.setWidgetAppearance(app, WidgetAppearance(mode))
             val views = DeviceWidgetLayout(app, phone, peers, -512L shl 20, gib, now = at).layouts(42)
@@ -142,7 +147,11 @@ class WidgetTest {
                 val rows = root.findViewById<ViewGroup>(R.id.phone_peers)
                 assertTrue("$w x $h clips its last row", rows.bottom <= root.height)
                 assertEquals(when { h >= 226 -> 3; h >= 182 -> 2; else -> 1 }, rows.childCount)
-                assertEquals("studio-laptop", rows.getChildAt(0).findViewById<TextView>(R.id.peer_name).text)
+                val name = rows.getChildAt(0).findViewById<TextView>(R.id.peer_name)
+                assertEquals("Studio", name.text)
+                assertEquals("Studio, studio-laptop", name.contentDescription)
+                assertEquals(0, name.layout.getEllipsisCount(0))
+                assertNotNull(rows.getChildAt(0).findViewById<ImageView>(R.id.peer_icon).drawable)
                 assertEquals(View.VISIBLE, root.findViewById<View>(R.id.phone_next).visibility)
                 if (h > 110) {
                     for (id in listOf(R.id.peer_ram_label, R.id.peer_disk_label)) {
@@ -159,6 +168,53 @@ class WidgetTest {
                 }
             }
         }
+    }
+
+    @Test fun widgetReappliesAndResetsStylesWithoutChangingTheSelectedDevice() {
+        val host = syntheticHost()
+        Store.connect(app, host)
+        Store.setWidgetAppearance(app, WidgetAppearance(WidgetMode.LIGHT))
+        WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), listOf("server"))
+        val original = WidgetDevices.selected(app)
+        assertEquals("server", original.single().id)
+        assertEquals("home", original.single().name)
+        fun layout() = RoomWidget.forSize(DeviceWidgetLayout(app, syntheticPhone(),
+            WidgetDevices.selected(app)).layouts(42), 300, 158)
+        val root = measureAndDraw(layout().apply(app, FrameLayout(app)), 300, 158, null)
+        fun icon(id: Int): Bitmap {
+            val view = root.findViewById<ImageView>(id)
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            return bitmap
+        }
+        fun refresh() {
+            layout().reapply(app, root)
+            measureAndDraw(root, 300, 158, null)
+        }
+        val tide = icon(R.id.phone_tide)
+        val automatic = icon(R.id.peer_icon)
+        val alias = "Studio workstation in the attic"
+        assertTrue(DeviceStyles.save(app, null, null, DeviceStyle("Pocket", "phone", "green")))
+        assertTrue(DeviceStyles.save(app, "server", host, DeviceStyle(alias, "tower", "rose")))
+        refresh()
+        assertEquals("Pocket", root.findViewById<TextView>(R.id.widget_title).text)
+        assertEquals("Pocket, This phone", root.findViewById<TextView>(R.id.widget_title).contentDescription)
+        val name = root.findViewById<TextView>(R.id.peer_name)
+        assertEquals(alias, name.text)
+        assertEquals("$alias, home", name.contentDescription)
+        assertTrue(name.layout.getEllipsisCount(0) > 0)
+        assertFalse(tide.sameAs(icon(R.id.phone_tide)))
+        assertFalse(automatic.sameAs(icon(R.id.peer_icon)))
+        assertEquals(original, WidgetDevices.selected(app))
+        assertTrue(DeviceStyles.save(app, null, null, DeviceStyle()))
+        assertTrue(DeviceStyles.save(app, "server", host, DeviceStyle()))
+        refresh()
+        assertEquals("This phone", root.findViewById<TextView>(R.id.widget_title).text)
+        assertEquals("home", root.findViewById<TextView>(R.id.peer_name).text)
+        assertEquals("home", root.findViewById<TextView>(R.id.peer_name).contentDescription)
+        assertTrue(tide.sameAs(icon(R.id.phone_tide)))
+        assertTrue(automatic.sameAs(icon(R.id.peer_icon)))
+        assertEquals(original, WidgetDevices.selected(app))
     }
 
     @Test fun devicePagingIsLocalToEachWidgetAndPhoneDoesNotMove() {

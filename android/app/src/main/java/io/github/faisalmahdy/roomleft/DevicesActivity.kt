@@ -2,6 +2,7 @@ package io.github.faisalmahdy.roomleft
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Handler
@@ -86,7 +87,9 @@ internal class DevicesScreen(private val activity: Activity, private val connect
     private val phone = activity.column()
     private val connection = activity.column()
     private val widgetEntry = activity.column()
+    private val savedRows = activity.column()
     private var picker: AlertDialog? = null
+    private var editor: Dialog? = null
     private val status = activity.text("", 14, activity.dim)
     private val checkButton = activity.button("Check now", true, check)
     private val cadence = activity.text("", 13, activity.dim)
@@ -126,11 +129,11 @@ internal class DevicesScreen(private val activity: Activity, private val connect
             }
             val header = column()
             header.put(phone)
-            phone.put(text("Check this phone’s RAM and storage, even offline.", 15, dim))
             header.put(connection, top = 12)
             header.put(widgetEntry)
             header.put(text("Other devices", 19, ink, true), top = 20)
             header.put(status, top = 6)
+            header.put(savedRows)
             header.put(connectButton, top = 14)
             list.addHeaderView(header, null, false)
             list.adapter = this@DevicesScreen
@@ -205,6 +208,9 @@ internal class DevicesScreen(private val activity: Activity, private val connect
 
     fun clear() {
         main.removeCallbacks(expire)
+        editor?.dismiss()
+        editor = null
+        savedRows.removeAllViews()
         picker?.dismiss()
         picker = null
         feed = null
@@ -243,6 +249,16 @@ internal class DevicesScreen(private val activity: Activity, private val connect
         refreshCards()
     }
 
+    private fun customize(device: DeviceIdentity) {
+        if (editor?.isShowing == true || activeHost != Store.capacityHost(activity)) return
+        editor = activity.editDevice(device, activeHost, feed?.viewerName) {
+            refreshCards()
+            PhoneWidget.redraw(activity)
+        }.apply {
+            setOnDismissListener { if (editor === it) editor = null }
+        }
+    }
+
     private fun widgetChoice(): Unit = with(activity) {
         widgetEntry.removeAllViews()
         if (activeHost == null) return@with
@@ -267,10 +283,14 @@ internal class DevicesScreen(private val activity: Activity, private val connect
         if (host != Store.capacityHost(this) || picker?.isShowing == true) return@with
         val saved = WidgetDevices.selected(this)
         val chosen = saved.mapTo(linkedSetOf()) { it.id }
-        val options = linkedMapOf<String, String>()
-        for (peer in saved) options[peer.id] = peer.name + if (feed == null) "" else " · Not listed"
+        val options = linkedMapOf<String, CharSequence>()
+        for (peer in saved) {
+            val suffix = if (feed == null) "" else " · Not listed"
+            options[peer.id] = widgetLabel(DeviceIdentity(peer.id, peer.name, peer.os), suffix)
+        }
         for (device in feed?.devices.orEmpty()) {
-            options[device.id] = device.name + if (device.online) "" else " · Offline"
+            val suffix = if (device.online) "" else " · Offline"
+            options[device.id] = widgetLabel(DeviceIdentity(device.id, device.name, device.os), suffix)
         }
         val hint = when {
             feed == null -> "Tap Check now in Devices to load other devices."
@@ -300,6 +320,7 @@ internal class DevicesScreen(private val activity: Activity, private val connect
                     if (host == activeHost && host == Store.capacityHost(this)) {
                         WidgetDevices.select(this, host, feed, receivedAt, chosen.toList())
                         widgetChoice()
+                        refreshCards()
                         PhoneWidget.redraw(this)
                     }
                 }
@@ -310,12 +331,26 @@ internal class DevicesScreen(private val activity: Activity, private val connect
     private fun refreshCards() {
         main.removeCallbacks(expire)
         val phoneAge = SystemClock.elapsedRealtime() - phoneAt
-        lastPhone?.let {
-            phone.removeAllViews()
-            phone.put(activity.phoneCard(it, phoneAge in 0..LIVE_FOR, expandedPhone) {
+        phone.removeAllViews()
+        val sample = lastPhone
+        if (sample == null) {
+            phone.put(activity.deviceShortcut(thisPhone, "Check RAM and storage, even offline.") {
+                customize(thisPhone)
+            })
+        } else {
+            phone.put(activity.phoneCard(sample, phoneAge in 0..LIVE_FOR, expandedPhone, { customize(thisPhone) }) {
                 expandedPhone = !expandedPhone
                 refreshCards()
             })
+        }
+        savedRows.removeAllViews()
+        if (activeHost != null && activeHost == Store.capacityHost(activity)) {
+            val listed = feed?.devices.orEmpty().mapTo(HashSet()) { it.id }
+            for (peer in WidgetDevices.selected(activity)) {
+                if (peer.id in listed) continue
+                val device = DeviceIdentity(peer.id, peer.name, peer.os)
+                savedRows.put(activity.deviceShortcut(device, "Saved on widget") { customize(device) }, top = 10)
+            }
         }
         notifyDataSetChanged()
         // Only expire visible readings. This callback never samples or makes a request.
@@ -338,9 +373,10 @@ internal class DevicesScreen(private val activity: Activity, private val connect
     override fun isEnabled(position: Int) = false
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val device = getItem(position)
+        val identity = DeviceIdentity(device.id, device.name, device.os)
         return activity.column().apply {
             put(activity.remoteCard(device, serverTime, device.id == feed?.selfId,
-                expandedPeer == device.id) {
+                expandedPeer == device.id, { customize(identity) }) {
                 expandedPeer = if (expandedPeer == device.id) null else device.id
                 notifyDataSetChanged()
             }, top = 10)
