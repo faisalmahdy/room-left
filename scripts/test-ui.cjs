@@ -331,11 +331,13 @@ async function testMac(browser) {
     if (height === 48) await action("toggle-strip");
     await page.setViewportSize({width:416,height});
     await checkPage("mini","mini");
+    assert.ok(await page.locator('[data-act="mini-fleet"]').isVisible(), "Mac devices shortcut in the card and strip");
     assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), height);
   }
   await action("minimize");
   await page.setViewportSize({width:172,height:40});
   await checkPage("widget","widget");
+  assert.ok(await page.locator('[data-act="mini-fleet"]').isVisible(), "Mac devices shortcut in the collapsed widget");
   assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 40);
   await action("hide");
   await page.setViewportSize({width:416,height:680});

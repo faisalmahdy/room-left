@@ -1,10 +1,11 @@
 # Memory and storage across your devices
 
-Open **Devices** in Room Left to see available memory and disk space. Select a
-device for the amount available, used and total on each measured drive. On the
-desktop, the **Low** filter brings machines that need attention to the top of
-the list. Use [Room Left 0.9.3 for Windows](../README.md#get-started-on-windows),
-the [Android 0.3.3 preview](../android/README.md) or [Room Left 0.9.3 for macOS](../README.md#get-started-on-macos).
+Open **Devices** to see available memory and disk space across your machines.
+In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
+[0.9.3 for Windows](../README.md#get-started-on-windows), you can also see
+CPU usage and the busiest apps on the computer in front of you. Select
+**Low** to find devices running short of RAM or disk space. You can also
+check capacity on your phone with the [Android 0.3.3 preview](../android/README.md).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -20,7 +21,7 @@ the [Android 0.3.3 preview](../android/README.md) or [Room Left 0.9.3 for macOS]
    network icon at the top. Choose that Linux machine. Connecting lets you
    view the data. To let your other devices see this machine, enable
    **Share this PC’s capacity** or **Share this Mac’s capacity**.
-4. On Windows, [add the machines you want to see](#choose-your-devices-on-windows).
+4. On Windows or Mac, [choose the machines you want to see](#choose-your-devices).
 5. Use **Copy dashboard link** to view readings in a browser, **Copy server
    address** for the mobile app, or **Copy reporter command** for a Mac or
    Linux computer without the desktop app. Each machine needs
@@ -32,17 +33,32 @@ uses the local Tailscale CLI to list your peers. Different Tailscale IDs
 are distinct entries, even if their names are similar. A guest, a second
 OS or a re-enrolled machine can appear separately. Totals are per device.
 
-## Choose your devices on Windows
+<a id="choose-your-devices-on-windows"></a>
 
-New installs and upgrades from versions before 0.9.0 start with **This PC**
-only. Upgrading from 0.9.0 or 0.9.1 keeps your devices and nicknames.
+## Choose your devices
+
+New installations start with **This Mac** or **This PC**. Connecting a
+server and choosing its card are separate steps. Add the server itself if
+you want to see its storage.
+
+**Upgrading a Mac with a connected server?** Version 0.9.4 keeps showing all
+eligible Tailscale devices when you refresh. It leaves your sharing and
+refresh settings alone and saves no new device names or IDs. You can
+customize **This Mac** right away. To customize other devices, click
+**Choose devices**. The first time you click **Add**, the dashboard and
+widget switch to your personal list. Add each machine you want to keep
+visible. Removing the last one leaves **This Mac** alone. Disconnecting
+or switching servers also ends the old all-devices view.
+
+**Upgrading Room Left on Windows?** Upgrades from versions before 0.9.0
+start with **This PC** only. Upgrades from 0.9.0 or later keep your devices and nicknames.
 Your server connection, sharing preference and refresh schedule stay in place.
 
 1. Open **Devices → Add device**, or **My devices → Add from Tailscale** in
    the widget. Search by device name or operating system. You can add an
    offline device if it still appears in Tailscale.
-2. Select **Add** beside each device you want. Add the server itself if you
-   want to see its storage. Choose **Done** and go back to **Devices**.
+2. Select **Add** beside each device you want. Choose **Done** and go back
+   to **Devices**.
 3. Refresh to read the latest reports. A device that has never sent a reading
    appears without numbers. Open its row for setup instructions.
 4. Under **My devices**, use the pencil to edit a device’s name, icon and color.
@@ -54,7 +70,7 @@ Your server connection, sharing preference and refresh schedule stay in place.
   <img src="devices-add.png" width="365" alt="Search and select personal Tailscale devices">
 </p>
 
-These choices apply to the widget and dashboard on this PC. Removing a card
+These choices apply to the widget and dashboard on this computer. Removing a card
 keeps the server connection, Tailscale membership and sharing permissions
 intact. To stop sending readings, turn off capacity sharing on the reporting
 device. The phone, browser view and explicit `--capacity --all` command still
@@ -62,10 +78,11 @@ use their own full lists.
 
 ### Change a device's icon, color or name
 
-In Room Left 0.9.2 or later for Windows, open **Devices → My devices** and click
-the icon or pencil beside **This PC** or any saved device. You can also open
-the editor from a device’s details. Before the first reading, click the icon
-next to **This PC** in the widget.
+Customization requires Room Left 0.9.4+ on macOS or 0.9.2+ on Windows.
+Open **Devices → My devices**. Click the icon or pencil beside **This Mac**,
+**This PC** or any saved device. You can also open the editor from a
+device’s details. Before the first reading, click your computer’s icon
+in the widget.
 
 1. Choose from 14 icons and six colors. The preview updates as you choose.
 2. Optionally enter a **Display name** of up to 32 characters.
@@ -79,14 +96,15 @@ choice independently.
 
 For example, if you call `workshop` **Home server**, Room Left shows **Home
 server** first and keeps `workshop` underneath. Open the row to see both
-names in full. Your choices stay on this PC and follow the device’s
+names in full. Your choices stay on this computer and follow the device’s
 Tailscale ID. The Tailscale name and connection stay unchanged.
 
-**Before downgrading to 0.9.0 or 0.9.1**, choose **Auto** and **Theme** for
-each customized device and save. Those versions can show an empty device
-list if it contains custom icons or colors.
+**Before downgrading Room Left for Windows to 0.9.0 or 0.9.1**, choose
+**Auto** and **Theme** for each customized device and save. Those versions
+can show an empty device list if it contains custom icons or colors.
 
 <p align="center">
+  <img src="mac-device-editor.png" width="365" alt="Mac device editor with a custom name, a laptop icon and a blue accent">
   <img src="devices-rename.png" width="365" alt="Edit device with a violet laptop icon, a custom display name and the original Tailscale name">
 </p>
 
@@ -163,7 +181,7 @@ new opt-in.
 **Mac or Linux without the desktop app.** Copy [RoomLeft-Reporter.pyz](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Reporter.pyz) to the
 computer, connect Tailscale, and run this in the folder containing the file.
 Use Python 3.10+ and replace `workshop` with your Linux server's short machine
-name. The Windows dashboard can copy this command for you.
+name. The Mac and Windows dashboards can copy this command for you.
 
 ```sh
 python3 -I RoomLeft-Reporter.pyz --once workshop
@@ -199,28 +217,43 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh
 
 ## Reading the dashboard
 
-Open **Devices** and choose **Check now** or press **F5**. With sharing on,
-refreshing the full dashboard also sends this PC’s capacity to the server.
+Open **Devices** and choose **Check now**, or press **⌘R** on Mac or **F5**
+on Windows. In manual mode with sharing enabled, refreshing the full dashboard
+sends one capacity report. Refreshing the widget or the Tailscale setup page
+never sends one. Automatic sharing follows its own schedule.
 
-The **Windows dashboard** shown above lists RAM and every reported
+The **desktop dashboard** lists RAM and every reported
 drive together. Compare **Used**, **Free** and **Total** in GiB. Select a
 device for details and use the arrows to step through devices with readings.
 
-In the Windows widget, **Devices** checks this PC and reads the latest
-reports without uploading this PC’s capacity. Each page compares this PC
-and up to three selected devices. The ring shows CPU use. The bars show
-free / total RAM and space on the drive with the smallest percentage free.
-When this PC is the only card, up to three more local drives appear below it.
+In the floating widget, select **Devices** to compare your computer with up
+to three other devices per page. The ring shows CPU use on this computer.
+The bars show free and total RAM and space on the drive with the smallest
+percentage free. When your computer is the only card, up to three more
+local drives appear below it.
 Select a row to see every drive or expand the widget to see which devices
 still need to send a reading.
 Press **Esc** in details to return to the widget if you opened the row there.
 
-**Top apps** groups running processes by app name in your current Windows
-session. Select **Memory** or **CPU** to sort, then expand from three apps to
-as many as twelve. CPU usage is a short sample across all cores. Memory shows
-private working sets when available. Older systems can include shared pages.
-Task Manager opens the full list. App names, per-app figures and CPU readings
-stay on this PC and are never written to the shared capacity feed.
+<p align="center">
+  <img src="mac-cpu.png" width="416" alt="Mac dashboard with sample readings for Top apps sorted by CPU, including memory footprint and process counts">
+</p>
+
+**Top apps** groups processes by app name. Select **Memory** or **CPU** to
+sort, then expand from three apps to as many as twelve. CPU usage is a short
+sample across all logical cores. One fully busy core on a ten-core Mac
+accounts for about 10% of the machine.
+
+- **Mac** shows the memory footprint reported by macOS for processes in your
+  user account. Helpers inside an app bundle count toward that app. The CPU
+  ring includes system activity, so the listed apps may account for only part
+  of it. Open **Activity Monitor** for more detail.
+- **Windows** shows processes in your current session and uses private working
+  sets when available. Older systems can include shared pages. Open
+  **Task Manager** for the full list.
+
+App names, per-app figures and CPU samples stay in memory on the local
+computer. Room Left never saves them to disk or sends them to the server.
 
 The desktop keeps snapshots in memory, hides readings older than a day and
 starts empty after quitting. With automatic refresh enabled, local readings
@@ -276,9 +309,9 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
 - `GET /v1/capacity` returns up to 128 visible devices, their Tailscale IDs,
   short names, operating systems, status, last seen time and latest readings.
   The desktop verifies server and viewer IDs and only shows peers its own
-  Tailscale session recognizes. The Windows app also checks the selected device
-  IDs before displaying remote readings. A new node with the same name
-  needs to be added separately.
+  Tailscale session recognizes. When you use a personal list, the Mac and
+  Windows apps also check your selected device IDs before displaying readings.
+  A new node with the same name needs to be added separately.
 - `GET /devices` and `GET /` require the same private identity. The dashboard
   reads only `/v1/capacity` and loads no external scripts, fonts or analytics.
 - `PUT /v1/capacity` accepts at most 16 KiB of versioned memory, swap and
@@ -290,15 +323,15 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
   24 hours. Restarting the service clears the reports. Turning off sharing
   stops future uploads, so a dated reading may remain visible until it expires.
   The desktop saves the server ID and sharing preference with your settings.
-  Windows also saves each selected node’s ID, short name, OS, nickname, icon
-  and color on this PC. Shared reports exclude nicknames, icons and colors.
+  Windows and macOS save each selected node’s ID, short name, OS, nickname,
+  icon and color on this computer. Shared reports exclude nicknames, icons and colors.
   Capacity readings stay out of quota history.
 
 ## Troubleshooting
 
 | What you see | What to check |
 | --- | --- |
-| Only this computer | On Windows, choose **Add device** first. If discovery fails, check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
+| Only this computer | On Mac or Windows, choose **Add device** first. If discovery fails, check Tailscale sign-in, MagicDNS and the local Tailscale CLI. |
 | Upgrade requested | Check for `(Devices v1)` on the server, then use the current `--upgrade` installer if needed. |
 | Server unavailable | Check the user service, private HTTPS on 8443, both devices' Tailscale access and the current server name. |
 | Online without figures | Open Room Left and enable sharing on that device, or run its reporter. |

@@ -77,7 +77,7 @@ pub struct Settings {
     #[serde(default, deserialize_with = "read_optional", skip_serializing_if = "Option::is_none")]
     pub devices: Option<crate::devices::Link>,
     /// Only selected nodes and local labels, never addresses or readings.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[serde(default, deserialize_with = "crate::devices::list::read_list")]
     pub device_list: crate::devices::list::DeviceList,
     /// Automatic capacity checks are a separate opt-in from sharing consent.
@@ -134,7 +134,7 @@ impl Default for Settings {
             accounts: accounts::Accounts::default(),
             subscriptions: Default::default(),
             devices: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             device_list: Default::default(),
             devices_auto: false,
             higgsfield: None,
@@ -272,7 +272,19 @@ impl Engine {
 
     pub fn load_with_accounts(data_dir: PathBuf, account_dir: PathBuf) -> Arc<Self> {
         let _ = std::fs::create_dir_all(data_dir.join("workspace"));
-        let mut settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
+        let path = data_dir.join("settings.json");
+        #[cfg(target_os = "macos")]
+        let mut settings = {
+            // Only a missing field can indicate an upgrade. A malformed or
+            // intentionally empty list must never expose unselected devices.
+            let saved: Value = read_json(&path).unwrap_or_default();
+            let missing = saved.get("device_list").is_none();
+            let mut settings: Settings = serde_json::from_value(saved).unwrap_or_default();
+            settings.device_list.restore_visibility(missing, settings.devices.as_ref());
+            settings
+        };
+        #[cfg(not(target_os = "macos"))]
+        let mut settings: Settings = read_json(&path).unwrap_or_default();
         settings.set_interval(settings.interval_secs);
         settings.accounts.normalise();
         settings.prune_subscriptions();
@@ -315,10 +327,16 @@ impl Engine {
     }
 
     pub fn set_devices(&self, link: Option<crate::devices::Link>) -> Result<(), String> {
-        self.change_settings(|settings| settings.devices = link)
+        self.change_settings(|settings| {
+            #[cfg(target_os = "macos")]
+            if settings.devices.as_ref().map(|s| &s.id) != link.as_ref().map(|s| &s.id) {
+                settings.device_list.show_all = false;
+            }
+            settings.devices = link;
+        })
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn edit_device_list(
         &self,
         edit: impl FnOnce(&mut crate::devices::list::DeviceList) -> Result<(), &'static str>,
@@ -1148,7 +1166,54 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(1), disabled).await.unwrap();
     }
 
-    #[cfg(windows)]
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn linked_mac_upgrade_keeps_visibility_without_saving_a_roster_or_changing_consent() {
+        let dir = Scratch::new();
+        let path = dir.0.join("settings.json");
+        let old = r#"{"devices":{"id":"server1","share":true},"devices_auto":false}"#;
+        fs::write(&path, old).unwrap();
+        let engine = Engine::load(dir.0.clone());
+        let settings = engine.settings();
+        assert!(settings.device_list.show_all);
+        assert!(settings.devices.unwrap().share);
+        assert!(!settings.devices_auto);
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+
+        let link = |id: &str| Some(crate::devices::Link { id: id.into(), share: false });
+        engine.set_devices(link("server1")).unwrap();
+        let saved: Value = read_json(&path).unwrap();
+        assert_eq!(saved["device_list"], serde_json::json!({
+            "showAll": true, "localName": "", "peers": []
+        }));
+        let reloaded = Engine::load(dir.0.clone());
+        assert!(reloaded.settings().device_list.show_all);
+        reloaded.set_devices(link("server2")).unwrap();
+        assert!(!Engine::load(dir.0.clone()).settings().device_list.show_all);
+        fs::write(&path, old).unwrap();
+        Engine::load(dir.0.clone()).set_devices(None).unwrap();
+        assert!(!Engine::load(dir.0.clone()).settings().device_list.show_all);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn new_unlinked_and_invalid_mac_lists_stay_local() {
+        let dir = Scratch::new();
+        assert!(!Engine::load(dir.0.clone()).settings().device_list.show_all);
+        for saved in [
+            r#"{"devices_auto":true}"#,
+            r#"{"devices":{"id":"../bad","share":false}}"#,
+            r#"{"devices":{"id":"host","share":true},"device_list":null}"#,
+            r#"{"devices":{"id":"host","share":true},"device_list":{"localName":"","peers":[]}}"#,
+            r#"{"devices":{"id":"host","share":true},"device_list":{"showAll":true,"peers":42}}"#,
+            r#"{"device_list":{"localName":"","peers":[],"showAll":true}}"#,
+        ] {
+            fs::write(dir.0.join("settings.json"), saved).unwrap();
+            assert!(!Engine::load(dir.0.clone()).settings().device_list.show_all, "{saved}");
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn local_device_labels_survive_reload_and_failed_saves_leave_the_list_intact() {
         let dir = Scratch::new();

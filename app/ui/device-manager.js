@@ -4,11 +4,16 @@
 // The native side checks stable node IDs again before accepting a new device.
 const deviceManager = (() => {
   const LOCAL = "this-computer";
+  const available = () => onMac() || prefs.platform === "windows";
+  // Before personal lists, linked Macs showed every eligible device. Only an
+  // explicit selection should start saving peer names and filtering the list.
+  const showAll = () => onMac() && !!prefs.device_list?.showAll;
+  const localLabel = () => onMac() ? "This Mac" : "This PC";
   const saved = () => prefs.device_list?.peers || [];
   const local = network => ({
-    id:LOCAL, local:true, os:"windows", alias:prefs.device_list?.localName,
+    id:LOCAL, local:true, os:onMac() ? "macOS" : "windows", alias:prefs.device_list?.localName,
     icon:prefs.device_list?.localIcon, color:prefs.device_list?.localColor,
-    name:prefs.device_list?.localName || "This PC", tailscaleName:network?.name
+    name:prefs.device_list?.localName || localLabel(), tailscaleName:network?.name
   });
   const os = d => ({windows:"Windows", linux:"Linux", android:"Android", macOS:"macOS", iOS:"iOS"})[d.os] || "Device";
   // Only bundled drawings and palette keys can enter the markup. Neither the
@@ -31,7 +36,7 @@ const deviceManager = (() => {
   };
   const colors = {blue:"Blue", violet:"Violet", rose:"Rose", orange:"Orange", green:"Green", graphite:"Graphite"};
   function symbol(d) {
-    const automatic = ["android","iOS"].includes(d.os) ? "phone" : d.os === "linux" ? "drive" : "desktop";
+    const automatic = ["android","iOS"].includes(d.os) ? "phone" : d.os === "linux" ? "drive" : d.local && onMac() ? "laptop" : "desktop";
     const key = Object.hasOwn(shapes,d.icon) ? d.icon : automatic;
     const color = Object.hasOwn(colors,d.color) ? d.color : "auto";
     const drawing = key === "drive" && !d.icon ? icons.drive
@@ -46,6 +51,7 @@ const deviceManager = (() => {
   let step, target, draft, query, choices, error, returnTo, pending = null, ticket = 0;
 
   function peers(network) {
+    if (showAll()) return network?.peers || [];
     const readings = new Map(network?.peers.map(p => [p.id,p]));
     return saved().map(d => {
       const reading = readings.get(d.id);
@@ -103,13 +109,14 @@ const deviceManager = (() => {
   }
 
   function list(network) {
-    const rows = [local(network), ...peers(network)];
-    return heading("My devices", "Saved on this PC", button("device-setup","Tailscale and sharing","network")) +
+    const rows = [local(network), ...(showAll() ? [] : peers(network))];
+    return heading("My devices", "Saved on " + localDevice(), button("device-setup","Tailscale and sharing","network")) +
       `<button class="device-add" data-act="device-add" data-focus="add-device">
-        ${icon("plus")} Add from Tailscale${icon("next")}</button>
+        ${icon("plus")} ${showAll() ? "Choose devices from Tailscale" : "Add from Tailscale"}${icon("next")}</button>
+      ${showAll() ? '<p class="hint">You can still see your previous Tailscale devices. Choose which ones to keep here to customize them.</p>' : ""}
       <section class="panel roster" aria-label="My devices">${rows.map(d => {
         const name = d.name;
-        const original = d.tailscaleName || (d.local ? "This PC" : "");
+        const original = d.tailscaleName || (d.local ? localLabel() : "");
         const attrs = `data-id="${esc(d.id)}"`;
         return `<div class="roster-row">
           ${iconButton(d)}<span class="roster-name"><b dir="auto">${esc(name)}</b>
@@ -121,7 +128,7 @@ const deviceManager = (() => {
               title="Remove from Room Left" aria-label="Remove ${esc(name)} from Room Left">${icon("remove")}</button>`}
         </div>`;
       }).join("")}</section>
-      <p class="hint device-foot">Only devices you add appear here. Names and choices stay on this PC. Removing a device leaves Tailscale and sharing settings unchanged.</p>`;
+      <p class="hint device-foot">Names, icons and colors stay on ${localDevice()}. Removing a device leaves Tailscale and sharing settings unchanged.</p>`;
   }
 
   function picker() {
@@ -144,7 +151,9 @@ const deviceManager = (() => {
         ${added || pending === d.id ? `<span class="added">${added ? "Added" : "Adding…"}</span>` : `<span class="pick-label">${icon("plus")} Add</span>`}
       </button>`;
     });
-    return title + alertMessage() + `<div class="picker-tools">
+    return title + alertMessage() + `
+      ${showAll() ? '<p class="hint">Adding a device starts a personal list. Only devices you add will appear alongside this Mac. Your server and sharing settings stay the same.</p>' : ""}
+      <div class="picker-tools">
       <label>${icon("search")}<input type="text" id="device-search" data-focus="device-search" aria-label="Find a device" maxlength="80" placeholder="Find a device" value="${esc(query)}" autocomplete="off" spellcheck="false"></label>
       <button class="action" data-act="device-cancel" data-focus="picker-done">Done</button></div>
       ${items.length ? `<section class="panel roster">${items.join("")}
@@ -175,18 +184,18 @@ const deviceManager = (() => {
 
   function editor() {
     const remove = step === "remove";
-    const original = target.local ? "This PC" : target.tailscaleName;
-    return heading(remove ? "Remove device?" : "Edit device", "Only in Room Left on this PC") + alertMessage() +
+    const original = target.local ? localLabel() : target.tailscaleName;
+    return heading(remove ? "Remove device?" : "Edit device", "Only in Room Left on " + localDevice()) + alertMessage() +
       `<section class="panel account-editor roster-editor">
         <div class="node-reference">${symbol({...target,...draft})}<span>
           <small>${target.tailscaleName ? "Tailscale name" : "Local device"}</small>
           <b dir="ltr">${esc(target.tailscaleName || original)}</b></span></div>
         ${remove ? `<p>Remove <strong>${esc(target.name)}</strong> and its customizations from this list? You can add it again at any time.</p>
-          <p>${target.id === prefs.devices?.id ? "Your server stays connected. " : ""}This only changes Room Left on this PC.</p>` :
+          <p>${target.id === prefs.devices?.id ? "Your server stays connected. " : ""}This only changes Room Left on ${localDevice()}.</p>` :
           `<label for="device-name">Display name</label>
           <input id="device-name" type="text" data-focus="device-name" autocomplete="off" spellcheck="false" dir="auto"
             placeholder="${esc(original)}" value="${esc(draft.alias)}" maxlength="64" aria-describedby="device-name-help">
-          <p id="device-name-help">Up to 32 characters. Leave blank to use ${target.local ? "This PC" : "the Tailscale name"}.</p>
+          <p id="device-name-help">Up to 32 characters. Leave blank to use ${target.local ? localLabel() : "the Tailscale name"}.</p>
           ${appearance()}`}
         <div class="line"><button class="link" data-act="device-cancel" data-focus="device-cancel">Cancel</button>
           <button class="action ${remove ? "remove" : "primary"}" data-act="${remove ? "device-confirm" : "device-save"}"
@@ -253,5 +262,5 @@ const deviceManager = (() => {
     }
   }
 
-  return {active:() => !!step, open, close, back, input, view, act, saved, local, peers, symbol, iconButton};
+  return {available, showAll, localLabel, active:() => !!step, open, close, back, input, view, act, saved, local, peers, symbol, iconButton};
 })();

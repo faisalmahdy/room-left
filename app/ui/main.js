@@ -873,7 +873,7 @@ function overview() {
     ${scene(apps)}
     <header>
       ${icon("logo")}<h1>Room Left</h1>
-      <button class="device-entry" data-act="devices" data-focus="devices" title="Memory and storage on your Tailscale devices">${icon("devices")}Devices</button>
+      <button class="device-entry" data-act="devices" data-focus="devices" title="${deviceManager.available() ? "CPU usage on " + localDevice() + ", memory and storage on your devices" : "Memory and storage on your devices"}">${icon("devices")}Devices</button>
       ${button("check", onMac() ? "Refresh all (⌘R)" : "Refresh all (F5)", "check", disabled(checking))}
       ${button("mini", "Show floating widget", "mini")}
       ${button("settings", onMac() ? "Settings (⌘,)" : "Settings")}
@@ -960,7 +960,7 @@ function higgsfieldItem() {
 }
 
 function computerShortcut() {
-  return prefs.platform === "windows"
+  return deviceManager.available()
     ? button("mini-fleet", "Show devices widget", "devices")
     : button("mini-devices", "Show computer widget", "system");
 }
@@ -970,9 +970,9 @@ function miniView() {
   const computer = miniMode !== "ai", fleet = miniMode === "fleet";
   const tabs = `<div class="mini-switch" role="group" aria-label="Widget view">
     <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${!computer}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
-    ${prefs.platform === "windows" ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>`
-      : `<button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">${onMac() ? "Mac" : "PC"}</button>`}</div>`;
-  const action = computer ? button("device-refresh",fleet ? "Refresh my devices without sharing (F5)" : "Refresh this computer","check",disabled(devicePanel.busy()))
+    ${deviceManager.available() ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>`
+      : `<button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">PC</button>`}</div>`;
+  const action = computer ? button("device-refresh",fleet ? "Refresh my devices without sharing " + (onMac() ? "(⌘R)" : "(F5)") : "Refresh this computer","check",disabled(devicePanel.busy()))
     : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
   if (computer) return `<div class="dial-card pc-card${fleet ? " fleet-card" : ""}">
     <header>${grip()}${tabs}<span class="muted">${devicePanel.readingTime(true)}</span>${action}
@@ -1495,7 +1495,7 @@ function settings() {
         : "Manual. Use Refresh in the Devices dashboard or widget."}</small></span>
       <input type="checkbox" role="switch" id="devices-auto" data-focus="devices-auto" ${checked(prefs.devices_auto)}></label>
     <button class="setting" data-act="devices" data-focus="devices"><span><b>Devices</b>
-      <small>Memory, storage and Tailscale sharing</small></span>${icon("next")}</button>
+      <small>${deviceManager.available() ? "CPU, memory, storage and device names" : "Memory, storage and Tailscale sharing"}</small></span>${icon("next")}</button>
   </section>
   <section class="panel appearance">
     <h2>Appearance</h2>
@@ -1574,7 +1574,7 @@ function customize() {
 function render() {
   if (!view || !prefs) return;
   if (page === "detail" && !provider(current)) page = "overview";
-  if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = prefs.platform === "windows" ? "fleet" : "pc";
+  if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = deviceManager.available() ? "fleet" : "pc";
   document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();

@@ -36,6 +36,11 @@ fn read_color<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceList {
+    // Before personal lists existed, a linked Mac displayed all recognized
+    // peers. Keep that view without copying the Tailscale inventory to disk.
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) show_all: bool,
     local_name: String,
     #[serde(
         default,
@@ -140,11 +145,27 @@ pub fn read_list<'de, D: serde::Deserializer<'de>>(source: D) -> Result<DeviceLi
 }
 
 impl DeviceList {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn restore_visibility(&mut self, missing: bool, link: Option<&super::Link>) {
+        self.show_all = (missing || self.show_all)
+            && self.peers.is_empty()
+            && link.is_some_and(|server| server.id != LOCAL && tailnet::valid_id(&server.id));
+    }
+
     pub(super) fn is_empty(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.show_all {
+            return false;
+        }
         self.peers.is_empty()
     }
 
     pub(super) fn retain_selected(&self, peers: &mut Vec<Device>) {
+        #[cfg(target_os = "macos")]
+        if self.show_all {
+            peers.retain(|device| device.id != LOCAL);
+            return;
+        }
         peers.retain(|device| self.peers.iter().any(|p| p.id == device.id));
     }
 
@@ -185,6 +206,10 @@ impl DeviceList {
                     icon: String::new(),
                     color: String::new(),
                 });
+                #[cfg(target_os = "macos")]
+                {
+                    self.show_all = false;
+                }
             }
             Action::Remove => {
                 self.peers.remove(index.ok_or(missing)?);
@@ -282,6 +307,53 @@ mod tests {
             last_seen: Some(123),
             sample: None,
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn linked_mac_only_saves_peers_after_explicit_selection() {
+        let mut list = DeviceList::default();
+        let server = crate::devices::Link {
+            id: "server".into(),
+            share: false,
+        };
+        list.restore_visibility(true, Some(&server));
+        let inventory = [peer("server", "host"), peer("phone", "spare")];
+        let mut visible = inventory.to_vec();
+        list.retain_selected(&mut visible);
+        assert_eq!(visible.len(), 2);
+        assert!(!list.is_empty());
+        assert!(list
+            .edit(Action::Add, "missing", "", None, None, &inventory)
+            .is_err());
+        list.edit(
+            Action::Rename,
+            LOCAL,
+            "Desk",
+            Some("mini"),
+            Some("blue"),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&list).unwrap(),
+            json!({"showAll":true,"localName":"Desk","localIcon":"mini","localColor":"blue","peers":[]})
+        );
+
+        list.edit(Action::Add, "phone", "", None, None, &inventory)
+            .unwrap();
+        list.retain_selected(&mut visible);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "phone");
+        assert!(serde_json::to_value(&list)
+            .unwrap()
+            .get("showAll")
+            .is_none());
+        list.edit(Action::Remove, "phone", "", None, None, &[])
+            .unwrap();
+        list.retain_selected(&mut visible);
+        assert!(visible.is_empty());
+        assert!(list.is_empty());
     }
 
     #[test]

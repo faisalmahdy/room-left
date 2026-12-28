@@ -22,12 +22,18 @@ struct App {
 
 #[tauri::command]
 pub async fn get_activity() -> Result<Activity, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         use tokio::sync::Semaphore;
         // Don't queue additional samples if a second window asks mid-refresh.
         static WORKER: Semaphore = Semaphore::const_new(1);
         let permit = WORKER.try_acquire().map_err(|_| "Already checking apps.")?;
+        #[cfg(target_os = "macos")]
+        {
+            let _permit = permit;
+            local::capture().await
+        }
+        #[cfg(windows)]
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             local::capture()
@@ -35,22 +41,27 @@ pub async fn get_activity() -> Result<Activity, String> {
         .await
         .map_err(|_| "Couldn’t check apps on this PC.")?
     }
-    #[cfg(not(windows))]
-    Err("App activity is available on Windows.".into())
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err("App activity is available on Windows and macOS.".into())
 }
 
-#[cfg(any(windows, test))]
+#[cfg(target_os = "macos")]
+#[path = "activity/macos.rs"]
+mod local;
+
+#[cfg(any(windows, target_os = "macos", test))]
 mod summary {
     use super::{Activity, App};
     use std::collections::BTreeMap;
 
     pub(super) struct Process {
         pub name: String,
-        pub working_set: u64,
+        pub memory_bytes: u64,
         pub private: Option<u64>,
         pub ticks: Option<u64>,
     }
 
+    #[cfg(any(windows, test))]
     pub(super) fn app_name(filename: &str) -> Option<String> {
         let file = filename.rsplit(['\\', '/']).next()?;
         let stem = file.get(..file.len().checked_sub(4)?)?;
@@ -82,10 +93,15 @@ mod summary {
             "windowsterminal" => "Windows Terminal",
             _ => stem,
         };
+        clean_label(name)
+    }
+
+    pub(super) fn clean_label(name: &str) -> Option<String> {
         let label: String = name
             .chars()
             .filter(|c| {
-                !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                !c.is_control()
+                    && !matches!(c, '/' | '\\' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
             })
             .take(64)
             .collect();
@@ -93,18 +109,17 @@ mod summary {
         (!label.is_empty()).then(|| label.to_owned())
     }
 
-    pub(super) fn summarize(rows: Vec<Process>, total: Option<u64>, idle: Option<u64>) -> Activity {
-        // GetSystemTimes' kernel + user includes idle time on all logical CPUs.
-        let percent = |ticks: u64| {
-            let all = total.filter(|&t| t > 0)?;
-            Some(ticks.min(all) as f64 * 100.0 / all as f64)
-        };
-        let cpu_percent = total
-            .zip(idle)
-            .and_then(|(all, idle)| all.checked_sub(idle))
-            .and_then(percent);
+    // The host and process counters use different time units on macOS.
+    pub(super) fn summarize(
+        rows: Vec<Process>,
+        system: Option<(u64, u64)>,
+        app_total: Option<u64>,
+    ) -> Activity {
+        let percent =
+            |ticks: u64, all: u64| (all > 0).then(|| ticks.min(all) as f64 * 100.0 / all as f64);
+        let cpu_percent = system.and_then(|(all, idle)| percent(all.checked_sub(idle)?, all));
         // Never mix private and shared-inclusive working sets in the same list.
-        let private_memory = rows.iter().all(|r| r.private.is_some());
+        let private_memory = !rows.is_empty() && rows.iter().all(|r| r.private.is_some());
         let mut groups = BTreeMap::new();
         for row in rows {
             let app = groups
@@ -118,11 +133,11 @@ mod summary {
             let bytes = if private_memory {
                 row.private.unwrap_or_default()
             } else {
-                row.working_set
+                row.memory_bytes
             };
             app.memory_bytes = app.memory_bytes.saturating_add(bytes);
             app.processes += 1;
-            if let Some(cpu) = row.ticks.and_then(percent) {
+            if let Some(cpu) = row.ticks.and_then(|t| percent(t, app_total?)) {
                 app.cpu_percent = Some((app.cpu_percent.unwrap_or(0.0) + cpu).min(100.0));
             }
         }
@@ -225,7 +240,7 @@ mod local {
         Some(Process {
             name,
             private,
-            working_set: mem.WorkingSetSize as u64,
+            memory_bytes: mem.WorkingSetSize as u64,
             ticks: before.and_then(|t| process_ticks(process)?.checked_sub(t)),
         })
     }
@@ -293,7 +308,8 @@ mod local {
         }
         let total = start.zip(end).and_then(|(a, b)| b.0.checked_sub(a.0));
         let idle = start.zip(end).and_then(|(a, b)| b.1.checked_sub(a.1));
-        Ok(summarize(rows, total, idle))
+        // GetSystemTimes' kernel + user includes idle time on all logical CPUs.
+        Ok(summarize(rows, total.zip(idle), total))
     }
 }
 
@@ -304,7 +320,7 @@ mod tests {
     fn row(name: &str, bytes: u64, ticks: u64) -> Process {
         Process {
             name: name.into(),
-            working_set: bytes + 10,
+            memory_bytes: bytes + 10,
             private: Some(bytes),
             ticks: Some(ticks),
         }
@@ -329,8 +345,8 @@ mod tests {
                 row("studio", 30, 80),
                 row("Other", 40, 0),
             ],
+            Some((400, 240)),
             Some(400),
-            Some(240),
         );
         assert_eq!(activity.cpu_percent, Some(40.0));
         assert!(activity.private_memory);
@@ -351,7 +367,7 @@ mod tests {
     fn older_counters_use_consistent_working_sets_and_unknown_cpu() {
         let mut older = row("Old", 18, 8);
         older.private = None;
-        let activity = summarize(vec![row("New", 20, 1), older], Some(0), Some(0));
+        let activity = summarize(vec![row("New", 20, 1), older], Some((0, 0)), Some(0));
         assert!(!activity.private_memory);
         assert_eq!(activity.apps[0].memory_bytes, 30);
         assert_eq!(activity.apps[1].memory_bytes, 28);
@@ -364,7 +380,7 @@ mod tests {
         let rows = (1..100)
             .map(|n| row(&n.to_string(), n, if n == 1 { 20 } else { 0 }))
             .collect();
-        let apps = summarize(rows, Some(100), Some(60)).apps;
+        let apps = summarize(rows, Some((100, 60)), Some(100)).apps;
         assert_eq!(apps.len(), 64);
         assert_eq!(apps.first().unwrap().name, "99");
         assert_eq!(apps.last().unwrap().name, "1");

@@ -2,7 +2,7 @@
 
 **[Download Room Left 0.9.3 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/RoomLeft_0.9.3_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Room Left 0.9.3 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/RoomLeft_0.9.3_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/SHA256SUMS.txt)
+**[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
 
 **[Download Android 0.3.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
@@ -11,7 +11,11 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in 0.9.3 for macOS and Windows** · The AI widget now shows your remaining Higgsfield
+**New in macOS 0.9.4** · See CPU use in the widget, sort **Top apps** by CPU or
+memory, and [give each device a name, icon and color](docs/devices.md#change-a-devices-icon-color-or-name).
+Your customizations and app activity stay on your Mac.
+
+**Subscription dates and credits** · The AI widget shows your remaining Higgsfield
 credits alongside your other subscriptions. Open **AI → Dates** to set a
 [monthly renewal or fixed end date](#subscription-dates) for each account.
 Your dates stay on this computer.
@@ -24,28 +28,30 @@ and [check RAM and disk space across your Tailscale devices](docs/devices.md).
   <img src="docs/compact.png" width="375" alt="Light theme with sample Claude API credits, Codex usage credits and Grok prepaid balance">
 </p>
 
-## Memory and storage
+<a id="memory-and-storage"></a>
 
-On macOS, choose **Mac** on the quota card to check available memory and
-disk space. Open **Devices** and press **⌘R** to refresh the full dashboard.
-To see other machines, connect a [Tailscale server](docs/devices.md#start-here).
-Sharing your Mac’s readings is optional and starts off disabled.
+## CPU, memory and storage
 
-On Windows, click the monitor icon on the floating button. Select **Check now**
-or press **F5** to see CPU use, available RAM and the drive with the lowest
-percentage free. Open **My devices → Add from Tailscale** to compare
-other machines. Click a device’s icon or pencil to [change its name, icon or color](docs/devices.md#change-a-devices-icon-color-or-name).
-Refreshing the widget never uploads this PC’s capacity.
+Choose **Devices** on the dashboard or floating widget. Click **Check now**
+or press **⌘R** on Mac or **F5** on Windows. The ring shows CPU use across
+all cores on this computer. The widget also shows available RAM and the
+drive with the lowest percentage free.
 
 <p align="center">
-  <img src="docs/mini-devices.png" width="416" alt="Devices showing sample CPU use, available memory and free space on two local drives">
-  <img src="docs/widget-devices.png" width="416" alt="Devices comparing free memory and disk space for this PC and three selected devices">
+  <img src="docs/mac-devices-widget.png" width="416" alt="Mac widget with sample CPU, RAM and free storage alongside three personal devices">
+  <img src="docs/mini-devices.png" width="416" alt="Windows widget with sample CPU use, available memory and free space on two local drives">
 </p>
 
-Expand the widget to see RAM and every reported drive together in the
-dashboard. Select a device for reserved space, swap and a short RAM history
-when available. **Low** uses recent readings only. On Windows, **Top apps**
-can sort by memory or CPU. The app list stays on this computer.
+Expand the widget for the full dashboard. Under **Top apps**, click **CPU** or
+**Memory** to see which apps are using the most. Select a device for every
+reported drive, reserved space, swap and a short RAM history when available.
+**Low** uses recent readings only.
+
+Open **My devices** to change a name, icon or color. You can also
+[choose devices from Tailscale](docs/devices.md#choose-your-devices).
+Macs with a server already connected keep showing their previous devices
+until you start a personal list. Sharing starts off disabled on new installs.
+Refreshing the widget never uploads capacity.
 
 Local readings work offline. For other machines, connect one private Linux
 server and turn on sharing on each device you want to monitor. Tailscale
@@ -78,7 +84,7 @@ on an always-on Linux host. For multiple accounts, [upgrade the sync service in 
 Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
 
 1. If upgrading, quit Room Left from its menu bar icon first.
-   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/RoomLeft_0.9.3_universal.dmg)
+   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)
    and drag **Room Left** into **Applications**. Replace your previous copy in
    the same folder to keep your login item working. The app is ad hoc signed and
    has no Apple notarization. macOS may block a downloaded copy. You can also
@@ -161,7 +167,7 @@ the phone takes priority over an optional default from the 0.3.3 server.
 
 ## Subscription dates
 
-In Room Left 0.9.3 for macOS and Windows, Higgsfield appears alongside your other AI
+On macOS and Windows, Higgsfield appears alongside your other AI
 subscriptions. Its tile shows credits left in **cr**. Hover for the detailed
 balance. A small clock marks a saved reading.
 
@@ -250,7 +256,7 @@ Click the small window beside Refresh for a floating **Quota card**.
 Use the layout button to switch between the card and the **Slim strip**.
 Room Left remembers your choice.
 
-On Windows, choose **AI** for subscriptions or **Devices** for capacity.
+On macOS and Windows, choose **AI** for subscriptions or **Devices** for capacity.
 The monitor icon on the strip or minimized button opens **Devices**.
 Use the arrows to page through devices, select a row for details or
 expand the widget for the full
@@ -538,9 +544,9 @@ that is old.
 
 ## Status line
 
-For memory and disks, `--devices` opens the dashboard. `--capacity` prints local
+Use `--devices` to open the Devices dashboard. `--capacity` prints memory and disk
 JSON and exits. Add `--all` to include your Tailscale list and fetch readings
-from the selected server. These queries do not upload readings or check quotas.
+from the selected server. These queries do not include CPU or app activity, upload readings or check quotas.
 
 Use `--status` to print the last saved readings for a shell prompt or status
 bar. This exits without opening the dashboard or checking providers. Run

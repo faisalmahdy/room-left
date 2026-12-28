@@ -442,6 +442,31 @@ mod tests {
         assert_eq!(sample.capacity.disks[0].space.available, 0);
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn removing_the_server_card_keeps_the_route_and_only_merges_selected_peers() {
+        let net = Network::parse(&status()).unwrap();
+        let mut view = net.clone();
+        let list: crate::devices::list::DeviceList = serde_json::from_value(json!({
+            "localName":"", "peers":[{"id":"phone","name":"phone","os":"android","alias":"Work"}]
+        }))
+        .unwrap();
+        list.retain_selected(&mut view.peers);
+        assert_eq!(
+            view.address("host").as_deref(),
+            Some("box.home.ts.net:8443")
+        );
+        let mut body = feed();
+        body["devices"][1]["sample"] = body["devices"][2]["sample"].clone();
+        view.apply("host", &serde_json::to_vec(&body).unwrap(), 123_000)
+            .unwrap();
+        assert_eq!(view.peers.len(), 1);
+        assert_eq!(view.peers[0].id, "phone");
+        assert!(view.peers[0].sample.is_some());
+        assert_eq!(net.peers.len(), 2);
+        assert!(net.peers.iter().all(|p| p.sample.is_none()));
+    }
+
     #[test]
     fn reject_identity_mismatch_duplicates_and_impossible_counters() {
         for (key, value) in [

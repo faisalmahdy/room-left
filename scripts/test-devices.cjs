@@ -5,15 +5,18 @@ const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 
 function installDevices(savedList) {
+  const mac = prefs.platform === "macos";
   const GiB = 1024 ** 3;
   const memory = (total,available) => ({total:total*GiB, available:available*GiB});
   const disk = (name, format, total, available, removable = false) => ({
     name, format, ...memory(total,available), removable
   });
   const state = window.machines = {
-    calls:[], tools:[], localReads:0, peerReads:0, changes:[], refreshes:[],
-    local:{memory:memory(32,12.5),disks:[disk("C:","NTFS",512,124),disk("D:","NTFS",1024,608)]},
-    activity:{cpuPercent:18,privateMemory:true,apps:[
+    calls:[], tools:[], localReads:0, peerReads:0, changes:[], refreshes:[], requests:[],
+    local:{memory:memory(32,12.5),disks:mac
+      ? [disk("/","apfs",512,124), disk("Volume 2","apfs",1024,608)]
+      : [disk("C:","NTFS",512,124), disk("D:","NTFS",1024,608)]},
+    activity:{cpuPercent:18,privateMemory:!mac,apps:[
       {name:"Editor",memoryBytes:1.5*GiB,cpuPercent:3.5,processes:4},
       {name:"Browser",memoryBytes:3*GiB,cpuPercent:1,processes:12},
       {name:"Music",memoryBytes:GiB,cpuPercent:0,processes:2},
@@ -33,30 +36,28 @@ function installDevices(savedList) {
         {id:"long",name:"travel-macbook",os:"macOS",online:false,lastSeen:Date.now()-3_600_000,sample:null},
       ]},
   };
-  const windows = prefs.platform === "windows";
   const entry = ({id,name,os}, alias = "") => ({id,name,os,alias});
-  if (windows) {
-    const appearance = {
-      host:{alias:"Home server",icon:"server",color:"violet"},
-      long:{alias:"Travel Mac"},
-    };
-    fixture.prefs.devices = structuredClone(state.remote.link);
-    fixture.prefs.device_list = savedList ?? {
-      localName:"", localIcon:"laptop", localColor:"blue",
-      peers:state.remote.peers.filter(d => d.id !== "phone").map(d => ({...entry(d), ...appearance[d.id]}))
-    };
-    // Keep persisted settings separate from the copy held by the WebView.
-    prefs.devices = structuredClone(fixture.prefs.devices);
-    prefs.device_list = structuredClone(fixture.prefs.device_list);
-  }
+  const appearance = {
+    host:{alias:"Home server",icon:"server",color:"violet"},
+    long:{alias:"Travel Mac"},
+  };
+  fixture.prefs.devices = structuredClone(state.remote.link);
+  fixture.prefs.device_list = savedList ?? {
+    localName:"", localIcon:"laptop", localColor:"blue",
+    peers:state.remote.peers.filter(d => d.id !== "phone").map(d => ({...entry(d), ...appearance[d.id]}))
+  };
+  // Keep persisted settings separate from the copy held by the WebView.
+  prefs.devices = structuredClone(fixture.prefs.devices);
+  prefs.device_list = structuredClone(fixture.prefs.device_list);
   fixture.deviceIPC = async (cmd,args) => {
     state.calls.push(cmd);
     switch (cmd) {
       case "get_capacity":
         state.localReads++;
         if (state.localError) throw state.localError;
-        return structuredClone({...state.local,at:Date.now()});
+        return structuredClone({...state.local,at:Date.now() - (state.capacityAge || 0)});
       case "get_activity":
+        if (state.activityError) throw state.activityError;
         return structuredClone({...state.activity,checkedAt:Date.now()});
       case "discover_devices":
         if (state.discoveryError) throw state.discoveryError;
@@ -69,6 +70,7 @@ function installDevices(savedList) {
         if (action === "add") {
           const candidate = state.remote.peers.find(p => p.id === id);
           if (existing || !candidate) throw "Device unavailable.";
+          delete list.showAll;
           list.peers.push(entry(candidate, alias));
         } else if (action === "remove" && existing) {
           list.peers = list.peers.filter(p => p.id !== id);
@@ -88,8 +90,9 @@ function installDevices(savedList) {
       case "get_devices": {
         state.peerReads++;
         state.refreshes.push(args.refresh);
+        state.requests.push(args);
         const result = structuredClone(state.remote);
-        if (windows && !state.unfiltered) {
+        if (!state.unfiltered && !(mac && fixture.prefs.device_list.showAll)) {
           result.peers = result.peers.filter(d => fixture.prefs.device_list.peers.some(p => p.id === d.id));
         }
         if (!result.link || result.error) result.peers.forEach(d => d.sample = null);
@@ -112,7 +115,10 @@ function installDevices(savedList) {
 
 module.exports = async function testDevices(browser, setup) {
   const mac = !!process.env.WEBKIT;
-  const page = await browser.newPage({viewport:{width:416,height:680}, colorScheme:"dark", reducedMotion:"reduce"});
+  const localName = mac ? "This Mac" : "This PC";
+  const monitor = mac ? "Activity Monitor" : "Task Manager";
+  const refreshKey = mac ? "⌘R" : "F5";
+  const page = await browser.newPage({viewport:{width:416,height:680}, locale:"en-US", colorScheme:"dark", reducedMotion:"reduce"});
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -151,60 +157,63 @@ module.exports = async function testDevices(browser, setup) {
   };
   const fit = async () => {
     const errors = await page.evaluate(() => {
-      const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.capacity-line,.gauge-pair,.fleet-line,.fleet-number,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide")];
+      const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.app-foot,.capacity-line,.gauge-pair,.fleet-line,.fleet-number,.local-drive,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide,.icon-grid,.color-grid,.roster-row")];
       return checked.filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.className || el.tagName);
     });
     assert.deepEqual(errors,[]);
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    if (mac) assert.doesNotMatch(await page.locator("#app").innerHTML(), /this PC|Task Manager|\(F5\)/i);
   };
   await fit();
   await shot("desktop-overview");
   await click("devices");
   const calls = () => page.evaluate(() => machines.calls);
-  await page.locator('header [data-act="device-refresh"]').waitFor();
+  const refresh = page.locator('header [data-act="device-refresh"]');
+  await refresh.waitFor();
+  assert.ok((await refresh.getAttribute("aria-label")).includes(refreshKey));
   assert.deepEqual(await calls(), [], "opening Devices in manual mode reads nothing");
-  if (!mac) {
-    await bothNames(row("host"),"Home server","workshop");
-    await iconShown(row("host"),"server","violet");
-    await row("host").click();
-    await bothNames(identity,"Home server","workshop");
-    await iconShown(identity,"server","violet");
-    await control("customize","host").click();
-    await selectedIcon("server","violet");
-    assert.equal(await page.locator(".icon-grid button").count(),14);
-    assert.equal(await page.locator(".color-grid button").count(),6);
-    await chooseIcon("home","green");
-    await esc();
-    await iconShown(identity,"server","violet");
-    await esc();
-    assert.deepEqual(await calls(), [], "saved names and icons are available before the first reading");
-  }
+  await bothNames(row("host"),"Home server","workshop");
+  await iconShown(row("host"),"server","violet");
+  await row("host").click();
+  await bothNames(identity,"Home server","workshop");
+  await iconShown(identity,"server","violet");
+  await control("customize","host").click();
+  await selectedIcon("server","violet");
+  assert.equal(await page.locator(".icon-grid button").count(),14);
+  assert.equal(await page.locator(".color-grid button").count(),6);
+  await chooseIcon("home","green");
+  await esc();
+  await iconShown(identity,"server","violet");
+  await esc();
+  assert.deepEqual(await calls(), [], "saved names and icons are available before the first reading");
   await shot("devices-manual");
   await key();
   await row("host").waitFor();
   await row("this-computer").locator(".capacity-overview").waitFor();
   const firstCheck = await calls();
-  const expected = mac ? ["get_capacity","get_devices"] : ["get_activity","get_capacity","get_devices"];
+  const expected = ["get_activity","get_capacity","get_devices"];
   assert.deepEqual([...firstCheck].sort(), expected, "one manual refresh checks each data source once");
   assert.deepEqual(await page.evaluate(() => machines.refreshes), [true]);
   assert.equal(await page.evaluate(() => fixture.check), undefined, "refresh does not check AI accounts");
   const groups = page.locator(".activity-row");
-  if (!mac) {
-    assert.equal(await groups.count(), 3);
-    assert.match(await groups.first().innerText(), /Browser/);
-    await page.locator('[data-act="device-sort"][data-id="cpu"]').click();
-    assert.match(await groups.first().innerText(), /Compiler/);
-    await click("device-more");
-    assert.equal(await groups.count(), 5);
-    assert.match(await groups.last().innerText(), /<img src=x>/);
-    assert.equal(await groups.locator("img[src=x]").count(), 0);
-    await fit();
-    await click("device-more");
-    assert.equal(await groups.count(), 3);
-  } else {
-    assert.equal(await groups.count(), 0, "other platforms skip the Windows activity reader");
-  }
-  assert.equal(await page.locator(".device-row").count(), mac ? 6 : 5);
+  assert.equal(await groups.count(), 3);
+  assert.match(await groups.first().innerText(), /Browser/);
+  assert.equal(await groups.first().locator("small").getAttribute("aria-label"), "12 processes");
+  assert.equal(await groups.first().locator(".sorted").innerText(), "3 GiB");
+  assert.ok((await page.locator(".app-foot small").innerText()).includes(mac ? "Memory footprint" : "Private RAM"));
+  assert.equal(await page.locator(".app-foot").getByRole("button", {name:monitor}).count(), 1);
+  await page.locator('[data-act="device-sort"][data-id="cpu"]').click();
+  assert.match(await groups.first().innerText(), /Compiler/);
+  assert.equal(await groups.first().locator(".sorted").innerText(), "11%");
+  await click("device-more");
+  assert.equal(await groups.count(), 5);
+  assert.match(await groups.last().innerText(), /<img src=x>/);
+  assert.equal(await groups.last().locator(".sorted").innerText(), "—", "a missing CPU sample is distinct from zero");
+  assert.equal(await groups.locator("img[src=x]").count(), 0);
+  await fit();
+  await click("device-more");
+  assert.equal(await groups.count(), 3);
+  assert.equal(await page.locator(".device-row").count(), 5);
   assert.equal(await page.locator(".device-badge.now").count(), 3);
   assert.equal(await page.locator(".device-warning").count(), 1, "stale readings are excluded");
   const measures = id => row(id).locator(".capacity-line:not(.capacity-legend)");
@@ -213,15 +222,13 @@ module.exports = async function testDevices(browser, setup) {
   assert.match(await measures("host").nth(1).innerText(), /Root\s+10%\s+228\s+26\s+256/);
   assert.match(await measures("host").last().innerText(), /Removable 2/);
   assert.match(await row("tablet").innerText(), /Last reading/);
-  if (mac) assert.match(await row("phone").innerText(), /Waiting for a report/);
-  else assert.equal(await row("phone").count(), 0, "never add a discovered device automatically");
+  assert.equal(await row("phone").count(), 0, "never add a discovered device automatically");
   assert.match(await row("long").innerText(), /Offline/);
-  if (!mac) {
-    await bothNames(row("host"),"Home server","workshop");
-    await bothNames(row("long"),"Travel Mac","travel-macbook");
-    await iconShown(row("this-computer"),"laptop","blue");
-    assert.match(await row("this-computer").innerText(), /18%/, "the local icon keeps the CPU reading visible");
-  }
+  await bothNames(row("host"),"Home server","workshop");
+  await bothNames(row("long"),"Travel Mac","travel-macbook");
+  await iconShown(row("this-computer"),"laptop","blue");
+  assert.ok((await row("this-computer").innerText()).includes(localName));
+  assert.match(await row("this-computer").innerText(), /18%/, "the local icon keeps the CPU reading visible");
   await fit();
   await shot("devices");
   await page.clock.runFor(30000);
@@ -230,25 +237,24 @@ module.exports = async function testDevices(browser, setup) {
   await row("host").waitFor();
   await esc();
   await click("mini");
-  if (!mac) {
-    assert.deepEqual(await page.locator(".mini-switch button").allInnerTexts(), ["AI","Devices"]);
-    await page.setViewportSize({width:416,height:244});
-  }
-  const computerTab = mac ? "mini-devices" : "mini-fleet";
-  const compact = page.locator(mac ? ".capacity-mini" : ".fleet-body");
-  await click(computerTab);
-  if (mac) await shot("mini-devices");
+  assert.deepEqual(await page.locator(".mini-switch button").allInnerTexts(), ["AI","Devices"]);
+  await page.setViewportSize({width:416,height:244});
+  const compact = page.locator(".fleet-body");
+  await click("mini-fleet");
+  assert.ok((await refresh.getAttribute("aria-label")).includes("without sharing (" + refreshKey + ")"));
   assert.deepEqual(await calls(), firstCheck, "sorting, time and switching views reuse the manual reading");
   await key();
   assert.equal(await page.evaluate(() => machines.localReads), 2, "the Devices widget refreshes capacity");
-  assert.equal(await page.evaluate(() => machines.peerReads), mac ? 1 : 2);
+  assert.deepEqual(await page.evaluate(() => machines.refreshes), [true,false]);
+  assert.equal((await calls()).filter(c => c === "get_activity").length, 2, "widget refresh includes CPU");
   assert.equal(await page.evaluate(() => fixture.check), undefined, "the Devices widget never refreshes AI");
   await click("minimize");
   await page.setViewportSize({width:172,height:40});
-  await click(computerTab);
-  await page.setViewportSize({width:416,height:mac ? 148 : 244});
+  await click("mini-fleet");
+  await page.setViewportSize({width:416,height:244});
   await compact.waitFor();
-  if (!mac) {
+  // The compact device list pages through peers while keeping the local CPU visible.
+  {
     assert.equal(await page.locator(".fleet-device").count(), 4);
     const local = page.locator('.fleet-device[data-id="this-computer"]');
     await iconShown(local,"laptop","blue");
@@ -284,7 +290,7 @@ module.exports = async function testDevices(browser, setup) {
     await click("device-next");
     assert.match(await text(), /travel-macbook/);
     await bothNames(card("long"),"Travel Mac","travel-macbook");
-    assert.equal(await local.count(), 1, "this PC remains pinned on every page");
+    assert.equal(await local.count(), 1, "the local computer remains pinned on every page");
     await fit();
     await card("long").click();
     await page.setViewportSize({width:416,height:680});
@@ -300,7 +306,8 @@ module.exports = async function testDevices(browser, setup) {
   await click("devices");
   await page.setViewportSize({width:416,height:680});
   await row("host").waitFor();
-  if (!mac) {
+  // Discovery and adding a peer are both explicit.
+  {
     const before = await calls();
     await click("device-manage");
     assert.deepEqual(await calls(), before, "managing the list is local");
@@ -318,7 +325,7 @@ module.exports = async function testDevices(browser, setup) {
   }
   await esc();
   await compact.waitFor();
-  assert.equal(await page.evaluate(() => machines.localReads), mac ? 2 : 3, "the shortcut and Back keep the snapshot");
+  assert.equal(await page.evaluate(() => machines.localReads), 3, "the shortcut and Back keep the snapshot");
   await click("mini-ai");
   await click("expand");
   await click("settings");
@@ -349,6 +356,7 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await page.locator(".device-row").count(), 1);
   await row("host").click();
   assert.equal(await groups.count(), 0, "local app names stay off remote device details");
+  assert.equal(await page.locator(".cpu-detail").count(), 0, "CPU stays local");
   assert.match(await text(), /Device details/);
   assert.match(await text(), /2 GiB reserved/);
   assert.match(await text(), /230 GiB|228 GiB/);
@@ -357,7 +365,7 @@ module.exports = async function testDevices(browser, setup) {
   assert.equal(await page.locator(".space-track.urgent").count(), 0, "swap is neutral");
   assert.equal(await page.locator(".space-track.tight").count(), 1);
   assert.equal(await page.locator(".device-tools").count(), 0);
-  if (!mac) await bothNames(identity,"Home server","workshop");
+  await bothNames(identity,"Home server","workshop");
   await fit();
   await shot("devices-disk");
   for (let i = 0; i < 2; i++) {
@@ -368,7 +376,11 @@ module.exports = async function testDevices(browser, setup) {
   await esc();
   await page.locator('[data-focus="show-all"]').click();
   await row("this-computer").click();
-  assert.equal(await page.locator(".space-card").count(), 3);
+  assert.equal(await page.locator(".space-card").count(), 4);
+  assert.equal(await page.locator(".cpu-detail [role=meter]").getAttribute("aria-valuenow"), "18");
+  assert.match(await page.locator(".cpu-detail").innerText(), /18%/);
+  assert.equal(await control("tool","memory").innerText(), monitor);
+  assert.equal(await control("tool","storage").innerText(), "Storage settings");
   await page.locator('[data-act="device-tool"][data-id="memory"]').click();
   await page.locator('[data-act="device-tool"][data-id="storage"]').click();
   assert.deepEqual(await page.evaluate(() => machines.tools), ["memory","storage"]);
@@ -461,8 +473,7 @@ module.exports = async function testDevices(browser, setup) {
   });
   await click("devices");
   await page.getByText("Install Tailscale to see your other devices.").waitFor();
-  if (mac) assert.equal(await page.locator(".device-row").count(), 1);
-  else assert.equal(await page.locator(".device-row.sampled").count(), 1, "unavailable devices lose their readings");
+  assert.equal(await page.locator(".device-row.sampled").count(), 1, "unavailable devices lose their readings");
   await row("this-computer").click();
   await page.evaluate(() => machines.localError = "Drive unavailable");
   await key();
@@ -484,9 +495,14 @@ module.exports = async function testDevices(browser, setup) {
   await page.evaluate(() => { machines.localError = null; });
   await click("device-refresh");
   await row("this-computer").locator(".capacity-overview").waitFor();
-  if (mac) assert.equal(await page.evaluate(() => machines.refreshes.at(-1)), true);
+  assert.deepEqual((await calls()).slice(disabledAt.length).sort(), ["get_activity","get_capacity"],
+    "manual refresh stays local when no server is linked");
   assert.equal(await page.locator("#message").innerText(), "");
-  if (!mac) {
+
+  // Restart with different saved lists and sharing preferences.
+  {
+    const customName = mac ? "Studio Mac" : "Studio PC";
+    const customIcon = mac ? "mini" : "laptop";
     const openWidget = async (list, sharing) => {
       await page.reload();
       await page.locator(".device-entry").waitFor();
@@ -510,7 +526,8 @@ module.exports = async function testDevices(browser, setup) {
       await click("device-cancel");
       await page.setViewportSize({width:416,height:244});
       await compact.waitFor();
-      await iconShown(compact,list.localIcon || "desktop",list.localColor || "auto");
+      await iconShown(compact,list.localIcon || (mac ? "laptop" : "desktop"),list.localColor || "auto");
+      assert.ok((await compact.innerText()).includes(list.localName || localName));
       assert.deepEqual(await calls(), [], "opening or canceling the icon picker makes no background request");
       await click("device-check");
       await compact.waitFor();
@@ -533,11 +550,13 @@ module.exports = async function testDevices(browser, setup) {
     await openWidget({localName:"",peers:[]}, false);
     assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity"]);
     assert.doesNotMatch(await text(), /workshop|mac-studio/);
-    assert.match(await page.locator(".local-drive").innerText(), /D: free\s+608\s*\/\s*1,024/);
+    assert.match(await page.locator(".local-drive").innerText(), mac
+      ? /Volume 2 free\s+608\s*\/\s*1,024/ : /D: free\s+608\s*\/\s*1,024/);
     await fit();
     await shot("mini-devices");
     await page.evaluate(() => {
-      for (const name of ["E:","F:","G:"]) machines.local.disks.push({...machines.local.disks[1],name});
+      const drives = prefs.platform === "macos" ? ["Volume 3","Volume 4","Volume 5"] : ["E:","F:","G:"];
+      for (const name of drives) machines.local.disks.push({...machines.local.disks[1],name});
     });
     await key();
     assert.equal(await page.locator(".local-drive").count(), 3);
@@ -550,16 +569,17 @@ module.exports = async function testDevices(browser, setup) {
     const beforeLocalEdit = await calls();
     await control("rename","this-computer").click();
     await selectedIcon("auto","auto");
+    assert.equal(await page.locator("#device-name").getAttribute("placeholder"),localName);
     await page.locator("#device-name").fill("x".repeat(33));
     await click("device-save");
     await page.getByText("Choose a name up to 32 characters.").waitFor();
     assert.equal((await roster()).localName,"");
-    await page.locator("#device-name").fill("Studio PC");
-    await chooseIcon("laptop","blue");
-    await iconShown(editor,"laptop","blue");
+    await page.locator("#device-name").fill(customName);
+    await chooseIcon(customIcon,"blue");
+    await iconShown(editor,customIcon,"blue");
     assert.deepEqual(await calls(),beforeLocalEdit,"previewing an icon only changes the draft");
     await page.locator("#device-name").press("Enter");
-    await iconShown(managed("this-computer"),"laptop","blue");
+    await iconShown(managed("this-computer"),customIcon,"blue");
     assert.deepEqual(await calls(),[...beforeLocalEdit,"edit_device_list"],"one save updates both name and icon");
     await click("device-add");
     await control("pick","host").waitFor();
@@ -593,8 +613,8 @@ module.exports = async function testDevices(browser, setup) {
     await click("device-save");
     await control("rename","mac").waitFor();
     const saved = await roster();
-    assert.equal(saved.localName, "Studio PC");
-    assert.equal(saved.localIcon,"laptop");
+    assert.equal(saved.localName, customName);
+    assert.equal(saved.localIcon,customIcon);
     assert.equal(saved.localColor,"blue");
     assert.equal(saved.peers.find(d => d.id === "mac").alias, malicious);
     assert.equal(await page.evaluate(() => machines.changes.length), 0, "list edits never change the server");
@@ -603,9 +623,9 @@ module.exports = async function testDevices(browser, setup) {
     // when the server is selected as a device and sharing is enabled.
     await openWidget(saved, true);
     assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity","get_devices"]);
-    assert.match(await text(), /Studio PC/);
+    assert.ok((await text()).includes(customName));
     assert.ok((await text()).includes(malicious));
-    await iconShown(card("this-computer"),"laptop","blue");
+    await iconShown(card("this-computer"),customIcon,"blue");
     await iconShown(card("mac"),"laptop","violet");
     await bothNames(card("mac"),malicious,"mac-studio");
     assert.equal(await page.locator("#app img[src=x]").count(), 0);
@@ -696,8 +716,8 @@ module.exports = async function testDevices(browser, setup) {
     const reset = await roster();
     const peer = reset.peers.find(d => d.id === "mac");
     assert.ok(!peer.icon && !peer.color,"reset removes both icon overrides");
-    assert.equal(reset.localIcon,"laptop");
-    assert.equal(reset.localColor,"blue","a remote reset leaves the laptop's choices intact");
+    assert.equal(reset.localIcon,customIcon);
+    assert.equal(reset.localColor,"blue","a remote reset leaves the local computer's choices intact");
     assert.deepEqual(await calls(),[...beforeEdit,...Array(3).fill("edit_device_list")]);
     await esc();
     assert.match(await row("mac").innerText(), /studio-v2/);
@@ -710,35 +730,71 @@ module.exports = async function testDevices(browser, setup) {
     assert.deepEqual(await page.evaluate(() => machines.changes), []);
     assert.equal(await page.evaluate(() => fixture.check), undefined);
     await openWidget({localName:"",peers:[]}, true);
-    assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity"], "a linked, sharing PC stays local in the widget");
+    assert.deepEqual((await calls()).sort(), ["get_activity","get_capacity"], "a linked computer with sharing enabled stays local in the widget");
     await expand();
+    assert.match(await refresh.getAttribute("aria-label"), mac ? /share this Mac’s capacity once/ : /share this PC’s capacity once/);
     await click("device-setup");
     await page.locator('[data-act="device-copy-web"]').waitFor();
-    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false], "setup doesn't upload");
-    await esc();
-    await key();
-    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,true], "full refresh keeps explicit sharing");
-    assert.equal(await page.locator(".device-row").count(),1,"the server stays out of the list");
-  } else {
-    await page.reload();
-    await page.locator(".device-entry").waitFor();
-    await page.evaluate(installDevices);
-    await page.evaluate(() => {
-      machines.remote.link.share = true;
-      prefs.devices = fixture.prefs.devices = structuredClone(machines.remote.link);
-    });
-    await click("devices");
-    const refresh = page.locator('header [data-act="device-refresh"]');
-    assert.match(await refresh.getAttribute("aria-label"), /share this Mac’s capacity once/);
-    assert.doesNotMatch(await page.locator("#app").innerText(), /this PC/);
-    await click("device-setup");
     await page.locator("#share-capacity:checked").waitFor();
+    if (mac) assert.equal(await refresh.getAttribute("aria-label"), "Refresh Tailscale (⌘R)");
     await key();
-    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false], "refreshing Tailscale settings never shares capacity");
-    assert.equal(await page.evaluate(() => machines.localReads), 0);
+    assert.deepEqual(await page.evaluate(() => machines.requests),
+      [{refresh:false,setup:true},{refresh:false,setup:true}], "refreshing Tailscale settings never shares capacity");
+    assert.equal(await page.evaluate(() => machines.localReads), 1, "setup does not sample local capacity");
+    assert.equal((await calls()).filter(c => c === "get_activity").length, 1, "setup does not read app activity");
     await esc();
     await key();
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true], "a dashboard refresh shares only with consent");
+    assert.equal(await page.locator(".device-row").count(),1,"the server stays out of the list");
+    await page.evaluate(() => machines.activityError = "Private process details");
+    await key();
+    await page.getByText("App activity unavailable.").waitFor();
+    assert.equal(await groups.count(), 0);
+    assert.doesNotMatch(await text(), /Private process details/);
+    await row("this-computer").locator(".capacity-overview").waitFor();
+
+    if (mac) {
+      // A linked Mac upgraded from 0.9.3 retains its old view until the
+      // first explicit selection. Customizing just the Mac must not opt in.
+      await page.reload();
+      await page.locator(".device-entry").waitFor();
+      await page.evaluate(installDevices, {localName:"", peers:[], showAll:true});
+      await page.evaluate(() => machines.capacityAge = 2500);
+      await click("devices");
+      assert.deepEqual(await calls(), []);
+      await key();
+      await row("host").waitFor();
+      assert.equal(await page.locator(".device-row").count(), 6);
+      await row("this-computer").click();
+      await page.clock.runFor(43000);
+      assert.equal(await page.locator(".cpu-detail.old").count(), 0);
+      await page.clock.runFor(3000);
+      await page.locator(".cpu-detail.old").waitFor();
+      assert.deepEqual((await calls()).sort(), expected, "aging CPU and capacity never starts a new check");
+      await rename("this-computer","Studio Mac");
+      await identity.waitFor();
+      assert.equal((await roster()).showAll, true);
+      assert.deepEqual((await roster()).peers, []);
+      await esc();
+      await row("host").click();
+      assert.equal(await control("rename","host").count(), 0);
+      await click("device-add");
+      await control("pick","host").waitFor();
+      assert.match(await text(), /Adding a device starts a personal list/);
+      await control("pick","host").click();
+      await page.waitForFunction(() => !fixture.prefs.device_list.showAll);
+      await esc();
+      await managed("host").waitFor();
+      await esc();
+      await identity.waitFor();
+      await control("rename","host").waitFor();
+      await esc();
+      await row("host").waitFor();
+      assert.equal(await page.locator(".device-row").count(), 2);
+      assert.match(await row("this-computer").innerText(), /Studio Mac/);
+      assert.deepEqual((await roster()).peers.map(p => p.id), ["host"]);
+      assert.deepEqual(await page.evaluate(() => machines.changes), []);
+    }
   }
   assert.deepEqual(errors,[]);
   await page.close();

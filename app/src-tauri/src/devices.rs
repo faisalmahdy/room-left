@@ -11,7 +11,7 @@ use tokio::sync::watch;
 use crate::engine::{Engine, Settings};
 
 pub(crate) mod activity;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod list;
 
 #[cfg(target_os = "linux")]
@@ -273,6 +273,31 @@ enum Upload {
     Dashboard { refresh: bool },
 }
 
+#[derive(Debug, PartialEq)]
+enum DashboardRequest {
+    LocalOnly,
+    Read,
+    ReadAndShare,
+}
+
+fn dashboard_request(settings: &Settings, refresh: bool, setup: bool) -> DashboardRequest {
+    // Setup can verify the server even when its card isn't displayed. It
+    // must never send counters, including on an explicit setup refresh.
+    if cfg!(any(windows, target_os = "macos")) && setup {
+        return DashboardRequest::Read;
+    }
+    if share_target(settings, Upload::Dashboard { refresh }).is_some() {
+        return DashboardRequest::ReadAndShare;
+    }
+    // A local-only widget should not start Tailscale or fetch the feed
+    // just because a server was configured.
+    #[cfg(any(windows, target_os = "macos"))]
+    if settings.device_list.is_empty() {
+        return DashboardRequest::LocalOnly;
+    }
+    DashboardRequest::Read
+}
+
 fn share_target(settings: &Settings, trigger: Upload) -> Option<&Link> {
     let allowed = match trigger {
         Upload::Scheduled => settings.devices_auto,
@@ -364,8 +389,8 @@ pub async fn get_devices(
 ) -> Result<Dashboard, &'static str> {
     let mut changes = monitor.wake.subscribe();
     let settings = engine.settings();
-    let setup = cfg!(windows) && setup.unwrap_or(false);
-    let send_once = !setup && share_target(&settings, Upload::Dashboard { refresh }).is_some();
+    let request = dashboard_request(&settings, refresh, setup.unwrap_or(false));
+    let send_once = request == DashboardRequest::ReadAndShare;
     let mut page = Dashboard {
         name: None,
         peers: vec![],
@@ -375,10 +400,7 @@ pub async fn get_devices(
         sent_at: None,
         share_error: None,
     };
-    // Choosing a server doesn't add a device. A local-only widget shouldn't
-    // start Tailscale or fetch the feed just because a link was configured.
-    #[cfg(windows)]
-    if settings.device_list.is_empty() && !send_once && !setup {
+    if request == DashboardRequest::LocalOnly {
         return Ok(page);
     }
     let (network, sample) = tokio::join!(monitor.network(refresh), async {
@@ -392,7 +414,7 @@ pub async fn get_devices(
         Ok(mut network) => {
             // Filter the per-request copy before merging counters. Server
             // routing and ownership verification are independent of this list.
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             settings.device_list.retain_selected(&mut network.peers);
             if let Some(server) = &page.link {
                 page.error = network.fetch(&server.id).await.err();
@@ -414,8 +436,11 @@ pub async fn get_devices(
             }
             page.name = Some(network.name);
             // An edit may have removed a device during a slow network read.
-            #[cfg(windows)]
-            engine.settings().device_list.retain_selected(&mut network.peers);
+            #[cfg(any(windows, target_os = "macos"))]
+            engine
+                .settings()
+                .device_list
+                .retain_selected(&mut network.peers);
             page.peers = network.peers;
         }
         Err(error) => page.error = Some(error.message()),
@@ -606,6 +631,39 @@ mod tests {
         let invalid: Settings = serde_json::from_str(r#"{"devices_auto":"true"}"#).unwrap();
         assert!(invalid.manual_only());
         assert!(!invalid.devices_auto);
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn local_only_and_setup_reads_never_trigger_manual_sharing() {
+        use DashboardRequest::*;
+        let mut settings = Settings {
+            devices: Some(Link {
+                id: "server1".into(),
+                share: true,
+            }),
+            ..Settings::default()
+        };
+        assert_eq!(dashboard_request(&settings, false, false), LocalOnly);
+        assert_eq!(dashboard_request(&settings, true, false), ReadAndShare);
+        for refresh in [true, false] {
+            assert_eq!(dashboard_request(&settings, refresh, true), Read);
+        }
+        settings.devices_auto = true;
+        assert_eq!(dashboard_request(&settings, true, false), LocalOnly);
+        settings.devices_auto = false;
+        settings.devices.as_mut().unwrap().share = false;
+        assert_eq!(dashboard_request(&settings, true, false), LocalOnly);
+        #[cfg(target_os = "macos")]
+        {
+            settings
+                .device_list
+                .restore_visibility(true, settings.devices.as_ref());
+            assert_eq!(dashboard_request(&settings, true, false), Read);
+            settings.devices.as_mut().unwrap().share = true;
+            assert_eq!(dashboard_request(&settings, false, false), Read);
+            assert_eq!(dashboard_request(&settings, true, true), Read);
+        }
     }
 
     #[test]

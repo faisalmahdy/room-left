@@ -63,7 +63,7 @@ struct Preferences {
     interval_secs: u64,
     devices_auto: bool,
     devices: Option<devices::Link>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     device_list: devices::list::DeviceList,
     autostart: bool,
     version: String,
@@ -252,7 +252,7 @@ fn get_preferences(app: AppHandle, engine: State<'_, Arc<Engine>>) -> Preference
         interval_secs: settings.interval_secs,
         devices_auto: settings.devices_auto,
         devices: settings.devices,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         device_list: settings.device_list,
         display: settings.display,
         subscriptions: settings.subscriptions,
@@ -494,8 +494,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let widget = MenuItemBuilder::with_id("widget", "Show desktop widget").build(app)?;
     let check = MenuItemBuilder::with_id("check", "Check now").build(app)?;
     let exit = MenuItemBuilder::with_id("quit", "Quit Room Left").build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&open, &widget, &check])
-        .text("devices", "Devices · Memory and storage");
+    let devices = if cfg!(target_os = "macos") {
+        "Devices · CPU, memory and storage"
+    } else {
+        "Devices · Memory and storage"
+    };
+    let menu = MenuBuilder::new(app).items(&[&open, &widget, &check]).text("devices", devices);
     #[cfg(target_os = "macos")]
     let menu = menu.separator().text("resets", "Credits && Resets").text("settings", "Settings…");
     let menu = menu.separator().item(&exit).build()?;
@@ -598,9 +602,9 @@ fn main() {
             devices::get_capacity,
             devices::activity::get_activity,
             devices::get_devices,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             devices::list::discover_devices,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             devices::list::edit_device_list,
             devices::set_devices_auto,
             devices::connect_devices,
