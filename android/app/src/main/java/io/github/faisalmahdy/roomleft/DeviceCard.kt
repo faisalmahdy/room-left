@@ -271,7 +271,8 @@ private fun Context.capacityCard(device: DeviceIdentity, detail: String, status:
     if (style.alias.isNotEmpty() && style.alias != device.name)
         identity.put(text(device.name, 13, dim), top = 2)
     identity.put(text(detail, 12, dim).apply {
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
     }, top = 3)
     val live = status == DeviceStatus.LIVE
     val warning = live && sample?.lowCapacity() == true
