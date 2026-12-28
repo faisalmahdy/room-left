@@ -1917,12 +1917,13 @@ root.addEventListener("beforeinput", e => {
 root.addEventListener("input", e => {
   if (page === "subscriptions") subscriptions.input(e.target);
   if (page === "devices") deviceManager.input(e.target);
+  if (page === "devices" && e.target.id === "app-search" && appInspector.input(e.target)) render();
   if (e.target.dataset.import) e.target.value = "";
   if (e.target.id === "account-name" && accountEditor) accountEditor.value = e.target.value;
   if (e.target.id === "place-note") noteDraft = {id:current, value:e.target.value};
 });
 root.addEventListener("change", e => {
-  if (!["account-name", "place-note", "device-name", "device-search"].includes(e.target.id)) dispatch(() => change(e.target));
+  if (!["account-name", "place-note", "device-name", "device-search", "app-search"].includes(e.target.id)) dispatch(() => change(e.target));
 });
 root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);

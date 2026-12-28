@@ -1,0 +1,109 @@
+/* Windows widget. The CPU dial is load. Each linear meter is space left. */
+.windows-fleet {
+  --ram-ink: color-mix(in srgb,var(--fill) 42%, #8188ff);
+  --ram-text: color-mix(in srgb,var(--text) 32%,var(--ram-ink));
+  font-variant-numeric: tabular-nums;
+}
+.machine-panel {
+  border-radius: var(--r2);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--fill) 8%, transparent),
+    color-mix(in srgb,var(--ram-ink) 7%,transparent) 56%,transparent), var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fleet-device.machine-head {
+  display: grid; grid-template-columns: minmax(0, 1.12fr) repeat(2, minmax(0,1fr));
+  align-items: center; width: 100%; height: 78px; border: none;
+  padding: 0 11px; gap: 13px; background: none; white-space: nowrap;
+}
+.machine-name { display: flex; align-items: center; gap: 8px }
+.machine-name > span + span { flex: 1 }
+.machine-name > span + span b, .machine-name .node-name, .machine-caption > span,
+.machine-leaders bdi, .machine-state {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.machine-head .machine-name > span + span b { display: block; font-size: 14px; line-height: 17px; padding: 0 }
+.machine-name .node-name { display: block; max-width: 100%; line-height: 13px }
+.machine-name .machine-state { display: block; margin-top: 2px; font-size: 11.5px; line-height: 15px }
+.machine-state strong { color: var(--text); font-weight: 640 }
+.machine-state.warning, .machine-state.warning strong { color: var(--amber) }
+.machine-state .ico { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px }
+.machine-head .machine-state .ico { color: var(--muted); width: 11px; height: 11px }
+.machine-head .machine-caption .ico { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px }
+.machine-meter.urgent .machine-caption .ico { color: var(--red) }
+.machine-head .cpu-ring { width: 48px; height: 48px }
+.machine-head .cpu-ring > svg:first-child { width: 100%; height: 100%; stroke-width: 4px }
+.machine-head .cpu-ring > b { font-size: 13px }
+.machine-meter { display: grid; gap: 3px; color: var(--muted); line-height: 1.15 }
+.machine-caption { display: flex; justify-content: space-between; font-size: 11.5px; gap: 3px; align-items: baseline }
+.machine-caption strong { color: var(--accent); font-weight: 650; font-size: 11.5px }
+.machine-meter.ram .machine-caption strong { color: var(--ram-text) }
+.machine-value { font-size: 11px; letter-spacing: -.12px }
+.machine-value b { font-size: 19px; font-weight: 670; letter-spacing: -.52px; color: var(--text) }
+.machine-value.smaller b { font-size: 14px }
+.machine-meter .space-track {
+  height: 6px; margin-top: 2px; border-radius: 2px;
+  mask-image: repeating-linear-gradient(90deg,#000 0 calc(10% - 1.5px),transparent calc(10% - 1.5px) 10%);
+}
+.machine-meter .space-track i { border-radius: 1px }
+.machine-meter.ram .space-track:not(.old,.tight,.urgent) i { background: var(--ram-ink) }
+.machine-head .machine-meter.tight :is(strong,b) { color: var(--amber) }
+.machine-head .machine-meter.urgent :is(strong,b) { color: var(--red) }
+.machine-head .machine-meter.old :is(strong,b), .machine-head .cpu-ring.old b { color: var(--subtle) }
+.machine-leaders, .machine-no-apps {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; border-top: 1px solid var(--line);
+  height: 53px; font-size: 12px;
+}
+.machine-no-apps { display: flex; align-items: center; justify-content: center; color: var(--muted); height: 31px }
+.machine-leaders button {
+  display: grid; grid-template-columns: minmax(0,1fr) auto 12px;
+  align-items: center; align-content: center; gap: 2px 5px; padding: 0 10px 1px;
+  border-radius: var(--r2); white-space: nowrap; position: relative;
+}
+.machine-leaders button + button::after {
+  position: absolute; content: ""; width: 1px; left: 0; top: 16%; bottom: 16%; background: var(--line);
+}
+.machine-leaders button > span {
+  grid-column: 1 / -1; color: var(--muted); font-size: 11.5px;
+  font-weight: 550; display: flex; gap: 4px; align-items: center;
+}
+.machine-leaders button > span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ram-ink) }
+.machine-leaders button + button > span::before { background: var(--fill) }
+.machine-leaders.two-rows { height: 79px }
+.machine-leaders.two-rows button { grid-template-rows: 18px 19px 19px; row-gap: 1px }
+.machine-leaders.two-rows small { text-align: right; font-size: 12px }
+.machine-leaders.two-rows strong { text-align: right }
+.machine-leaders.two-rows bdi ~ bdi { color: var(--muted); font-weight: 450 }
+.free-change { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.machine-leaders strong { font-weight: 660; letter-spacing: -.15px }
+.machine-leaders bdi { font-weight: 560 }
+.machine-leaders:not(.saved) button:first-child strong { color: var(--ram-text) }
+.machine-leaders:not(.saved) button + button strong { color: var(--accent) }
+.machine-leaders .ico { width: 12px; height: 12px; color: var(--muted) }
+.machine-leaders.saved button > span::before { display: none }
+.machine-leaders.saved :is(bdi,strong) { color: var(--muted) }
+.windows-fleet .fleet-foot .link { gap: 5px }
+.windows-fleet .fleet-foot .ico { width: 14px; height: 14px }
+.windows-fleet .local-drive { height: 29px }
+.windows-fleet .local-drive .space-track { height: 5px }
+.windows-fleet .fleet-legend { padding-inline: 5px 9px }
+.windows-fleet .fleet-device:not(.machine-head) .node-name { line-height: 12px }
+/* Three peers or extra volumes must fit below the pinned PC at 416 × 244. */
+.windows-fleet.dense .machine-head, .windows-fleet.dense .device-intro { height: 58px }
+.dense .machine-head .cpu-ring { width: 41px; height: 41px }
+.dense .machine-meter { gap: 1px }
+.dense .machine-value:not(.smaller) b { font-size: 16px }
+.dense .machine-leaders, .dense .machine-no-apps { height: 29px }
+.dense .machine-leaders button { grid-template-columns: auto minmax(0,1fr) auto 11px; padding: 0 7px; font-size: 11.5px }
+.dense .machine-leaders button > span { grid-column: auto; font-size: 10.5px; font-weight: 650 }
+.dense .machine-leaders button > span::before { display: none }
+.dense .machine-leaders:not(.saved) button > span { color: var(--ram-text) }
+.dense .machine-leaders:not(.saved) button + button > span { color: var(--accent) }
+.dense .fleet-legend, .dense .fleet-foot { height: 25px }
+.windows-fleet.dense .fleet-device:not(.machine-head), .windows-fleet.dense .local-drive { height: 28px }
+.windows-fleet.dense .fleet-device:not(.machine-head) .fleet-name > span { line-height: 13px }
+.windows-fleet.dense .fleet-device:not(.machine-head) .fleet-name b { line-height: 14px }
+
+.activity-title button.inspect-all { justify-content: start; gap: 6px; font-size: 13px; font-weight: 650; color: var(--text) }
+.activity-title button.inspect-all .ico { color: var(--accent); width: 15px; height: 15px }
+.machine-delta { margin: -3px 5px 9px; display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px }
+.machine-delta .ico { width: 15px; height: 15px; color: var(--accent) }

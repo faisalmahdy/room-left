@@ -2970,7 +2970,7 @@ dependencies = [
 
 [[package]]
 name = "roomleft"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "block2",
  "chrono",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "roomleft-core"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "chrono",
  "chrono-tz",

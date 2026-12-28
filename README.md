@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.3 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/RoomLeft_0.9.3_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.5 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.5/RoomLeft_0.9.5_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.5/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
 
@@ -10,6 +10,10 @@
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
+
+**New in Windows 0.9.5** · The **Devices** widget shows which apps use the
+most memory and CPU alongside free RAM and disk space. Select either app to
+[search and sort the local activity list](docs/devices.md#inspect-apps-on-windows).
 
 **New in macOS 0.9.4** · See CPU use in the widget, sort **Top apps** by CPU or
 memory, and [give each device a name, icon and color](docs/devices.md#change-a-devices-icon-color-or-name).
@@ -39,7 +43,7 @@ drive with the lowest percentage free.
 
 <p align="center">
   <img src="docs/mac-devices-widget.png" width="416" alt="Mac widget with sample CPU, RAM and free storage alongside three personal devices">
-  <img src="docs/mini-devices.png" width="416" alt="Windows widget with sample CPU use, available memory and free space on two local drives">
+  <img src="docs/mini-devices.png" width="416" alt="Windows widget with sample CPU use, available memory, two drives and the apps using the most memory and CPU">
 </p>
 
 Expand the widget for the full dashboard. Under **Top apps**, click **CPU** or

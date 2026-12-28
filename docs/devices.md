@@ -2,7 +2,7 @@
 
 Open **Devices** to see available memory and disk space across your machines.
 In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
-[0.9.3 for Windows](../README.md#get-started-on-windows), you can also see
+[0.9.5 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
 check capacity on your phone with the [Android 0.3.3 preview](../android/README.md).
@@ -234,6 +234,34 @@ local drives appear below it.
 Select a row to see every drive or expand the widget to see which devices
 still need to send a reading.
 Press **Esc** in details to return to the widget if you opened the row there.
+
+### Inspect apps on Windows
+
+In Room Left 0.9.5 for Windows, open **Devices** in the widget and press
+**F5**. The two buttons below your PC show which apps use the most memory
+and CPU. With one local drive and no other devices on the list, each button
+has room for a second app. After another check, **Free RAM** shows how
+much available memory changed since the previous reading. Point at the
+RAM meter for the earlier check time.
+
+Click either app button to open **Running apps** sorted by that resource.
+You can also select **Top apps** on the dashboard. Search by name or
+select **Memory** or **CPU** to reorder the sample. Each bar compares
+an app to the largest reading in that column, even during a search.
+Windows groups processes with the same app name. Room Left shows up
+to 64 groups from your session, including busy apps that use little RAM.
+Open **Task Manager** for the full process list.
+
+In manual mode, opening and searching the list reuse the last sample.
+**F5** in **Running apps** checks only local app activity. The capacity
+timestamp stays unchanged. Press **Esc** to return to your previous view.
+
+<p align="center">
+  <img src="widget-devices.png" width="416" alt="Windows widget with a local CPU and memory snapshot, two leading apps and three selected devices">
+  <img src="running-apps.png" width="365" alt="Running apps sorted by memory, with a search box, process counts and CPU usage">
+</p>
+
+### Reading the app and device measurements
 
 <p align="center">
   <img src="mac-cpu.png" width="416" alt="Mac dashboard with sample readings for Top apps sorted by CPU, including memory footprint and process counts">

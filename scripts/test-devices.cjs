@@ -158,6 +158,7 @@ module.exports = async function testDevices(browser, setup) {
   const fit = async () => {
     const errors = await page.evaluate(() => {
       const checked = [...document.querySelectorAll(".capacity-overview,.activity-row,.app-foot,.capacity-line,.gauge-pair,.fleet-line,.fleet-number,.local-drive,.device-title,.device-entry,header,.device-filters button,.space-card,.space-counters span,.device-tools,.device-guide,.icon-grid,.color-grid,.roster-row")];
+      checked.push(...document.querySelectorAll(".machine-head,.machine-meter,.machine-value,.machine-caption,.machine-leaders button,.inspector-row td,.inspector-search,.inspector-leaders,.inspector-table"));
       return checked.filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.className || el.tagName);
     });
     assert.deepEqual(errors,[]);
@@ -270,6 +271,42 @@ module.exports = async function testDevices(browser, setup) {
     assert.ok(await page.evaluate(() => fixture.size.height <= 244), "the native widget fits all rows");
     await fit();
     await shot("widget-devices");
+    if (!mac) {
+      const before = await calls();
+      const apps = page.locator(".inspector-row");
+      const top = id => page.locator(`.machine-leaders [data-id="${id}"]`);
+      assert.match(await local.innerText(), /RAM free\s*39%/);
+      assert.match(await top("memory").innerText(), /Browser\s*3 GiB/);
+      assert.match(await top("cpu").innerText(), /Compiler\s*11%/);
+      await top("memory").click();
+      await page.setViewportSize({width:416,height:680});
+      assert.match(await apps.first().innerText(), /Browser\s+12\s+3 GiB/);
+      assert.equal(await apps.count(),5);
+      assert.equal(await page.locator(".app-inspector img").count(),0);
+      await fit();
+      const search = page.locator("#app-search");
+      await search.pressSequentially("DIT");
+      assert.equal(await apps.count(),1);
+      assert.match(await apps.first().innerText(),/Editor/);
+      await search.fill("missing");
+      await page.getByText("No matching apps.").waitFor();
+      await click("device-app-clear");
+      assert.equal(await apps.count(),5);
+      await control("app-sort","cpu").click();
+      assert.match(await apps.first().innerText(),/Compiler/);
+      assert.match(await apps.last().innerText(),/<img src=x>/);
+      await esc();
+      await page.setViewportSize({width:416,height:244});
+      await top("cpu").click();
+      await page.setViewportSize({width:416,height:680});
+      assert.match(await apps.first().innerText(), /Compiler/);
+      assert.deepEqual(await calls(),before,"opening and searching the app list reuses the snapshot");
+      await key();
+      assert.deepEqual(await calls(),[...before,"get_activity"],"F5 in apps only refreshes local activity");
+      await esc();
+      await page.setViewportSize({width:416,height:244});
+      await compact.waitFor();
+    }
     await host.click();
     await page.setViewportSize({width:416,height:680});
     await bothNames(identity,"Home server","workshop");
@@ -554,6 +591,35 @@ module.exports = async function testDevices(browser, setup) {
       ? /Volume 2 free\s+608\s*\/\s*1,024/ : /D: free\s+608\s*\/\s*1,024/);
     await fit();
     await shot("mini-devices");
+    if (!mac) {
+      await page.evaluate(() => {display.theme = "light"; render();});
+      await shot("mini-light");
+      await page.evaluate(() => {
+        display.theme = "dark";
+        machines.local.memory.available = 2 * 1024 ** 3;
+        machines.local.disks[1].available = 12 * 1024 ** 3;
+        machines.activity.cpuPercent = 96;
+        machines.activity.apps[0].name = "Video editor";
+        machines.activity.apps[0].cpuPercent = 72;
+      });
+      await key();
+      assert.equal(await page.locator(".machine-meter .critical").count(),2);
+      assert.match(await page.locator(".machine-meter.disk").innerText(), /D: free/);
+      assert.match(await page.locator(".machine-meter.ram").getAttribute("title"), /10.5 GiB less RAM free/);
+      await fit();
+      await shot("mini-pressure");
+      await page.clock.fastForward(46000);
+      await page.locator(".machine-leaders.saved").waitFor();
+      assert.equal(await page.locator(".machine-panel .critical").count(),0);
+      const before = await calls();
+      await click("device-inspect");
+      await key();
+      await esc();
+      await compact.waitFor();
+      assert.match(await page.locator("header").innerText(),/Saved/,"app checks never make older capacity look recent");
+      assert.equal(await page.locator(".machine-leaders.saved").count(),0);
+      assert.deepEqual(await calls(),[...before,"get_activity"]);
+    }
     await page.evaluate(() => {
       const drives = prefs.platform === "macos" ? ["Volume 3","Volume 4","Volume 5"] : ["E:","F:","G:"];
       for (const name of drives) machines.local.disks.push({...machines.local.disks[1],name});
@@ -753,6 +819,74 @@ module.exports = async function testDevices(browser, setup) {
     assert.doesNotMatch(await text(), /Private process details/);
     await row("this-computer").locator(".capacity-overview").waitFor();
 
+    if (!mac) {
+      // One drive leaves room for a second app under each resource.
+      const laptop = {localName:"Studio",localIcon:"laptop",localColor:"blue",peers:[]};
+      await openWidget(laptop,false);
+      await page.evaluate(() => {
+        machines.local.disks.pop();
+        machines.local.memory.available -= 0.75 * 1024 ** 3;
+        machines.activity.apps.at(-1).name = "File Explorer";
+      });
+      await key();
+      const names = page.locator(".machine-leaders bdi");
+      assert.deepEqual(await names.allInnerTexts(),["Browser","Editor","Compiler","Editor"]);
+      assert.match(await page.locator(".free-change").innerText(),/Free RAM −768 MiB/);
+      assert.ok(await page.evaluate(() => fixture.size.height <= 244));
+      await fit();
+      await shot("widget-studio");
+      await click("device-inspect");
+      await page.setViewportSize({width:416,height:680});
+      await shot("running-apps");
+      await esc();
+      await page.setViewportSize({width:416,height:244});
+      await page.evaluate(() => {
+        machines.activity.apps.forEach(a => a.cpuPercent = null);
+        machines.activity.cpuPercent = null;
+        machines.local.disks[0].total = 16384 * 1024 ** 3;
+        machines.local.disks[0].available = 11271 * 1024 ** 3;
+      });
+      await key();
+      assert.match(await control("inspect","cpu").innerText(),/Unavailable/);
+      await fit();
+      await openWidget({...laptop,peers:[{id:"host",name:"workshop",alias:"Home server",os:"linux",icon:"server",color:"violet"}]},false);
+      await fit();
+      assert.ok(await page.evaluate(() => document.querySelector("#app").offsetHeight <= 244));
+      await shot("widget-home");
+      await expand();
+      await click("device-inspect");
+      await page.locator("#app-search").waitFor();
+      await esc();
+      await row("host").waitFor();
+      await row("this-computer").click();
+      await click("device-inspect");
+      await esc();
+      await identity.waitFor();
+      assert.deepEqual((await calls()).sort(),expected,"inspecting from dashboard and details is read-only");
+      await esc();
+      await esc();
+      await page.setViewportSize({width:416,height:244});
+      await compact.waitFor();
+      await page.evaluate(() => {
+        machines.activity.apps = Array.from({length:64}, (_,i) => ({
+          name:"Long application name <img src=x> " + i, processes:2, cpuPercent:i,
+          memoryBytes:1024**2 * (64-i)
+        }));
+      });
+      await key();
+      await fit();
+      assert.equal(await page.locator(".machine-leaders img").count(),0);
+      await click("device-inspect");
+      await page.setViewportSize({width:416,height:680});
+      assert.equal(await page.locator(".inspector-row").count(),64);
+      await fit();
+      const beforeExpiry = await calls();
+      await page.clock.fastForward(86400001);
+      assert.equal(await page.locator(".inspector-row").count(),0);
+      await esc();
+      assert.equal(await page.locator(".machine-head").count(),0);
+      assert.deepEqual(await calls(),beforeExpiry,"expired readings disappear without a fetch");
+    }
     if (mac) {
       // A linked Mac upgraded from 0.9.3 retains its old view until the
       // first explicit selection. Customizing just the Mac must not opt in.
