@@ -360,7 +360,7 @@ const devicePanel = (() => {
   function startHere(compact) {
     const share = prefs.devices?.share && !prefs.devices_auto;
     const hint = compact ? "Check this computer only." : share
-      ? "Check your devices and share RAM and disk space once. App names stay on this PC."
+      ? `Check your devices and share RAM and disk space once. App names stay on ${localDevice()}.`
       : windows() && !hasRemote() ? "See memory, drives and top apps on this PC." : "Read this computer and your selected devices.";
     return `<div class="device-intro${compact ? " compact" : " panel"}">
       ${windows() ? iconButton(here()) : icon("system")}<span><b>${windows() ? "CPU, memory and storage" : "Memory and storage"}</b>
@@ -470,8 +470,9 @@ const devicePanel = (() => {
   }
 
   function header(title, subtitle, controls = true) {
-    const upload = windows() && !setup && !prefs.devices_auto && shared()?.share;
-    const refresh = button("device-refresh", onMac() ? "Refresh devices (⌘R)" : upload ? "Refresh and share this PC’s capacity once (F5)" : "Refresh devices (F5)",
+    const upload = !setup && !prefs.devices_auto && shared()?.share;
+    const label = upload ? `Refresh and share ${localDevice()}’s capacity once` : setup && onMac() ? "Refresh Tailscale" : "Refresh devices";
+    const refresh = button("device-refresh", label + (onMac() ? " (⌘R)" : " (F5)"),
       "check", disabled(refreshRequested || savingLink));
     return heading(esc(title), subtitle, (controls ? button("device-setup","Tailscale and sharing","network") +
       button(windows() ? "mini-fleet" : "mini-devices","Show devices widget","mini") : "") + refresh);
@@ -698,7 +699,9 @@ const devicePanel = (() => {
       case "device-check":
       case "device-refresh":
         if (!active || savingLink || refreshRequested) return;
-        if (setup && active === "devices" && windows()) return loadHosts();
+        // A refresh in connection settings is for discovery only. Even with
+        // manual sharing enabled, only the Devices dashboard sends a sample.
+        if (setup && active === "devices") return windows() ? loadHosts() : readNetwork(false, true);
         sample();
         if (active !== "pc" && !networkBusy) {
           const refresh = active === "devices";

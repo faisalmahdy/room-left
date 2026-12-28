@@ -4,7 +4,7 @@ Open **Devices** in Room Left to see available memory and disk space. Select a
 device for the amount available, used and total on each measured drive. On the
 desktop, the **Low** filter brings machines that need attention to the top of
 the list. Use [Room Left 0.9.3 for Windows](../README.md#get-started-on-windows),
-the [Android 0.3.3 preview](../android/README.md) or a [macOS source build](../README.md#build-on-macos).
+the [Android 0.3.3 preview](../android/README.md) or [Room Left 0.9.3 for macOS](../README.md#get-started-on-macos).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -151,7 +151,7 @@ or expose the loopback listener.
 
 ## Other computers
 
-**Windows and macOS.** In Room Left for Windows or a macOS source build,
+**Windows and macOS.** In the desktop app,
 choose the same server and enable capacity sharing on that computer.
 In manual mode, refreshing the full Devices dashboard sends one reading
 when sharing is enabled. For regular reports about

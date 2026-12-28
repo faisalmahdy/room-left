@@ -55,6 +55,12 @@
 .strip .plan-stamp { grid-column: 1/-1; font-size: 10px }
 .strip .credit-tile strong { font-size: 11px; white-space: nowrap }
 .strip .credit-tile strong.fine { font-size: 9.5px }
+/* SF Pro and some palette fonts run past the tile edge at these two
+   widths (six dates in one row, or a long credit balance beside a logo). */
+:root[data-platform=macos] .dials.six .plan-stamp:not(:has(.repeat)),
+:root[data-platform=macos] .strip .credit-tile strong.fine {
+  font-family: Helvetica, Arial, sans-serif; font-size: 10px; letter-spacing: -.15px;
+}
 .provider > .plan-stamp { margin-top: 6px; margin-left: 26px }
 .plan-link {
   width: 100%; gap: 7px; color: var(--accent); font-weight: 550; font-size: 12px;

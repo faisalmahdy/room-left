@@ -719,6 +719,26 @@ module.exports = async function testDevices(browser, setup) {
     await key();
     assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,true], "full refresh keeps explicit sharing");
     assert.equal(await page.locator(".device-row").count(),1,"the server stays out of the list");
+  } else {
+    await page.reload();
+    await page.locator(".device-entry").waitFor();
+    await page.evaluate(installDevices);
+    await page.evaluate(() => {
+      machines.remote.link.share = true;
+      prefs.devices = fixture.prefs.devices = structuredClone(machines.remote.link);
+    });
+    await click("devices");
+    const refresh = page.locator('header [data-act="device-refresh"]');
+    assert.match(await refresh.getAttribute("aria-label"), /share this Mac’s capacity once/);
+    assert.doesNotMatch(await page.locator("#app").innerText(), /this PC/);
+    await click("device-setup");
+    await page.locator("#share-capacity:checked").waitFor();
+    await key();
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false], "refreshing Tailscale settings never shares capacity");
+    assert.equal(await page.evaluate(() => machines.localReads), 0);
+    await esc();
+    await key();
+    assert.deepEqual(await page.evaluate(() => machines.refreshes), [false,false,true], "a dashboard refresh shares only with consent");
   }
   assert.deepEqual(errors,[]);
   await page.close();

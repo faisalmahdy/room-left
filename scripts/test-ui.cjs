@@ -221,7 +221,7 @@ function setup(platform = "windows") {
 }
 
 async function testMac(browser) {
-  const page = await browser.newPage({viewport:{width:416,height:680}, colorScheme:"dark", reducedMotion:"reduce"});
+  const page = await browser.newPage({viewport:{width:416,height:680}, colorScheme:"dark", reducedMotion:"reduce", locale:"en-US"});
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -346,6 +346,30 @@ async function testMac(browser) {
   await show("overview");
   await checkPage("overview");
   assert.deepEqual(await page.locator(".mac-setup code").allInnerTexts(), ["claude auth login","codex login","grok login","agy"]);
+
+  // Six tiles still share one row. Adjacent, already-ended plans have
+  // longer labels than monthly renewals and must stay inside their tiles.
+  await page.reload();
+  await page.locator(".provider").first().waitFor();
+  await page.evaluate(async () => {
+    const {invoke} = window.__TAURI__.core;
+    await invoke("add_account", {provider:"codex", label:"Studio"});
+    for (const {id} of fixture.prefs.apps) fixture.prefs.subscriptions[id] = {kind:"ends",date:"2026-05-29"};
+    fixture.view.higgsfield = {enabled:true, phase:"ready", reading:{credits:1234.5678, checked_at:fixture.view.now}};
+    prefs = await invoke("get_preferences");
+    display = prefs.display;
+    await fixture.events["roomleft://changed"]();
+  });
+  await action("mini");
+  await page.setViewportSize({width:416,height:166});
+  await checkSubscriptionLayout(page,6);
+  assert.equal(await page.locator(".dials.six time").filter({hasText:"Ended May 29"}).count(), 5);
+  await action("toggle-strip");
+  await page.setViewportSize({width:416,height:110});
+  await checkSubscriptionLayout(page,6);
+  const tile = page.locator('.strip .credit-tile');
+  assert.match(await tile.getAttribute("aria-label"), /1,234\.5678 credits left/);
+  assert.ok(await tile.locator("strong").evaluate(el => el.scrollWidth <= el.clientWidth + 1), "the credit label fits beside its logo");
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Mac flyout smoke tests passed.");
@@ -1080,8 +1104,10 @@ async function run() {
     assert.deepEqual(await palette(), ["phosphor", null]);
     await assertCount("html[data-palette=phosphor] [data-palette-choice=phosphor][aria-pressed=true]", 1);
     assert.match(await page.locator("body").evaluate(e => getComputedStyle(e).fontFamily), /Cascadia Mono/);
-    assert.equal(await page.locator("[data-palette-choice=tide]").evaluate(e => getComputedStyle(e).backgroundColor),
-      "rgb(252, 252, 252)", "each chip previews its own palette");
+    const tide = page.locator("[data-palette-choice=tide]");
+    await tide.hover();
+    assert.equal(await tide.evaluate(e => getComputedStyle(e).backgroundColor),
+      "rgb(252, 252, 252)", "each chip previews its own palette even on hover");
     await click("#split-palette");
     assert.deepEqual(await palette(), ["phosphor", "phosphor"]);
     await click("[data-palette-choice=ledger]");

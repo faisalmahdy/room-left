@@ -2,7 +2,7 @@
 
 **[Download Room Left 0.9.3 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/RoomLeft_0.9.3_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.3/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Room Left 0.6.1 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/SHA256SUMS.txt)
+**[Download Room Left 0.9.3 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/RoomLeft_0.9.3_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/SHA256SUMS.txt)
 
 **[Download Android 0.3.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
@@ -11,14 +11,13 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.3** · The AI widget now shows your remaining Higgsfield
+**New in 0.9.3 for macOS and Windows** · The AI widget now shows your remaining Higgsfield
 credits alongside your other subscriptions. Open **AI → Dates** to set a
 [monthly renewal or fixed end date](#subscription-dates) for each account.
-Your dates stay on this PC.
+Your dates stay on this computer.
 
-**Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
+**macOS, Windows and Android** · [See your remaining Higgsfield credits](#higgsfield-subscription-credits)
 and [check RAM and disk space across your Tailscale devices](docs/devices.md).
-On macOS, these features require a [source build](#build-on-macos).
 
 <p align="center">
   <img src="docs/overview.png" width="375" alt="Room Left showing remaining quotas and reset times for four apps with sample readings">
@@ -26,6 +25,11 @@ On macOS, these features require a [source build](#build-on-macos).
 </p>
 
 ## Memory and storage
+
+On macOS, choose **Mac** on the quota card to check available memory and
+disk space. Open **Devices** and press **⌘R** to refresh the full dashboard.
+To see other machines, connect a [Tailscale server](docs/devices.md#start-here).
+Sharing your Mac’s readings is optional and starts off disabled.
 
 On Windows, click the monitor icon on the floating button. Select **Check now**
 or press **F5** to see CPU use, available RAM and the drive with the lowest
@@ -40,8 +44,8 @@ Refreshing the widget never uploads this PC’s capacity.
 
 Expand the widget to see RAM and every reported drive together in the
 dashboard. Select a device for reserved space, swap and a short RAM history
-when available. **Low** uses recent readings only. In **Top apps**, sort by
-memory or CPU. The app list stays on this computer.
+when available. **Low** uses recent readings only. On Windows, **Top apps**
+can sort by memory or CPU. The app list stays on this computer.
 
 Local readings work offline. For other machines, connect one private Linux
 server and turn on sharing on each device you want to monitor. Tailscale
@@ -73,8 +77,10 @@ on an always-on Linux host. For multiple accounts, [upgrade the sync service in 
 
 Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
 
-1. [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.6.1/RoomLeft_0.6.1_universal.dmg)
-   and drag **Room Left** into **Applications**. The app is ad hoc signed and
+1. If upgrading, quit Room Left from its menu bar icon first.
+   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.3/RoomLeft_0.9.3_universal.dmg)
+   and drag **Room Left** into **Applications**. Replace your previous copy in
+   the same folder to keep your login item working. The app is ad hoc signed and
    has no Apple notarization. macOS may block a downloaded copy. You can also
    [build the app locally](#build-on-macos).
 2. In Terminal, install the official command-line tools for the providers
@@ -90,11 +96,13 @@ Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
 
 With the dashboard open, **⌘,** opens Settings, **⌘R** refreshes the current
 view and **⌘W** hides the window. On wake, Room Left checks which providers
-are due. Manual mode and paused providers stay paused.
+are due. Manual mode and paused providers stay paused. On a fresh install, subscription
+and device checks are manual. Choose each schedule in **Settings → Refresh**.
+Upgrades keep the subscription interval you saved.
 
 <p align="center">
-  <img src="docs/mac-quota-card.png" width="416" alt="Mac quota card with sample readings for four providers"><br>
-  <img src="docs/mac-strip.png" width="416" alt="The same readings in the slim strip">
+  <img src="docs/mac-quota-card.png" width="416" alt="Mac quota card with sample credit balances, quotas and dates for six subscriptions"><br>
+  <img src="docs/mac-strip.png" width="416" alt="Mac slim strip with four sample quota readings">
 </p>
 
 ### Import Claude readings on macOS
@@ -127,7 +135,7 @@ automatic unless you select Manual. Comet auto-sync is available on Windows.
 
 ## Higgsfield subscription credits
 
-Room Left for Windows and macOS source builds show your remaining Higgsfield
+Room Left for macOS and Windows shows your remaining Higgsfield
 plan credits on the overview and under **Credits & resets → Balances**.
 
 1. Install the [official Higgsfield CLI](https://github.com/higgsfield-ai/cli)
@@ -153,7 +161,7 @@ the phone takes priority over an optional default from the 0.3.3 server.
 
 ## Subscription dates
 
-In Room Left 0.9.3 for Windows, Higgsfield appears alongside your other AI
+In Room Left 0.9.3 for macOS and Windows, Higgsfield appears alongside your other AI
 subscriptions. Its tile shows credits left in **cr**. Hover for the detailed
 balance. A small clock marks a saved reading.
 
