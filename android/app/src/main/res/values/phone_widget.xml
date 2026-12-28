@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="phone_widget_name">Room Left · Phone</string>
-    <string name="phone_widget_description">Available RAM and internal storage. Check this phone without connecting to a server.</string>
+    <string name="phone_widget_name">Room Left · Devices</string>
+    <string name="phone_widget_description">Free RAM and storage on this phone and devices you choose. Tap Check now for a reading.</string>
     <string name="phone_widget_title">This phone</string>
     <string name="phone_widget_check">Check now</string>
+    <string name="phone_widget_checking">Checking…</string>
+    <string name="phone_widget_pages">Page %1$d of %2$d. Show next devices</string>
+    <string name="phone_widget_pick">Choose devices in Room Left  ›</string>
     <string name="phone_widget_memory">RAM free</string>
     <string name="phone_widget_disk">Storage free</string>
     <string name="phone_widget_metric">%1$s · %2$d%%</string>
@@ -20,7 +23,7 @@
         <item name="android:textColor">@color/widget_muted</item>
     </style>
     <style name="PhoneWidgetText.Value">
-        <item name="android:layout_height">26dp</item>
+        <item name="android:layout_height">22dp</item>
         <item name="android:autoSizeMaxTextSize">21sp</item>
         <item name="android:textColor">@color/widget_text</item>
         <item name="android:fontFamily">sans-serif-medium</item>

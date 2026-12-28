@@ -2,9 +2,9 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.3** · See Higgsfield credits alongside your other AI subscriptions on the widget. Set [renewal and end dates](#subscription-dates) on this phone. Tap **Sync now** for quotas or **Devices → Check now** for RAM and storage. New installations start with [manual refresh](#refresh-settings).
+**New in 0.3.4** · Choose which computers to show in the [Devices widget](#devices-widget). See free RAM and storage on your phone and compare readings from your other devices. New installations start with [manual refresh](#refresh-settings).
 
-**[Download the Android 0.3.3 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [SHA-256 checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.4 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/RoomLeft-Android-0.3.4-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -179,12 +179,26 @@ Only enable tools you trust and have tested. On Linux, the Claude Console balanc
 
 ## Home screen widget
 
-Choose **Add widget** or use the launcher widget picker. **Room Left · Phone** shows this phone’s free RAM and storage. Tap **Check now** on the widget to check just this phone, or tap the body to open Devices. The widget keeps the latest local counters and time until you remove its last copy.
+### Devices widget
+
+The former **Room Left · Phone** widget updates in place as **Room Left · Devices**. Your phone always appears first. It works offline and starts with no other devices selected.
+
+1. To add other devices, connect to your Room Left server over Tailscale and tap **Devices → Check now** in the app. This uses the dashboard’s existing sharing setting.
+2. Tap **Widget devices**, select the machines in the order you want, and tap **Save**. Uncheck a machine to remove it. This only changes the home screen list.
+3. If you don't have the widget yet, long-press the home screen, open **Widgets**, and add **Room Left · Devices**. Resize it vertically for more rows. Tap the page number to cycle through your selection.
+
+Tap **Check now** on the widget to check this phone and fetch the selected devices’ last reported readings. This button never uploads phone measurements or checks AI accounts. A server running 0.3.3 already supports the widget.
+
+The bars show the percentage free. Each remote row highlights the drive with the lowest percentage free. Taller layouts can show how much free RAM and storage changed from the previous phone check. Tap the widget body for **Devices** and expand **This phone** for **Apps** or **Storage settings**.
+
+Device choices stay on this phone, separate from the dashboard list. Widget snapshots include only the selected peers’ names, IDs, status, timestamps, RAM and one drive. Room Left discards old remote readings after 24 hours when next loaded. Removing the last widget clears its readings. Changing or disconnecting the server clears the selection.
 
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/phone_widget_preview.png" width="320" alt="Phone widget with sample free memory and storage">
-  <img src="app/src/main/res/drawable-night-nodpi/phone_widget_preview.png" width="320" alt="Phone widget in dark glass">
+  <img src="app/src/main/res/drawable-nodpi/phone_widget_preview.png" width="320" alt="Devices widget with sample RAM and storage for a phone and selected computers">
+  <img src="app/src/main/res/drawable-night-nodpi/phone_widget_preview.png" width="320" alt="Devices widget in dark glass">
 </p>
+
+### Widget style and subscriptions
 
 Tap **Style** at the top of the dashboard or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 

@@ -4,7 +4,7 @@
 
 **[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
 
-**[Download Android 0.3.3 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Android-0.3.3-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download Android 0.3.4 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/RoomLeft-Android-0.3.4-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.4-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
@@ -70,7 +70,10 @@ Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
-The 0.3.3 preview shows [Higgsfield credits](android/README.md#higgsfield-credits)
+In the 0.3.4 preview, [choose the devices to show on your home screen](android/README.md#devices-widget).
+Your phone stays first. Check available RAM, free space and changes since your last reading.
+
+The AI widget shows [Higgsfield credits](android/README.md#higgsfield-credits)
 alongside the other AI subscriptions. Tap **Subscription dates** to set a
 monthly renewal or a fixed end date for each account. Make the widget taller
 to see those dates on your home screen.

@@ -14,6 +14,7 @@ import android.widget.BaseAdapter
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.Toast
 
 class DevicesActivity : Activity() {
     private lateinit var screen: DevicesScreen
@@ -52,6 +53,7 @@ class DevicesActivity : Activity() {
 
     override fun onDestroy() {
         dialog?.dismiss()
+        screen.clear()
         super.onDestroy()
     }
 
@@ -83,6 +85,8 @@ internal class DevicesScreen(private val activity: Activity, private val connect
     val root = activity.column()
     private val phone = activity.column()
     private val connection = activity.column()
+    private val widgetEntry = activity.column()
+    private var picker: AlertDialog? = null
     private val status = activity.text("", 14, activity.dim)
     private val checkButton = activity.button("Check now", true, check)
     private val cadence = activity.text("", 13, activity.dim)
@@ -124,6 +128,7 @@ internal class DevicesScreen(private val activity: Activity, private val connect
             header.put(phone)
             phone.put(text("Check this phone’s RAM and storage, even offline.", 15, dim))
             header.put(connection, top = 12)
+            header.put(widgetEntry)
             header.put(text("Other devices", 19, ink, true), top = 20)
             header.put(status, top = 6)
             header.put(connectButton, top = 14)
@@ -153,6 +158,7 @@ internal class DevicesScreen(private val activity: Activity, private val connect
         val host = Store.capacityHost(this)
         if (activeHost != host) clear()
         activeHost = host
+        widgetChoice()
         val automatic = Store.devicesAutomatic(this)
         cadence.text = if (automatic) "Every $CAPACITY_INTERVAL_SECONDS seconds" else "Manual refresh"
         PhoneWidget.saved(this)?.takeIf { it.at > (lastPhone?.at ?: 0L) }?.let {
@@ -199,6 +205,8 @@ internal class DevicesScreen(private val activity: Activity, private val connect
 
     fun clear() {
         main.removeCallbacks(expire)
+        picker?.dismiss()
+        picker = null
         feed = null
         showSummary = false
         expandedPeer = null
@@ -207,10 +215,15 @@ internal class DevicesScreen(private val activity: Activity, private val connect
 
     fun update(result: CapacityUpdate) = with(activity) {
         busy(false)
-        if (Store.capacityHost(this) == null) return@with
+        val host = activeHost ?: return@with
+        if (host != Store.capacityHost(this)) return@with
         feed = result.feed
         if (feed?.devices?.any { it.id == expandedPeer } != true) expandedPeer = null
         receivedAt = result.receivedAt
+        if (WidgetDevices.selected(this).isNotEmpty()) {
+            WidgetDevices.record(this, host, result.feed, result.receivedAt)
+            PhoneWidget.redraw(this)
+        }
         val toggle = sharing
         if (toggle != null) toggle.isEnabled = toggle.isChecked || feed != null
         showSummary = count > 0 && result.issue == null && result.uploaded != false
@@ -228,6 +241,70 @@ internal class DevicesScreen(private val activity: Activity, private val connect
         }
         status.setTextColor(if (result.issue != null || result.uploaded == false) low else dim)
         refreshCards()
+    }
+
+    private fun widgetChoice(): Unit = with(activity) {
+        widgetEntry.removeAllViews()
+        if (activeHost == null) return@with
+        val size = WidgetDevices.selected(this).size
+        val summary = if (size == 0) "Phone only" else "Phone + $size"
+        val entry = widgetEntry.put(row(), top = 12).apply {
+            minimumHeight = dp(48)
+            background = shape(panel, 16, border)
+            pad(15, 10)
+            contentDescription = "Widget devices, $summary"
+            tap { chooseDevices() }
+        }
+        entry.put(text("Widget devices", 15, ink, true), 0, weight = 1f)
+        entry.put(text(summary, 13, mint, true), WRAP, start = 8)
+        entry.put(text("›", 21, dim), WRAP, start = 8)
+    }
+
+    // Edit the last checked list locally. Keep existing choices removable even when
+    // their device disappears or the server is unreachable.
+    private fun chooseDevices(): Unit = with(activity) {
+        val host = activeHost ?: return@with
+        if (host != Store.capacityHost(this) || picker?.isShowing == true) return@with
+        val saved = WidgetDevices.selected(this)
+        val chosen = saved.mapTo(linkedSetOf()) { it.id }
+        val options = linkedMapOf<String, String>()
+        for (peer in saved) options[peer.id] = peer.name + if (feed == null) "" else " · Not listed"
+        for (device in feed?.devices.orEmpty()) {
+            options[device.id] = device.name + if (device.online) "" else " · Offline"
+        }
+        val hint = when {
+            feed == null -> "Tap Check now in Devices to load other devices."
+            options.isEmpty() -> "No other devices found on your server."
+            else -> "Choose other devices in the order you want to see them."
+        }
+        val builder = AlertDialog.Builder(this, if (palette.dark) android.R.style.Theme_Material_Dialog_Alert
+            else android.R.style.Theme_Material_Light_Dialog_Alert)
+        if (options.isEmpty()) {
+            builder.setTitle("Widget devices").setMessage("This phone always appears first. $hint")
+                .setPositiveButton("OK", null)
+        } else {
+            val ids = options.keys.toList()
+            val checked = BooleanArray(ids.size) { ids[it] in chosen }
+            builder.setCustomTitle(column().apply {
+                pad(22, 16)
+                put(text("Widget devices", 19, ink, true))
+                put(text("This phone always appears first. $hint", 14, dim), top = 6)
+            }).setMultiChoiceItems(options.values.toTypedArray(), checked) { dialog, index, enabled ->
+                if (enabled && chosen.size >= WidgetDevices.LIMIT) {
+                    checked[index] = false
+                    (dialog as AlertDialog).listView.setItemChecked(index, false)
+                    Toast.makeText(this, "Remove another widget device first.", Toast.LENGTH_SHORT).show()
+                } else if (enabled) chosen.add(ids[index]) else chosen.remove(ids[index])
+            }.setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    if (host == activeHost && host == Store.capacityHost(this)) {
+                        WidgetDevices.select(this, host, feed, receivedAt, chosen.toList())
+                        widgetChoice()
+                        PhoneWidget.redraw(this)
+                    }
+                }
+        }
+        picker = builder.setOnDismissListener { if (picker === it) picker = null }.show()
     }
 
     private fun refreshCards() {

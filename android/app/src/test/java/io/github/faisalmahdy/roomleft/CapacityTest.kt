@@ -431,6 +431,29 @@ class CapacityTest {
         worker.shutdown()
     }
 
+    @Test fun widgetOnlyGetsCapacityForChosenPeersEvenWhenSharingIsOn() {
+        val manager = android.appwidget.AppWidgetManager.getInstance(app)
+        shadowOf(manager).createWidgets(PhoneWidget::class.java, R.layout.phone_widget, 1)
+        Store.connect(app, host)
+        Store.setSharing(app, host, true)
+        val requests = mutableListOf<Probe>()
+        val client = CapacityClient { url -> Probe(url, 200).also { requests.add(it) } }
+        PhoneWidget.fetchSelected(app, host, client)
+        assertTrue(requests.isEmpty())
+        WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), listOf("server"))
+        PhoneWidget.fetchSelected(app, host, client)
+        assertEquals("GET", requests.single().requestMethod)
+        assertEquals("https://$host/v1/capacity", requests.single().url.toString())
+        assertEquals(0, requests.single().written.size())
+        assertEquals("server", WidgetDevices.selected(app).single().id)
+        assertNotNull(WidgetDevices.selected(app).single().memory)
+        assertEquals(0L, Store.synced(app))
+        Store.connect(app, "")
+        PhoneWidget.fetchSelected(app, host, client)
+        assertEquals(1, requests.size)
+        assertTrue(WidgetDevices.selected(app).isEmpty())
+    }
+
     private class Probe(
         url: URL, private val code: Int, private val body: String = FEED,
         private val type: String = "application/json", private val declaredLength: Long = -1,

@@ -98,8 +98,8 @@ class WidgetTest {
         for (id in ids) {
             val root = launcher.getViewFor(id)
             assertEquals("RAM free · 25%", root.findViewById<TextView>(R.id.phone_ram_label).text)
-            assertEquals("3.0 GiB", root.findViewById<TextView>(R.id.phone_ram_value).text)
-            assertEquals("32.0 GiB", root.findViewById<TextView>(R.id.phone_disk_value).text)
+            assertEquals("3.0 / 12 GiB", root.findViewById<TextView>(R.id.phone_ram_value).text.toString())
+            assertEquals("32.0 / 256 GiB", root.findViewById<TextView>(R.id.phone_disk_value).text.toString())
             assertTrue(root.findViewById<TextView>(R.id.widget_subtitle).text.toString().contains("9:41"))
         }
         for (mode in listOf(WidgetMode.LIGHT, WidgetMode.DARK)) {
@@ -114,6 +114,76 @@ class WidgetTest {
         }
         PhoneWidget().onDisabled(app)
         assertNull(PhoneWidget.saved(app))
+    }
+
+    @Test fun devicesWidgetFitsTheSmallestAndTallLaunchersInBothThemes() {
+        val gib = 1L shl 30
+        val at = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JULY, 12, 9, 41)
+        }.timeInMillis
+        val phone = DeviceSample(at, Capacity(12*gib, 4*gib),
+            listOf(Disk("Internal", "Storage", Capacity(256*gib, 84*gib), false)))
+        val peers = listOf(
+            WidgetPeer("pc", "studio-laptop", true, at, Capacity(32*gib, 12*gib),
+                Disk("C:", "NTFS", Capacity(512*gib, 127*gib), false)),
+            WidgetPeer("server", "workshop", true, at, Capacity(16*gib, 7*gib),
+                Disk("/", "ext4", Capacity(256*gib, 25*gib), false)),
+            WidgetPeer("backup", "travel-mac", false, at - MINUTE, Capacity(24*gib, 16*gib), null),
+            WidgetPeer("tablet", "drawing-tablet"))
+        for (mode in listOf(WidgetMode.DARK, WidgetMode.LIGHT)) {
+            Store.setWidgetAppearance(app, WidgetAppearance(mode))
+            val views = DeviceWidgetLayout(app, phone, peers, -512L shl 20, gib, now = at).layouts(42)
+            assertTrue(views.size <= 16)
+            for ((dimensions, view) in views) {
+                val w = if (dimensions.width < 258) 180 else 300
+                val h = dimensions.height.toInt()
+                val root = measureAndDraw(view.apply(app, FrameLayout(app)), w, h, "devices-$mode-$w-$h")
+                val rows = root.findViewById<ViewGroup>(R.id.phone_peers)
+                assertTrue("$w x $h clips its last row", rows.bottom <= root.height)
+                assertEquals(when { h >= 226 -> 3; h >= 182 -> 2; else -> 1 }, rows.childCount)
+                assertEquals("studio-laptop", rows.getChildAt(0).findViewById<TextView>(R.id.peer_name).text)
+                assertEquals(View.VISIBLE, root.findViewById<View>(R.id.phone_next).visibility)
+                if (h > 110) {
+                    for (id in listOf(R.id.peer_ram_label, R.id.peer_disk_label)) {
+                        val label = rows.getChildAt(0).findViewById<TextView>(id)
+                        assertTrue(label.text.endsWith("%"))
+                        assertEquals("$w x $h clips ${label.text}", label.text.length, label.layout.getLineEnd(0))
+                    }
+                }
+                assertEquals("This phone", root.findViewById<TextView>(R.id.widget_title).text)
+                if (h == 246) {
+                    assertEquals("512 MiB less", root.findViewById<TextView>(R.id.phone_ram_detail).text)
+                    assertEquals("1.0 GiB more", root.findViewById<TextView>(R.id.phone_disk_detail).text)
+                    assertEquals("Offline", rows.getChildAt(2).findViewById<TextView>(R.id.peer_stamp).text)
+                }
+            }
+        }
+    }
+
+    @Test fun devicePagingIsLocalToEachWidgetAndPhoneDoesNotMove() {
+        val manager = AppWidgetManager.getInstance(app)
+        val ids = shadowOf(manager).createWidgets(PhoneWidget::class.java, R.layout.phone_widget, 2)
+        val host = syntheticHost()
+        Store.connect(app, host)
+        val choices = listOf("server", "pc", "mac", "offline")
+        WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), choices)
+        val phone = syntheticPhone()
+        PhoneWidget.record(app, phone)
+        fun page(index: Int) = render(DeviceWidgetLayout(app, phone, WidgetDevices.selected(app))
+            .layouts(ids[index]), 300, 202)
+        val first = page(0)
+        first.findViewById<View>(R.id.phone_next).performClick()
+        val turn = shadowOf(app).broadcastIntents.last { it.action == PhoneWidget.NEXT }
+        PhoneWidget().onReceive(app, turn)
+        assertEquals("laptop", page(0).findViewById<TextView>(R.id.peer_name).text)
+        assertEquals("home", page(1).findViewById<TextView>(R.id.peer_name).text)
+        assertEquals(phone, PhoneWidget.saved(app))
+        assertEquals(0L, Store.synced(app))
+        PhoneWidget().onReceive(app, turn)
+        assertEquals("home", page(0).findViewById<TextView>(R.id.peer_name).text)
+        PhoneWidget().onDisabled(app)
+        assertTrue(WidgetDevices.selected(app).all { it.at == null })
     }
 
     @Test fun responsiveLayoutsFitAndKeepOrder() {

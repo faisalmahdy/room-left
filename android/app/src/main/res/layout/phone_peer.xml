@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/peer_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1.35"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/peer_name"
+            style="@style/PhoneWidgetText"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="12sp"
+            android:autoSizeTextType="none"
+            android:ellipsize="end" />
+        <TextView
+            android:id="@+id/peer_stamp"
+            style="@style/PhoneWidgetText"
+            android:autoSizeMaxTextSize="10sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="7dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/peer_ram_label"
+            style="@style/PhoneWidgetText"
+            android:layout_height="14dp"
+            android:gravity="end|center_vertical"
+            android:autoSizeMaxTextSize="10sp" />
+        <TextView
+            android:id="@+id/peer_ram_value"
+            style="@style/PhoneWidgetText"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="end|center_vertical" />
+        <ImageView
+            android:id="@+id/peer_ram_bar"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="7dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/peer_disk_label"
+            style="@style/PhoneWidgetText"
+            android:layout_height="14dp"
+            android:gravity="end|center_vertical"
+            android:autoSizeMaxTextSize="10sp" />
+        <TextView
+            android:id="@+id/peer_disk_value"
+            style="@style/PhoneWidgetText"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="end|center_vertical" />
+        <ImageView
+            android:id="@+id/peer_disk_bar"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+    </LinearLayout>
+</LinearLayout>

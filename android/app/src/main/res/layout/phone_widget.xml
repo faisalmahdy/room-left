@@ -7,20 +7,20 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:paddingBottom="8dp"
+    android:paddingHorizontal="12dp"
+    android:paddingBottom="5dp"
     tools:ignore="Overdraw">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="6dp"
+        android:layout_height="42dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_marginEnd="6dp"
+            android:id="@+id/phone_tide"
+            android:layout_width="21dp"
+            android:layout_height="21dp"
+            android:layout_marginEnd="7dp"
             android:contentDescription="@null"
             android:src="@drawable/tide" />
         <LinearLayout
@@ -38,16 +38,23 @@
             <TextView
                 android:id="@+id/widget_subtitle"
                 style="@style/PhoneWidgetText"
+                android:autoSizeMaxTextSize="11sp"
                 android:visibility="gone" />
         </LinearLayout>
         <TextView
+            android:id="@+id/phone_next"
+            style="@style/PhoneWidgetText"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:visibility="gone" />
+        <TextView
             android:id="@+id/phone_check"
             style="@style/PhoneWidgetText"
-            android:layout_width="68dp"
+            android:layout_width="60dp"
             android:layout_height="match_parent"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
-            android:paddingHorizontal="5dp"
             android:text="@string/phone_widget_check"
             android:textColor="@color/widget_mint" />
     </LinearLayout>
@@ -55,13 +62,12 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="14dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="7dp"
             android:layout_weight="1"
             android:orientation="vertical">
             <TextView
@@ -75,14 +81,20 @@
                 android:id="@+id/phone_ram_bar"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:contentDescription="@null"
                 android:scaleType="fitXY" />
+            <TextView
+                android:id="@+id/phone_ram_detail"
+                style="@style/PhoneWidgetText"
+                android:layout_marginTop="2dp"
+                android:autoSizeMaxTextSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
             android:orientation="vertical">
             <TextView
@@ -96,9 +108,28 @@
                 android:id="@+id/phone_disk_bar"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:contentDescription="@null"
                 android:scaleType="fitXY" />
+            <TextView
+                android:id="@+id/phone_disk_detail"
+                style="@style/PhoneWidgetText"
+                android:layout_marginTop="2dp"
+                android:autoSizeMaxTextSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/phone_peers"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+    <TextView
+        android:id="@+id/phone_choose"
+        style="@style/PhoneWidgetText"
+        android:layout_height="36dp"
+        android:text="@string/phone_widget_pick"
+        android:textColor="@color/widget_mint"
+        android:visibility="gone" />
 </LinearLayout>

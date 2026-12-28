@@ -163,6 +163,7 @@ object Store {
         if (host != host(context)) {
             Places.clear(context)
             prefs(context).edit().clear().putString("host", host).apply()
+            PhoneWidget.redraw(context)
             RoomWidget.refresh(context)
         }
         SyncJob.schedule(context)

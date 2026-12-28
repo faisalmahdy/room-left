@@ -5,7 +5,7 @@ In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
 [0.9.5 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
-check capacity on your phone with the [Android 0.3.3 preview](../android/README.md).
+check capacity on your phone with the [Android 0.3.4 preview](../android/README.md).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
@@ -207,7 +207,10 @@ python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh
   copied address. Tap **Check now** to see RAM and storage. To send a reading
   to other devices, enable **Share this phone’s capacity** and tap **Check now**
   again. [Automatic device updates](../android/README.md#refresh-settings) are optional.
-  The **Room Left · Phone** widget’s refresh is always local.
+  In **Widget devices**, choose which computers to show on the
+  [Devices widget](../android/README.md#devices-widget). Its refresh reads the
+  phone locally and fetches server reports only if you have selected devices.
+  It never uploads a phone reading.
 - **iPhone and iPad** on iOS or iPadOS 16+. [Build and sign the companion in
   Xcode](../ios/README.md). Connect to the same server. **Share RAM** is
   optional and runs every 12 seconds in the foreground. Disk space appears

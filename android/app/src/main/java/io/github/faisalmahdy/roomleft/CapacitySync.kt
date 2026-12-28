@@ -28,6 +28,7 @@ internal data class CapacityUpdate(
 private class ServerError(val issue: CapacityIssue) : IOException()
 
 internal class CapacityClient(
+    private val timeoutMs: Int = 4_000,
     private val open: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }
 ) {
     fun get(host: String, allowed: () -> Boolean): Devices = requireNotNull(exchange(host, null, allowed))
@@ -41,8 +42,8 @@ internal class CapacityClient(
         val request = open(URL("https://$host/v1/capacity"))
         try {
             request.instanceFollowRedirects = false
-            request.connectTimeout = 3_000
-            request.readTimeout = 4_000
+            request.connectTimeout = minOf(3_000, timeoutMs)
+            request.readTimeout = timeoutMs
             request.useCaches = false
             request.setRequestProperty("Accept", "application/json")
             // Android's default User-Agent can include the device model and build.
