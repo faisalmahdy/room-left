@@ -2,13 +2,13 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.5** · [Customize the name, icon and color](#customize-a-device) of your phone and computers in the dashboard and [Devices widget](#devices-widget). New installations start with [manual refresh](#refresh-settings).
+**New in 0.3.6** · The dashboard and [Overview widget](#overview-widget) put AI quotas, free RAM and disk space together. Existing widgets stay in place. New installations start with [manual refresh](#refresh-settings).
 
-**[Download the Android 0.3.5 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.5-preview/RoomLeft-Android-0.3.5-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.5-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.6 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/RoomLeft-Android-0.3.6-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
-  <img src="app/src/main/res/drawable-night-nodpi/widget_preview.png" width="320" alt="Room Left in dark glass with sample readings">
+  <img src="app/src/main/res/drawable-nodpi/overview_widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
+  <img src="app/src/main/res/drawable-night-nodpi/overview_widget_preview.png" width="320" alt="Room Left in dark glass with sample readings">
 </p>
 
 ## Install on your phone
@@ -20,12 +20,12 @@ Choose **Explore sample readings** to try the dashboard offline. For live readin
 ## What to look for
 
 <p align="center">
-  <img src="../docs/android-030.png" width="320" alt="Android dashboard in the Tide palette with four sample accounts and the next reset">
+  <img src="../docs/android-overview.png" width="320" alt="Overview with sample quota and RAM highlights, one upcoming reset and three devices">
   <img src="../docs/android-devices.png" width="320" alt="Devices preview showing a phone with low storage, the sharing switch and a Linux server">
 </p>
 
 - **Devices** shows this phone's available memory and internal storage. Tap a device for details. Open Android’s Apps or Storage settings for a closer look. Other devices’ running apps stay private.
-- **Overview** counts accounts with usable quotas. Tap a warning to jump to that subscription. The boats represent accounts and the tide rises with the average remaining allowance. Greyed-out readings may have changed since the last check.
+- **Overview** shows one row per subscription and the devices you choose. Tap a subscription for details or a machine to open Devices. Tap the refresh icon to check both sections. **Sync now** below the overview checks subscriptions alone.
 - **Next 24h** lists upcoming resets and expiring reset credits in the phone’s local time. Tap an event to open the account or **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
 - **History** opens the selected quota. The mark on each bar and the dashed line in the chart show an even pace. For exhausted quotas the bar shows how much of the quota window has passed. Tap another quota to compare.
 - **Forecasts** compare your recent usage with your average across the current window. The shaded area shows the range between those two projections. Room Left needs fresh readings spanning at least 15 minutes for a five-hour session, or six hours for a week. It also waits for the first 5% of the window to pass. A missing window, a reset or too little history can leave the chart without a forecast.
@@ -179,12 +179,26 @@ Only enable tools you trust and have tested. On Linux, the Claude Console balanc
 
 ## Home screen widget
 
+### Overview widget
+
+Long-press the home screen, open **Widgets** and add **Room Left · Overview**. You can also tap **Add widget → Overview · AI and Devices** in the app. Stretch it vertically to see more rows. The existing AI and Devices widgets are still available.
+
+The top area disappears when nothing qualifies. It can show up to three things together.
+
+- The lowest subscription below **10% left**, including exhausted quotas. Claude follows your weekly display preference. Higgsfield shows credits without inventing a percentage.
+- The tightest RAM or disk reading below **20% available** on this phone or a selected device. Disk figures use the drive with the least space available as a percentage of capacity.
+- The next usable account quota resetting **within one hour**. A low quota already highlighted gets no duplicate reminder. The app counts down, while the widget shows the local reset time.
+
+Only fresh readings qualify. AI readings age out after 15 minutes and device readings after 45 seconds. Saved values remain visible with a label. Android may delay redrawing the widget while asleep.
+
+**Refresh** opens Room Left to check subscriptions, measure this phone and read selected computers. It keeps your [refresh and sharing preferences](#refresh-settings). Display updates use saved readings and add no polling or notifications. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
+
 ### Devices widget
 
 The former **Room Left · Phone** widget updates in place as **Room Left · Devices**. Your phone always appears first. It works offline and starts with no other devices selected.
 
 1. To add other devices, connect to your Room Left server over Tailscale and tap **Devices → Check now** in the app. This uses the dashboard’s existing sharing setting.
-2. Tap **Widget devices**, select the machines in the order you want, and tap **Save**. Uncheck a machine to remove it. This only changes the home screen list.
+2. Tap **Widget devices**, select the machines in the order you want, and tap **Save**. Uncheck a machine to remove it from the overview and widgets. The full Devices screen stays available.
 3. If you don't have the widget yet, long-press the home screen, open **Widgets**, and add **Room Left · Devices**. Resize it vertically for more rows. Tap the page number to cycle through your selection.
 
 Tap **Check now** on the widget to check this phone and fetch the selected devices’ last reported readings. This button never uploads phone measurements or checks AI accounts. A server running 0.3.3 already supports the widget.
@@ -214,7 +228,7 @@ These choices stay on this phone. Editing a name or icon never sends a report or
 
 ### Widget style and subscriptions
 
-Tap **Style** at the top of the dashboard or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
+Tap **Style** below the overview or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 
 Long-press the widget and drag its edges to change the layout. Small layouts show each logo with remaining quota or Higgsfield credits. Very small cells shorten credit amounts. Enlarge the widget to see names, subscription dates (↻ for renewal) and quota reset times. Tap a subscription to open its card and see the full amount.
 

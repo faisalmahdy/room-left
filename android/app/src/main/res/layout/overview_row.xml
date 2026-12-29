@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_row"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <RelativeLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="45">
+        <ImageView
+            android:id="@+id/overview_symbol"
+            android:layout_width="17dp"
+            android:layout_height="17dp"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            android:layout_marginEnd="5dp"
+            android:contentDescription="@null" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_toEndOf="@id/overview_symbol"
+            android:layout_toStartOf="@+id/overview_state"
+            android:layout_alignWithParentIfMissing="true"
+            android:layout_centerVertical="true"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/overview_name"
+                style="@style/OverviewText"
+                android:layout_height="16dp" />
+            <ImageView
+                android:id="@+id/overview_bar"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY"
+                android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+            android:id="@id/overview_state"
+            style="@style/OverviewText"
+            android:layout_width="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_marginStart="2dp"
+            android:autoSizeMaxTextSize="10sp"
+            android:maxWidth="40dp"
+            android:visibility="gone" />
+    </RelativeLayout>
+    <TextView
+        android:id="@+id/overview_first"
+        style="@style/OverviewText.Number.First"
+        android:fontFamily="sans-serif-medium" />
+    <TextView
+        android:id="@+id/overview_second"
+        style="@style/OverviewText.Number.Second" />
+</LinearLayout>

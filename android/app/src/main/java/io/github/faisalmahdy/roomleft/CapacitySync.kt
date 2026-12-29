@@ -103,7 +103,8 @@ internal class CapacitySync(
     private val updated: (CapacityUpdate) -> Unit = {},
     private val client: CapacityClient = CapacityClient(),
     private val sample: (Context) -> DeviceSample = ::phoneSample,
-    private val worker: ExecutorService = serial
+    private val worker: ExecutorService = serial,
+    private val overview: Boolean = false
 ) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -134,7 +135,9 @@ internal class CapacitySync(
         val ticket = generation
         val started = SystemClock.elapsedRealtime()
         fun current() = generation == ticket && Store.capacityHost(app) == host
-        fun canSend() = current() && Store.sharing(app, host) && (jobDone == null || Store.devicesAutomatic(app))
+        // The overview refresh is read-only. Keep separately opted-in automatic sharing.
+        fun canSend() = current() && Store.sharing(app, host) &&
+            ((!overview && jobDone == null) || Store.devicesAutomatic(app))
         task = worker.submit {
             val phone = sample(app)
             if (local != null) main.post { if (current()) local.invoke(phone) }
@@ -142,7 +145,7 @@ internal class CapacitySync(
             var issue: CapacityIssue? = null
             var feed: Devices? = null
             var uploaded: Boolean? = null
-            if (host != null && local != null && current()) {
+            if (host != null && local != null && current() && (!overview || WidgetDevices.selected(app).isNotEmpty())) {
                 try {
                     feed = client.get(host, ::current)
                 } catch (e: ServerError) {

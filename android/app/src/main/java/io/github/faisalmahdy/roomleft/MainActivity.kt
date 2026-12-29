@@ -18,7 +18,21 @@ import android.widget.*
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private val capacity by lazy { CapacitySync(this) }
+    private var lastPhone: DeviceSample? = null
+    private val capacity by lazy {
+        CapacitySync(this, local = { lastPhone = it; render() }, updated = { result ->
+            Store.capacityHost(this)?.let { host ->
+                if (WidgetDevices.selected(this).isNotEmpty()) {
+                    WidgetDevices.record(this, host, result.feed, result.receivedAt)
+                    PhoneWidget.redraw(this)
+                    render()
+                }
+            }
+        }, overview = true)
+    }
+    private var checkOnResume = false
+    private var foreground = false
+    private val redraw = Runnable { if (foreground) render() }
     private lateinit var scroll: ScrollView
     private var demoAt = 0L
     private var syncingHost: String? = null
@@ -56,17 +70,22 @@ class MainActivity : Activity() {
         demoAt = state?.getLong("preview") ?: 0
         expanded = state?.getString("expanded")
         limitId = state?.getString("limit")
-        if (state == null) openAccount(intent)
+        if (state == null) openIntent(intent)
         SyncJob.schedule(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openAccount(intent)
+        openIntent(intent)
         render()
     }
 
-    private fun openAccount(intent: Intent) {
+    private fun openIntent(intent: Intent) {
+        // Only an explicit tap through our private launcher alias may start a check.
+        checkOnResume = OverviewWidget.requestsCheck(this, intent)
+        if (checkOnResume) demoAt = 0
+        pendingAccount = null
+        scroll.scrollTo(0, 0)
         val id = intent.getStringExtra(RoomWidget.ACCOUNT) ?: return
         if (id != HIGGSFIELD && providerOf(id) !in providers) return
         demoAt = 0
@@ -84,15 +103,23 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         scroll.setBackgroundColor(night)
         dashboardBars()
-        if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
-            System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
-        if (!demo && Store.devicesAutomatic(this)) capacity.refresh()
+        if (checkOnResume && Store.host(this).isNotEmpty()) {
+            refreshAll()
+        } else {
+            if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
+                System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
+            if (!demo && Store.devicesAutomatic(this)) capacity.refresh()
+        }
+        checkOnResume = false
         handler.postDelayed(tick, MINUTE)
     }
 
     override fun onPause() {
+        foreground = false
+        handler.removeCallbacks(redraw)
         capacity.stop()
         handler.removeCallbacks(tick)
         super.onPause()
@@ -101,6 +128,11 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         dialog?.dismiss()
         super.onDestroy()
+    }
+
+    private fun refreshAll() {
+        capacity.refresh()
+        sync()
     }
 
     private fun sync() {
@@ -151,14 +183,23 @@ class MainActivity : Activity() {
         val subscription = if (demo) Higgsfield(325.5, "Pro", demoAt, null) else Store.higgsfield(this)
         val error = if (demo) null else Store.error(this)
         val content = column()
-        val toolbar = content.put(row()).apply { pad(16, 5) }
-        toolbar.put(logo("tide"), dp(30), dp(30))
-        toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
-        toolbar.put(action("Style") { style() }, WRAP)
-        if (connected && !demo) toolbar.put(action("Settings") { settings() }, WRAP)
-        content.put(hero(connected, list, now, subscription))
+        handler.removeCallbacks(redraw)
+        val devices = { startActivity(Intent(this, DevicesActivity::class.java)) }
+        if (connected && !demo) {
+            val phone = listOfNotNull(lastPhone, PhoneWidget.saved(this)).maxByOrNull { it.at }
+            val data = overview(now, list, subscription, phone)
+            content.put(overviewScreen(data, busy, ::refreshAll, ::go, devices, ::settings))
+            // Expire attention between the normal minute ticks, without starting a sync.
+            data.nextChange?.let { if (foreground && it - now < MINUTE) handler.postDelayed(redraw, it - now) }
+        } else {
+            val toolbar = content.put(row()).apply { pad(16, 5) }
+            toolbar.put(logo("tide"), dp(30), dp(30))
+            toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
+            toolbar.put(action("Style") { style() }, WRAP)
+            content.put(hero(connected, list, now, subscription))
+        }
         val body = content.put(column()).apply { pad(16, 6) }
-        if (!demo) body.put(devicesLink { startActivity(Intent(this, DevicesActivity::class.java)) })
+        if (!connected) body.put(devicesLink(devices))
         if (!connected) {
             body.put(text("Your quotas, anywhere", 23, ink, true), top = 18)
             body.put(text("Connect your always-on server through Tailscale. Your phone can keep checking when your laptop is off.", 15, dim)
@@ -176,7 +217,12 @@ class MainActivity : Activity() {
             if (demo) {
                 body.put(button("Sample readings   ·   Exit preview") { demoAt = 0; expanded = null; render() })
             } else {
-                val status = body.put(row(), top = 10)
+                val tools = body.put(row())
+                tools.put(text(if (list.isEmpty() && error == null && Store.synced(this) > 0) "Connected"
+                    else "Details", 19, ink, true), 0, WRAP, 1f)
+                tools.put(action("Devices", devices), WRAP)
+                tools.put(action("Style", ::style), WRAP)
+                val status = body.put(row())
                 val stamp = Store.synced(this)
                 val hostName = host.substringBefore(".")
                 val caption = when {
@@ -484,8 +530,12 @@ class MainActivity : Activity() {
 
     private fun addWidget() {
         dialog = alert().setTitle("Add a home screen widget")
-            .setItems(arrayOf("AI subscriptions", "Phone memory and storage")) { _, choice ->
-                pinWidget(if (choice == 0) RoomWidget::class.java else PhoneWidget::class.java)
+            .setItems(arrayOf("Overview · AI and Devices", "AI subscriptions", "Phone memory and storage")) { _, choice ->
+                pinWidget(when (choice) {
+                    0 -> OverviewWidget::class.java
+                    1 -> RoomWidget::class.java
+                    else -> PhoneWidget::class.java
+                })
             }.show()
     }
 

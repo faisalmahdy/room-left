@@ -66,8 +66,7 @@ class PhoneWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        prefs(context).edit().clear().apply()
-        WidgetDevices.clearReadings(context)
+        if (!OverviewWidget.pinned(context)) clear(context)
     }
 
     companion object {
@@ -78,6 +77,13 @@ class PhoneWidget : AppWidgetProvider() {
         private fun prefs(context: Context) = context.getSharedPreferences("phoneWidget", Context.MODE_PRIVATE)
         private fun ids(context: Context) = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, PhoneWidget::class.java))
+
+        internal fun pinned(context: Context) = ids(context).isNotEmpty()
+
+        internal fun clear(context: Context) {
+            prefs(context).edit().clear().apply()
+            WidgetDevices.clearReadings(context)
+        }
 
         // Leave time for rendering and finishing the broadcast even if the server stalls.
         internal fun fetchSelected(context: Context, host: String, client: CapacityClient = CapacityClient(2_000)) {
@@ -111,7 +117,7 @@ class PhoneWidget : AppWidgetProvider() {
             try {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = ids(context)
-                if (ids.isEmpty()) return
+                if (ids.isEmpty() && !OverviewWidget.pinned(context)) return
                 val previous = saved(context)
                 val prefs = prefs(context)
                 if (sample != null) {
@@ -134,6 +140,8 @@ class PhoneWidget : AppWidgetProvider() {
                     put("disk", sample.disks.singleOrNull()?.space, previous?.disks?.singleOrNull()?.space)
                     edit.apply()
                 }
+                OverviewWidget.refresh(context)
+                if (ids.isEmpty()) return
                 fun delta(key: String) = if (prefs.contains(key)) prefs.getLong(key, 0) else null
                 val widget = DeviceWidgetLayout(context, sample ?: previous, WidgetDevices.selected(context),
                     delta("ramDelta"), delta("diskDelta"), checking.get())

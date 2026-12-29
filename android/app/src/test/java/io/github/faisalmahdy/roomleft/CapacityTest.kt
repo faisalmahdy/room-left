@@ -232,6 +232,29 @@ class CapacityTest {
         }
     }
 
+    @Test fun manualOverviewChecksOnlySelectedPeersAndDoesNotUploadOrRepeat() {
+        Store.connect(app, host)
+        Store.setSharing(app, host, true)
+        val worker = PausedExecutorService()
+        val calls = mutableListOf<Probe>()
+        val client = CapacityClient { url -> Probe(url, 200).also { calls.add(it) } }
+        var local = 0
+        val sync = CapacitySync(app, { local++ }, {}, client, { syntheticPhone() }, worker, overview = true)
+        sync.refresh()
+        worker.runAll()
+        main.idle()
+        assertEquals(1, local)
+        assertTrue(calls.isEmpty())
+        WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), listOf("pc"))
+        sync.refresh()
+        worker.runAll()
+        main.idleFor(1, TimeUnit.MINUTES)
+        assertEquals(2, local)
+        assertEquals("GET", calls.single().requestMethod)
+        assertFalse(worker.hasQueuedTasks())
+        sync.stop()
+    }
+
     @Test fun refreshIsSerialStopsOnPauseAndRechecksConsentBeforeWriting() {
         Store.connect(app, host)
         Store.setDevicesAutomatic(app, true)

@@ -41,7 +41,7 @@ data class Quota(
     val label: String, val left: Int, val resetAt: Long?, val accountWeek: Boolean = false,
     val id: String = label, val startAt: Long? = null, val pace: String? = null,
     val tick: Double? = null, val budget: String? = null, val reached: Boolean = left == 0,
-    val history: List<Sample> = emptyList(), val account: Boolean = accountWeek
+    val history: List<Sample> = emptyList(), val account: Boolean = accountWeek, val pool: Boolean = false
 ) {
     fun percentText() = if (left == 0 && !reached) "<1%" else "$left%"
     fun active(now: Long) = resetAt == null || resetAt > now
@@ -202,7 +202,8 @@ object Store {
                         add(Quota(label, left, q.positive("resetAt"), week,
                             q.stringOrNull("id") ?: label, q.positive("startAt"), q.stringOrNull("pace"),
                             q.optDouble("tick").takeIf { it in 0.0..100.0 }, q.stringOrNull("budget"),
-                            q.optBoolean("reached", left == 0), q.samples(), q.optString("scope") == "account"))
+                            q.optBoolean("reached", left == 0), q.samples(), q.optString("scope") == "account",
+                            q.optString("scope") == "pool"))
                     }
                 }
                 val dates = row.optJSONArray("expiries") ?: JSONArray()

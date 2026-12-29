@@ -67,6 +67,7 @@ class RoomWidget : AppWidgetProvider() {
         )
 
         fun refresh(context: Context) {
+            OverviewWidget.refresh(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, RoomWidget::class.java))
             if (ids.isEmpty()) return

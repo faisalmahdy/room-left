@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="12dp"
+    android:paddingBottom="6dp"
+    tools:ignore="Overdraw">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="5dp"
+            android:contentDescription="@null"
+            android:src="@drawable/tide" />
+        <TextView
+            android:id="@+id/overview_brand"
+            style="@style/OverviewText.Title"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="16sp"
+            android:text="@string/app_name" />
+        <TextView
+            android:id="@+id/overview_stamp"
+            style="@style/OverviewText"
+            android:layout_width="0dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="11sp"
+            android:gravity="center_vertical|end" />
+        <TextView
+            android:id="@+id/overview_refresh"
+            style="@style/OverviewText.Title"
+            android:layout_width="56dp"
+            android:autoSizeMaxTextSize="12sp"
+            android:gravity="center_vertical|end"
+            android:text="@string/overview_widget_refresh"
+            android:textColor="@color/widget_mint" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/overview_alerts"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+        <LinearLayout
+            android:id="@+id/overview_alert_ai"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/overview_alert_ai_value"
+                style="@style/OverviewText.Alert" />
+            <TextView
+                android:id="@+id/overview_alert_ai_label"
+                style="@style/OverviewText.Title"
+                android:layout_height="16dp"
+                android:autoSizeMaxTextSize="12sp" />
+        </LinearLayout>
+        <ImageView
+            android:id="@+id/overview_divider"
+            android:layout_width="1dp"
+            android:layout_height="32dp"
+            android:layout_marginHorizontal="10dp"
+            android:background="#36808080"
+            android:contentDescription="@null" />
+        <LinearLayout
+            android:id="@+id/overview_alert_device"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/overview_alert_device_value"
+                style="@style/OverviewText.Alert" />
+            <TextView
+                android:id="@+id/overview_alert_device_label"
+                style="@style/OverviewText.Title"
+                android:layout_height="16dp"
+                android:autoSizeMaxTextSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/overview_reminder"
+        style="@style/OverviewText.Title"
+        android:layout_height="20dp"
+        android:layout_marginTop="2dp"
+        android:autoSizeMaxTextSize="12sp"
+        android:background="#1822AD8C"
+        android:paddingHorizontal="6dp"
+        android:textColor="@color/widget_mint"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/overview_empty"
+        style="@style/OverviewText"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/overview_widget_empty"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/overview_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical" />
+</LinearLayout>

@@ -73,6 +73,39 @@ class WidgetTest {
         else -> listOf(this)
     }
 
+    @Test fun onlyThePrivateRefreshShortcutCanStartACombinedCheck() {
+        val check = OverviewWidget.checkIntent(app)
+        val alias = app.packageManager.getActivityInfo(check.component!!, 0)
+        assertFalse(alias.exported)
+        assertEquals(MainActivity::class.java.name, alias.targetActivity)
+        assertTrue(OverviewWidget.requestsCheck(app, check))
+        assertFalse(OverviewWidget.requestsCheck(app, Intent(check).setClass(app, MainActivity::class.java)))
+        assertFalse(OverviewWidget.requestsCheck(app, Intent(check).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+    }
+
+    @Test fun overviewAloneKeepsTheLastCheckAndRespondsToAppearanceAndDisconnect() {
+        val host = syntheticHost()
+        Store.connect(app, host)
+        val manager = AppWidgetManager.getInstance(app)
+        val launcher = shadowOf(manager)
+        val id = launcher.createWidgets(OverviewWidget::class.java, R.layout.overview_widget, 1).single()
+        assertFalse(PhoneWidget.pinned(app))
+        val sample = syntheticPhone().copy(at = System.currentTimeMillis())
+        PhoneWidget.record(app, sample)
+        PhoneWidget().onDisabled(app)
+        assertEquals(sample, PhoneWidget.saved(app))
+        assertEquals(View.VISIBLE, launcher.getViewFor(id).findViewById<View>(R.id.overview_alerts).visibility)
+        WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), listOf("pc"))
+        Store.setWidgetAppearance(app, Store.widgetAppearance(app))
+        fun names() = launcher.getViewFor(id).children().filterIsInstance<TextView>().map { it.text.toString() }
+        assertTrue("studio" in names())
+        Store.connect(app, "")
+        assertFalse("studio" in names())
+        assertEquals(0L, Store.synced(app))
+        OverviewWidget().onDisabled(app)
+        assertNull(PhoneWidget.saved(app))
+    }
+
     @Test fun phoneWidgetStaysLocalAndOnlyReplaysTheLastCheck() {
         val sample = DeviceSample(now, Capacity(12L shl 30, 3L shl 30),
             listOf(Disk("Internal", "Storage", Capacity(256L shl 30, 32L shl 30, 36L shl 30), false)))
