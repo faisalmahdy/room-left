@@ -2,9 +2,9 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.6** · The dashboard and [Overview widget](#overview-widget) put AI quotas, free RAM and disk space together. Existing widgets stay in place. New installations start with [manual refresh](#refresh-settings).
+**New in 0.3.7** · Refresh subscriptions and devices right on the home screen. Existing widgets update in place and keep your [refresh settings](#refresh-settings).
 
-**[Download the Android 0.3.6 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/RoomLeft-Android-0.3.6-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.7 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/RoomLeft-Android-0.3.7-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/overview_widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -191,7 +191,9 @@ The top area disappears when nothing qualifies. It can show up to three things t
 
 Only fresh readings qualify. AI readings age out after 15 minutes and device readings after 45 seconds. Saved values remain visible with a label. Android may delay redrawing the widget while asleep.
 
-**Refresh** opens Room Left to check subscriptions, measure this phone and read selected computers. It keeps your [refresh and sharing preferences](#refresh-settings). Display updates use saved readings and add no polling or notifications. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
+Tap **Refresh** in the upper-right corner to stay on your home screen. Room Left measures this phone, reads the latest reports from your chosen computers and checks subscriptions in the background. You can see the phone reading while the server finishes. **Checking…** returns to **Refresh** when the check ends. If the server is unavailable, the widget keeps the saved values. Reconnect Tailscale and tap **Refresh** again.
+
+The button works in manual mode. It never uploads phone readings or changes your [automatic refresh settings](#refresh-settings). Tap a subscription or a device row to open its details. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
 
 ### Devices widget
 
@@ -229,6 +231,8 @@ These choices stay on this phone. Editing a name or icon never sends a report or
 ### Widget style and subscriptions
 
 Tap **Style** below the overview or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
+
+On the **AI widget**, tap the circular arrows to refresh subscriptions on the home screen. Look in the header or along the right edge on compact layouts. The icon appears after you connect your server. A second tap while a check is running shares the same request.
 
 Long-press the widget and drag its edges to change the layout. Small layouts show each logo with remaining quota or Higgsfield credits. Very small cells shorten credit amounts. Enlarge the widget to see names, subscription dates (↻ for renewal) and quota reset times. Tap a subscription to open its card and see the full amount.
 

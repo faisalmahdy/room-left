@@ -14,10 +14,8 @@
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="21dp"
-        android:layout_marginHorizontal="5dp"
-        android:layout_marginTop="3dp"
-        android:layout_marginBottom="7dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="5dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -56,31 +54,59 @@
             android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="@color/widget_muted" />
+
+        <ImageView
+            android:id="@+id/widget_refresh"
+            android:layout_width="@dimen/widget_refresh_width"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/widget_refresh"
+            android:scaleType="center"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/widget_empty"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:autoSizeMaxTextSize="14sp"
-        android:autoSizeMinTextSize="10sp"
-        android:autoSizeTextType="uniform"
-        android:gravity="center"
-        android:maxLines="2"
-        android:text="@string/widget_start"
-        android:textColor="@color/widget_mint" />
-
+    <!-- Short layouts have no header. Keep their button beside the readings
+         so that it never covers a provider's tap target. -->
     <LinearLayout
-        android:id="@+id/widget_columns"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="horizontal"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <LinearLayout
-        android:id="@+id/widget_rows"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/widget_empty"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeTextType="uniform"
+            android:gravity="center"
+            android:maxLines="2"
+            android:text="@string/widget_start"
+            android:textColor="@color/widget_mint" />
+
+        <LinearLayout
+            android:id="@+id/widget_columns"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/widget_rows"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_side_refresh"
+            android:layout_width="@dimen/widget_refresh_width"
+            android:layout_height="48dp"
+            android:contentDescription="@string/widget_refresh"
+            android:scaleType="center"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

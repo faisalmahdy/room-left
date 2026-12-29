@@ -44,6 +44,15 @@ internal class WidgetPalette(private val context: Context, style: WidgetAppearan
         }
     }
 
+    fun refreshIcon(view: RemoteViews, id: Int, busy: Boolean) {
+        view.setImageViewResource(id, if (busy) R.drawable.ic_widget_checking else R.drawable.ic_widget_refresh)
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (followSystem) view.setColorStateList(id, "setImageTintList",
+                ColorStateList.valueOf(light.mint), ColorStateList.valueOf(dark.mint))
+            else view.setColorStateList(id, "setImageTintList", ColorStateList.valueOf(current.mint))
+        } else view.setInt(id, "setColorFilter", current.mint)
+    }
+
     fun text(view: RemoteViews, id: Int, color: Int) {
         // Muted readings and warnings keep the widget's higher-contrast colors
         // across palettes, including on glass over a bright or dark wallpaper.

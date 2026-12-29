@@ -3,6 +3,7 @@
     <string name="overview_widget_name">Room Left · Overview</string>
     <string name="overview_widget_description">AI quota, free memory and disk space. Highlights low readings and unused quota about to reset.</string>
     <string name="overview_widget_refresh">Refresh</string>
+    <string name="overview_widget_retry">AI · Retry</string>
     <string name="overview_widget_empty">Tap Refresh for your first reading</string>
     <string name="overview_widget_ai">AI</string>
     <string name="overview_widget_devices">Devices</string>

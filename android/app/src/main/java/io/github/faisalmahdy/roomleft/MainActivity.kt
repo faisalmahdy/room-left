@@ -30,7 +30,6 @@ class MainActivity : Activity() {
             }
         }, overview = true)
     }
-    private var checkOnResume = false
     private var foreground = false
     private val redraw = Runnable { if (foreground) render() }
     private lateinit var scroll: ScrollView
@@ -81,9 +80,6 @@ class MainActivity : Activity() {
     }
 
     private fun openIntent(intent: Intent) {
-        // Only an explicit tap through our private launcher alias may start a check.
-        checkOnResume = OverviewWidget.requestsCheck(this, intent)
-        if (checkOnResume) demoAt = 0
         pendingAccount = null
         scroll.scrollTo(0, 0)
         val id = intent.getStringExtra(RoomWidget.ACCOUNT) ?: return
@@ -106,14 +102,9 @@ class MainActivity : Activity() {
         foreground = true
         scroll.setBackgroundColor(night)
         dashboardBars()
-        if (checkOnResume && Store.host(this).isNotEmpty()) {
-            refreshAll()
-        } else {
-            if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
-                System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
-            if (!demo && Store.devicesAutomatic(this)) capacity.refresh()
-        }
-        checkOnResume = false
+        if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
+            System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
+        if (!demo && Store.devicesAutomatic(this)) capacity.refresh()
         handler.postDelayed(tick, MINUTE)
     }
 

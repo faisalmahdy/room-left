@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
@@ -73,14 +74,49 @@ class WidgetTest {
         else -> listOf(this)
     }
 
-    @Test fun onlyThePrivateRefreshShortcutCanStartACombinedCheck() {
-        val check = OverviewWidget.checkIntent(app)
-        val alias = app.packageManager.getActivityInfo(check.component!!, 0)
-        assertFalse(alias.exported)
-        assertEquals(MainActivity::class.java.name, alias.targetActivity)
-        assertTrue(OverviewWidget.requestsCheck(app, check))
-        assertFalse(OverviewWidget.requestsCheck(app, Intent(check).setClass(app, MainActivity::class.java)))
-        assertFalse(OverviewWidget.requestsCheck(app, Intent(check).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+    @Test fun aiWidgetRefreshStaysOnTheLauncherAndLeavesAccountsTappable() {
+        val actions = setOf(R.id.widget_refresh, R.id.widget_side_refresh)
+        val offline = render(RoomWidget.layouts(app, emptyList(), now), 180, 56)
+        assertFalse(offline.children().any { it.id in actions })
+        Store.connect(app, syntheticHost())
+        fun refresh(view: View) {
+            val broadcasts = shadowOf(app).broadcastIntents.size
+            assertTrue(view.performClick())
+            assertNull(shadowOf(app).nextStartedActivity)
+            val sent = shadowOf(app).broadcastIntents.drop(broadcasts).single { it.action == WidgetRefresh.QUOTAS }
+            assertEquals(RoomWidget::class.java.name, sent.component?.className)
+        }
+        val empty = render(RoomWidget.layouts(app, emptyList(), now), 320, 120)
+        refresh(empty.findViewById(R.id.widget_empty))
+        val preview = RoomWidget.stylePreview(app)(WidgetAppearance()).apply(app, FrameLayout(app))
+        assertFalse(preview.children().single { it.id in actions }.performClick())
+        saveCredits()
+        val accounts = readings.flatMap { listOf(it, it.copy(id = "${it.id}-work", accountNumber = 2)) }
+        val layouts = RoomWidget.layouts(app, accounts, now)
+        for ((size, views) in layouts) {
+            val root = measureAndDraw(views.apply(app, FrameLayout(app)), size.width.toInt(), size.height.toInt(),
+                "quota-refresh-${size.width.toInt()}-${size.height.toInt()}") as ViewGroup
+            val children = root.children()
+            val action = children.single { it.id in actions }
+            assertEquals("Refresh AI subscriptions", action.contentDescription)
+            assertTrue(action.width >= app.dp(38) && action.height >= app.dp(38))
+            assertNotNull((action as ImageView).drawable)
+            refresh(action)
+            fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                root.offsetDescendantRectToMyCoords(view, it)
+            }
+            val button = bounds(action)
+            assertTrue(Rect(0, 0, root.width, root.height).contains(button))
+            val logos = children.filter { it.id == R.id.widget_logo }
+            assertEquals(9, logos.size)
+            for ((index, logo) in logos.withIndex()) {
+                val entry = logo.parent as View
+                assertFalse("Refresh overlaps account #$index at $size", Rect.intersects(button, bounds(entry)))
+                assertTrue(entry.performClick())
+                assertEquals(accounts.getOrNull(index)?.id ?: HIGGSFIELD,
+                    shadowOf(app).nextStartedActivity.getStringExtra(RoomWidget.ACCOUNT))
+            }
+        }
     }
 
     @Test fun overviewAloneKeepsTheLastCheckAndRespondsToAppearanceAndDisconnect() {
@@ -307,6 +343,7 @@ class WidgetTest {
     }
 
     @Test fun glassAndSolidUseTheChosenThemeEvenAfterPhoneChangesMode() {
+        Store.connect(app, syntheticHost())
         val system = RoomWidget.layouts(app, readings, now)
         assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
         try {
@@ -323,6 +360,7 @@ class WidgetTest {
                     assertEquals(style, Store.widgetAppearance(app))
                     val sizes = RoomWidget.layouts(app, readings, now)
                     val view = render(sizes, 320, 120, if (glass) name else "$name-solid")
+                    assertNotNull(view.findViewById<ImageView>(R.id.widget_refresh).drawable)
                     val bg = backgroundColor(view)
                     assertEquals(!dark, Color.red(bg) < 100)
                     if (glass) assertTrue(Color.alpha(bg) in 160..235) else assertEquals(255, Color.alpha(bg))

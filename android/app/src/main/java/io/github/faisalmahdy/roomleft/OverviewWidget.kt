@@ -20,6 +20,10 @@ class OverviewWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            WidgetRefresh.OVERVIEW -> if (pinned(context)) {
+                WidgetRefresh.request(context, WidgetRefresh.OVERVIEW)
+                PhoneWidget.check(context.applicationContext, this)
+            }
             REDRAW, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> refresh(context)
             else -> super.onReceive(context, intent)
@@ -32,15 +36,7 @@ class OverviewWidget : AppWidgetProvider() {
     }
 
     companion object {
-        internal const val CHECK = "io.github.faisalmahdy.roomleft.CHECK_OVERVIEW"
         private const val REDRAW = "io.github.faisalmahdy.roomleft.REDRAW_OVERVIEW"
-
-        internal fun checkIntent(context: Context) = Intent(CHECK)
-            .setClassName(context, context.packageName + ".OverviewCheck")
-
-        internal fun requestsCheck(context: Context, intent: Intent) =
-            intent.action == CHECK && intent.component == checkIntent(context).component &&
-                intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
         private fun redraw(context: Context) = PendingIntent.getBroadcast(context, 0,
             Intent(context, OverviewWidget::class.java).setAction(REDRAW), PendingIntent.FLAG_IMMUTABLE)

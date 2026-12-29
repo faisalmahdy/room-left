@@ -21,7 +21,9 @@ internal class OverviewWidgetLayout(private val context: Context, private val da
     private val palette = WidgetPalette(context, Store.widgetAppearance(context))
     private val open = launch(Intent(context, MainActivity::class.java))
     private val devices = launch(Intent(context, DevicesActivity::class.java))
-    private val refresh = launch(OverviewWidget.checkIntent(context))
+    private val refresh = WidgetRefresh.pending(context, WidgetRefresh.OVERVIEW)
+    private val checking = WidgetRefresh.quotasBusy || PhoneWidget.devicesBusy
+    private val issue = Store.error(context)
     private val accounts = mutableMapOf<String, PendingIntent>()
     private val bars = mutableMapOf<OverviewAI, (RemoteViews) -> Unit>()
     private val icons = mutableMapOf<OverviewDevice, (RemoteViews) -> Unit>()
@@ -62,10 +64,15 @@ internal class OverviewWidgetLayout(private val context: Context, private val da
         palette.surface(this)
         setOnClickPendingIntent(R.id.widget_root, open)
         setOnClickPendingIntent(R.id.overview_refresh, refresh)
+        setTextViewText(R.id.overview_refresh, context.getString(
+            if (checking) R.string.phone_widget_checking else R.string.overview_widget_refresh))
         palette.text(this, R.id.overview_brand, R.color.widget_text)
         palette.text(this, R.id.overview_stamp, R.color.widget_muted)
         palette.text(this, R.id.overview_refresh, R.color.widget_mint)
-        setTextViewText(R.id.overview_stamp, data.stamp)
+        setTextViewText(R.id.overview_stamp, when {
+            !checking && issue != null -> context.getString(R.string.overview_widget_retry)
+            else -> data.stamp
+        })
 
         show(R.id.overview_alerts, data.lowAI != null || data.lowDevice != null)
         show(R.id.overview_divider, data.lowAI != null && data.lowDevice != null)

@@ -455,8 +455,16 @@ class CapacityTest {
     }
 
     @Test fun widgetOnlyGetsCapacityForChosenPeersEvenWhenSharingIsOn() {
+        checkWidgetGet(PhoneWidget::class.java, R.layout.phone_widget)
+    }
+
+    @Test fun overviewChecksChosenPeersWithoutASeparateDevicesWidgetOrUpload() {
+        checkWidgetGet(OverviewWidget::class.java, R.layout.overview_widget)
+    }
+
+    private fun checkWidgetGet(provider: Class<out android.appwidget.AppWidgetProvider>, layout: Int) {
         val manager = android.appwidget.AppWidgetManager.getInstance(app)
-        shadowOf(manager).createWidgets(PhoneWidget::class.java, R.layout.phone_widget, 1)
+        shadowOf(manager).createWidgets(provider, layout, 1)
         Store.connect(app, host)
         Store.setSharing(app, host, true)
         val requests = mutableListOf<Probe>()

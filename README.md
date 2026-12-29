@@ -4,7 +4,7 @@
 
 **[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
 
-**[Download Android 0.3.6 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/RoomLeft-Android-0.3.6-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.6-preview/SHA256SUMS.txt)
+**[Download Android 0.3.7 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/RoomLeft-Android-0.3.7-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/SHA256SUMS.txt)
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
@@ -71,7 +71,8 @@ sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
 The [Android overview and home screen widget](android/README.md#overview-widget)
-show AI quotas, free RAM and disk space together. Highlights appear below 10% quota
+show AI quotas, free RAM and disk space together. Tap **Refresh** on the widget
+to check both sections without opening the app. Highlights appear below 10% quota
 or 20% free capacity, or when usable quota resets within an hour.
 [Choose devices](android/README.md#devices-widget) and [customize their names, icons and colors](android/README.md#customize-a-device).
 

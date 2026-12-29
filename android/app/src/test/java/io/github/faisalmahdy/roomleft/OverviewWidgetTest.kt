@@ -112,7 +112,7 @@ class OverviewWidgetTest {
         }
     }
 
-    @Test fun onlyRefreshTargetsThePrivateCheckAlias() {
+    @Test fun onlyRefreshSendsAPrivateBroadcastWithoutOpeningTheApp() {
         val root = layout(example()).apply(app, FrameLayout(app))
         assertEquals(MainActivity::class.java.name, root.tap().component?.className)
         val entries = root.rows().filter { it.id == R.id.overview_row }
@@ -121,9 +121,12 @@ class OverviewWidgetTest {
         assertEquals(HIGGSFIELD, entries[5].tap().getStringExtra(RoomWidget.ACCOUNT))
         assertEquals(DevicesActivity::class.java.name, entries.last().tap().component?.className)
         assertEquals("grok", root.findViewById<View>(R.id.overview_reminder).tap().getStringExtra(RoomWidget.ACCOUNT))
-        val check = root.findViewById<View>(R.id.overview_refresh).tap()
-        assertEquals(OverviewWidget.CHECK, check.action)
-        assertEquals(app.packageName + ".OverviewCheck", check.component?.className)
+        val button = root.findViewById<View>(R.id.overview_refresh)
+        assertTrue(button.performClick())
+        assertNull(shadowOf(app).nextStartedActivity)
+        val check = shadowOf(app).broadcastIntents.last { it.action == WidgetRefresh.OVERVIEW }
+        assertEquals(OverviewWidget::class.java.name, check.component?.className)
+        assertFalse(app.packageManager.getReceiverInfo(check.component!!, 0).exported)
     }
 
     @Test fun reapplyRemovesWarningsAndReclaimsSpaceWithoutLosingSavedStatus() {

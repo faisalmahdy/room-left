@@ -2,6 +2,7 @@ package io.github.faisalmahdy.roomleft
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -22,7 +23,7 @@ class PhoneWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            CHECK -> check(context.applicationContext)
+            CHECK -> if (pinned(context)) check(context.applicationContext, this)
             NEXT -> {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
                 val rows = intent.getIntExtra(ROWS, 0)
@@ -35,27 +36,6 @@ class PhoneWidget : AppWidgetProvider() {
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED ->
                 redraw(context)
             else -> super.onReceive(context, intent)
-        }
-    }
-
-    private fun check(context: Context) {
-        if (checking.get()) return
-        val host = Store.capacityHost(context)
-        if (host == null || WidgetDevices.selected(context).isEmpty()) {
-            record(context, phoneSample(context))
-            return
-        }
-        // Show the phone immediately, even if Tailscale is unavailable.
-        if (!checking.compareAndSet(false, true)) return
-        record(context, phoneSample(context))
-        val pending = goAsync()
-        thread(name = "RoomLeftDeviceCheck") {
-            try {
-                fetchSelected(context, host)
-            } finally {
-                checking.set(false)
-                try { redraw(context) } finally { pending?.finish() }
-            }
         }
     }
 
@@ -74,11 +54,34 @@ class PhoneWidget : AppWidgetProvider() {
         internal const val NEXT = "io.github.faisalmahdy.roomleft.NEXT_DEVICES"
         internal const val ROWS = "visibleRows"
         private val checking = AtomicBoolean(false)
+        internal val devicesBusy get() = checking.get()
         private fun prefs(context: Context) = context.getSharedPreferences("phoneWidget", Context.MODE_PRIVATE)
         private fun ids(context: Context) = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, PhoneWidget::class.java))
 
         internal fun pinned(context: Context) = ids(context).isNotEmpty()
+        private fun needed(context: Context) = pinned(context) || OverviewWidget.pinned(context)
+
+        // The two widgets share one short GET. Never upload phone data from a widget.
+        internal fun check(context: Context, receiver: BroadcastReceiver) {
+            if (checking.get()) return
+            val host = Store.capacityHost(context)
+            if (host == null || WidgetDevices.selected(context).isEmpty()) {
+                record(context, phoneSample(context))
+                return
+            }
+            if (!checking.compareAndSet(false, true)) return
+            record(context, phoneSample(context))
+            val pending = receiver.goAsync()
+            thread(name = "RoomLeftDeviceCheck") {
+                try {
+                    fetchSelected(context, host)
+                } finally {
+                    checking.set(false)
+                    try { redraw(context) } finally { pending?.finish() }
+                }
+            }
+        }
 
         internal fun clear(context: Context) {
             prefs(context).edit().clear().apply()
@@ -87,7 +90,7 @@ class PhoneWidget : AppWidgetProvider() {
 
         // Leave time for rendering and finishing the broadcast even if the server stalls.
         internal fun fetchSelected(context: Context, host: String, client: CapacityClient = CapacityClient(2_000)) {
-            fun current() = Store.capacityHost(context) == host && ids(context).isNotEmpty() &&
+            fun current() = Store.capacityHost(context) == host && needed(context) &&
                 WidgetDevices.selected(context).isNotEmpty()
             if (!current()) return
             // GET only, regardless of the separate dashboard upload preference.

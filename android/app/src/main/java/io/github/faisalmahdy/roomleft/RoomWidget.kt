@@ -29,6 +29,7 @@ class RoomWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            WidgetRefresh.QUOTAS -> WidgetRefresh.request(context, WidgetRefresh.QUOTAS)
             RESET, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> refresh(context)
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 SyncJob.schedule(context)
@@ -185,15 +186,17 @@ class RoomWidget : AppWidgetProvider() {
                 if (entries.size > 5) add(WIDE, STRIP, Style.STRIP)
                 add(NARROW, COMPACT, if (entries.size > 4) Style.GRID else Style.COMPACT)
                 if (entries.isEmpty()) return@buildMap
+                val dated = entries.any { it.date != null }
                 if (entries.size >= 3) {
                     add(NARROW, LABELED, Style.GRID)
-                    add(WIDE, LABELED, Style.LABELED)
+                    // Give long account names two rows once there is room for their dials.
+                    add(WIDE, LABELED, if (entries.size > 6 && !dated) Style.CARDS else Style.LABELED)
                 }
                 if (entries.size > 4) {
                     add(NARROW, 190, Style.CARDS)
                     add(WIDE, 190, Style.CARDS)
                 }
-                val rowHeight = if (entries.any { it.date != null }) 56 else 48
+                val rowHeight = if (dated) 56 else 48
                 val rowsAt = maxOf(COMPACT, 46 + rowHeight * entries.size)
                 if (rowsAt > COMPACT) add(WIDE, COMPACT, Style.COMPACT)
                 add(WIDE, rowsAt, Style.DETAILS)
@@ -207,11 +210,25 @@ class RoomWidget : AppWidgetProvider() {
             val strip = style == Style.STRIP
             val grid = style == Style.GRID || style == Style.MICRO || style == Style.CARDS
             val rows = style == Style.DETAILS
+            val header = !strip && !grid
+            val connected = Store.host(context).isNotBlank()
+            val busy = connected && !preview && WidgetRefresh.quotasBusy
+            val action = if (header) R.id.widget_refresh else R.id.widget_side_refresh
+            setViewVisibility(R.id.widget_refresh, if (connected && header) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widget_side_refresh, if (connected && !header) View.VISIBLE else View.GONE)
+            if (connected) {
+                palette.refreshIcon(this, action, busy)
+                setContentDescription(action, context.getString(
+                    if (busy) R.string.widget_refreshing else R.string.widget_refresh))
+            }
             if (!preview) {
                 val open = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                setOnClickPendingIntent(R.id.widget_root,
-                    PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+                val launch = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE)
+                setOnClickPendingIntent(R.id.widget_root, launch)
+                val refresh = if (connected) WidgetRefresh.pending(context, WidgetRefresh.QUOTAS) else null
+                if (refresh != null) setOnClickPendingIntent(action, refresh)
+                if (entries.isEmpty()) setOnClickPendingIntent(R.id.widget_empty, refresh ?: launch)
             }
             palette.surface(this)
             palette.text(this, R.id.widget_title, R.color.widget_text)
@@ -219,18 +236,29 @@ class RoomWidget : AppWidgetProvider() {
             palette.text(this, R.id.widget_empty, R.color.widget_mint)
             val dense = entries.size > 4
             val pad = context.dp(if (dense && grid) 1 else if (strip) 4 else 7)
-            val side = context.dp(if (dense) 4 else 10)
-            setViewPadding(R.id.widget_root, side, pad, side, pad)
-            setViewVisibility(R.id.widget_header, if (strip || grid) View.GONE else View.VISIBLE)
+            val inset = when {
+                connected && style == Style.MICRO -> 8 // keep the first dial inside the corner
+                dense -> 4
+                else -> 10
+            }
+            val side = context.dp(inset)
+            setViewPadding(R.id.widget_root, side, if (header) 0 else pad, side, pad)
+            setViewVisibility(R.id.widget_header, if (header) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widget_title, if (connected && narrow) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widget_empty, if (entries.isEmpty()) View.VISIBLE else View.GONE)
+            val feedback = when {
+                busy -> context.getString(R.string.phone_widget_checking)
+                connected && !preview && Store.error(context) != null -> context.getString(R.string.widget_refresh_failed)
+                else -> null
+            }
             if (entries.isEmpty()) {
-                val prompt = if (Store.host(context).isEmpty()) R.string.widget_connect else R.string.widget_start
-                setTextViewText(R.id.widget_empty, context.getString(prompt))
+                val prompt = if (connected) R.string.widget_start else R.string.widget_connect
+                setTextViewText(R.id.widget_empty, feedback ?: context.getString(prompt))
                 setTextViewText(R.id.widget_subtitle, "")
             } else {
                 val time = entries.filter { it.time.isNotEmpty() }.minByOrNull { it.checkedAt }?.time
                 val status = if (entries.any { it.stale }) R.string.widget_saved else R.string.widget_updated
-                setTextViewText(R.id.widget_subtitle, when {
+                setTextViewText(R.id.widget_subtitle, feedback ?: when {
                     time == null -> context.getString(R.string.widget_setup)
                     narrow -> time
                     else -> context.getString(status, time)
@@ -243,14 +271,31 @@ class RoomWidget : AppWidgetProvider() {
             val parent = if (rows || grid) R.id.widget_rows else R.id.widget_columns
             if (entries.isNotEmpty()) setViewVisibility(parent, View.VISIBLE)
             val dated = entries.any { it.date != null }
+            val beside = connected && !header
+            val buttonWidth = if (beside) context.resources.getDimension(R.dimen.widget_refresh_width) /
+                context.resources.displayMetrics.density else 0f
+            val available = (if (narrow) NARROW else WIDE) - inset * 2 - buttonWidth
             fun column(item: Entry, count: Int): RemoteViews {
-                val width = ((if (narrow) NARROW else WIDE) - (if (dense) 8 else 20)) / count
+                val width = available / count
                 return entry(context, item, style, palette, preview, dated,
-                    compact = style == Style.MICRO || (!rows && width < 42))
+                    compact = style == Style.MICRO || (!rows && width < 36)).apply {
+                    if (width < 26 || (item.credits != null && width in 36f..38f)) {
+                        setViewPadding(R.id.widget_entry, context.dp(1), 0, context.dp(1), 0)
+                    }
+                }
             }
             if (grid) {
-                for (pair in entries.chunked((entries.size + 1) / 2)) {
+                // Three short rows keep the icon and a full 100% legible beside
+                // the refresh target even at 180 × 56 dp with nine subscriptions.
+                val micro = beside && style == Style.MICRO
+                val columns = if (micro || (beside && narrow && style == Style.CARDS && !dated)) 3
+                    else (entries.size + 1) / 2
+                for (pair in entries.chunked(columns)) {
                     val group = RemoteViews(context.packageName, R.layout.widget_pair)
+                    if (micro) {
+                        val margin = context.dp((available * (columns - pair.size) / columns / 2).toInt())
+                        group.setViewPadding(R.id.widget_pair, margin, 0, margin, 0)
+                    }
                     for (item in pair) group.addView(R.id.widget_pair, column(item, pair.size))
                     addView(parent, group)
                 }
