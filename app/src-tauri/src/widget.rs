@@ -10,12 +10,14 @@ pub enum Mode {
     Expanded,
     Mini,
     Overview,
+    Board,
+    Compact,
     Widget,
 }
 
 impl Mode {
     pub fn compact(self) -> bool {
-        matches!(self, Self::Mini | Self::Overview | Self::Widget)
+        matches!(self, Self::Mini | Self::Overview | Self::Board | Self::Compact | Self::Widget)
     }
 
     pub fn size(self, height: f64, room: f64, api: bool) -> (f64, f64) {
@@ -25,6 +27,9 @@ impl Mode {
             Self::Mini => (416.0, height.clamp(48.0, room.clamp(48.0, 244.0))),
             // The combined widget grows and shrinks with its two tables and alerts.
             Self::Overview => (416.0, height.clamp(48.0, room.clamp(48.0, 580.0))),
+            // Always open, so it stays small: every number, no headings to scroll past.
+            Self::Board => (300.0, height.clamp(48.0, room.clamp(48.0, 380.0))),
+            Self::Compact => (212.0, height.clamp(48.0, room.clamp(48.0, 300.0))),
             _ => (416.0, height.clamp(48.0, room.clamp(48.0, 680.0))),
         }
     }
@@ -103,6 +108,15 @@ mod tests {
         assert_eq!(Mode::Overview.size(441.0, 700.0, false), (416.0, 441.0));
         assert_eq!(Mode::Overview.size(593.0, 720.0, false), (416.0, 580.0));
         assert_eq!(Mode::Overview.size(530.0, 490.0, false), (416.0, 490.0));
+    }
+
+    #[test]
+    fn the_board_is_narrow_and_stays_floating() {
+        assert!(Mode::Board.compact());
+        assert_eq!(Mode::Board.size(177.0, 700.0, false), (300.0, 177.0));
+        assert_eq!(Mode::Board.size(500.0, 700.0, false), (300.0, 380.0));
+        assert!(Mode::Compact.compact());
+        assert_eq!(Mode::Compact.size(116.0, 700.0, false), (212.0, 116.0));
     }
 
     #[test]

@@ -17,7 +17,7 @@ const devicePanel = (() => {
   const {available: managed, showAll, localLabel} = deviceManager;
   const busy = () => localBusy || activityBusy || networkBusy || savingLink;
   const windows = () => prefs.platform === "windows";
-  let inspecting = false, inspectTop = 0, previous;
+  let inspecting = false, inspectTop = 0, previous, load = null;
 
   function reset(from, id) {
     parent = from;
@@ -60,6 +60,18 @@ const devicePanel = (() => {
     } finally {
       if (start === generation) { localBusy = false; render(); }
     }
+  }
+
+  // One number for the widget that stays open. Two readings make an interval,
+  // so the first one after a pause only starts the clock.
+  async function readLoad() {
+    const start = generation;
+    try {
+      const percent = await invoke("get_load");
+      if (start !== generation) return;
+      if (Number.isFinite(percent)) { load = {at:Date.now(), percent}; render(); }
+      else if (!load || Date.now() - load.at > 15_000) setTimeout(() => active === "board" && start === generation && readLoad(), 700);
+    } catch { if (start === generation) load = null; }
   }
 
   // The app list is local to this WebView. It is never stored or shared with peers.
@@ -125,6 +137,7 @@ const devicePanel = (() => {
 
   function sample() {
     readHere();
+    if (active === "board") return readLoad();
     // Overview only needs capacity. Keep process enumeration in Devices.
     if (active !== "overview") readActivity();
   }
@@ -132,7 +145,10 @@ const devicePanel = (() => {
   // Navigating or restoring a widget never initiates a manual check.
   // Reuse the last snapshot in memory until it expires or the app exits.
   function visible(on) {
-    const auto = on && !!prefs.devices_auto;
+    // The board is always open and has nothing to click, so it keeps itself
+    // current: this computer from local counters, the others by reading the
+    // server. It never uploads and never checks a subscription.
+    const board = on === "board", auto = !!on && (board || !!prefs.devices_auto);
     if (!on || on === "overview") clearTimeout(expiry);
     if (active === on && !!timer === auto) return;
     // A manual check may finish after the user closes the panel. Keep that
@@ -150,6 +166,17 @@ const devicePanel = (() => {
       if (active !== "pc") readNetwork();
     }
     let tick = 0;
+    if (board) {
+      const peersEvery = prefs.devices_auto ? 5 : 20;
+      timer = setInterval(() => {
+        if (savingLink) return;
+        tick++;
+        readLoad();
+        if (tick % 2 === 0) readHere();
+        if (tick % peersEvery === 0) readNetwork();
+      }, 3000);
+      return;
+    }
     timer = setInterval(() => {
       if (savingLink || (setup || deviceManager.active()) && active === "devices") return;
       if (active === "devices" && inspecting) { readActivity(); return; }
@@ -227,6 +254,12 @@ const devicePanel = (() => {
   }
   const severity = (m, ram) => !m ? "" : ratio(m) <= 5 ? "urgent" : ratio(m) <= (ram ? 10 : 15) ? "tight" : "";
   const scarcest = s => s?.disks.reduce((a, d) => !a || ratio(d) < ratio(a) ? d : a, null);
+  // One figure has to stand for a computer's storage. A nearly full USB stick
+  // is not it, unless the stick is all there is.
+  function builtIn(s) {
+    const inside = s?.disks.filter(d => !/^Removable\b/.test(d.name));
+    return scarcest(inside?.length ? {disks:inside} : s);
+  }
   const pressure = d => live(d) && !!(severity(d.sample.memory, true) || severity(scarcest(d.sample)));
   const {symbol, iconButton} = deviceManager;
   const personalized = d => d.icon || d.color;
@@ -394,7 +427,7 @@ const devicePanel = (() => {
   function overview(now = Date.now()) {
     prune(now);
     return machines().map(d => {
-      const s = d.sample, disk = scarcest(s) || null;
+      const s = d.sample, disk = builtIn(s) || null;
       const error = d.local ? localError : network?.error;
       const state = !s && error ? "Unavailable"
         : d.missing ? (network?.checkedAt ? "Unavailable" : "Check now")
@@ -404,7 +437,7 @@ const devicePanel = (() => {
       return {
         id:d.id, name:d.name, icon:symbol(d), ram:s?.memory || null, disk,
         diskName:disk ? volume(disk) : "",
-        state, expiresAt:s ? s.at + (state ? RETENTION_MS : LIVE_MS + 1) : null
+        state, at:s?.at, sample:s || null, offline:state === "Offline", expiresAt:s ? s.at + (state ? RETENTION_MS : LIVE_MS + 1) : null
       };
     });
   }
@@ -958,5 +991,7 @@ const devicePanel = (() => {
     if (selectedId) return detail(machines().find(d => d.id === selectedId));
     return list();
   }
-  return {view, reset, visible, share, act, back, mini, fleet, overview, readingTime, busy};
+  const asked = () => refreshRequested;
+  const cpu = () => load && Date.now() - load.at < 15_000 ? load.percent : null;
+  return {view, reset, visible, share, act, back, mini, fleet, overview, readingTime, busy, asked, cpu};
 })();

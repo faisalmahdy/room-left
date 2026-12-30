@@ -1,0 +1,177 @@
+/* Glance. One body of water per shelf, one column per subscription or device.
+   The logo floats at the level that is left. A single column is lit: the one to
+   use first. Red and amber are spent only on trouble. A crisp waterline is a
+   fresh reading, a misty one is old. */
+@property --left { syntax: "<percentage>"; inherits: true; initial-value: 0% }
+.glance, .pill {
+  --calm: color-mix(in oklab, var(--fill) 34%, var(--bg));
+  --calm-low: color-mix(in oklab, var(--fill) 16%, var(--bg));
+  --bed: color-mix(in oklab, var(--text) 6%, transparent);
+  --sea: min(var(--radius), 14px);
+}
+.glance {
+  padding: 8px 16px 13px; font-variant-numeric: tabular-nums lining-nums;
+}
+.glance header { min-height: 28px; margin: 0 -9px 9px 0; gap: 0 }
+.glance [data-act=glance-refresh] { margin: 0 auto 0 3px }
+.glance .stamp { font-size: 12px; color: var(--subtle) }
+.glance header .icon { width: 28px; height: 28px }
+.glance .chrome { display: flex }
+.glance:not(.home) .chrome:first-child { width: 0; transition: width .18s }
+.glance.aged [data-act=glance-refresh] { color: var(--accent); background: var(--accent-soft) }
+.glance.checking [data-act=glance-refresh] .ico { animation: glance-turn 1.1s linear infinite }
+@keyframes glance-turn { to { transform: rotate(-360deg) } }
+/* At rest there is only the answer. The controls arrive with the pointer. */
+@media (hover: hover) {
+  .glance .chrome { opacity: 0; transition: opacity .18s, width .18s }
+  .glance:is(:hover, :has(:focus-visible)) .chrome { opacity: 1 }
+}
+.glance:not(.home):is(:hover, :has(:focus-visible)) .chrome:first-child { width: 20px }
+.glance:not(.home):is(:hover, :has(:focus-visible)) .chrome:first-child .grip { margin-left: -9px }
+
+.answer { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 16px }
+.answer > div { flex: 1; min-width: 0 }
+.answer > .icon { margin: 3px -8px 0 -9px }
+.answer .face { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-top: 2px }
+.answer .face .ico { width: 28px; height: 28px; margin: 0 }
+.answer .face .ico:is(.codex, .grok) { border-radius: 8px }
+.answer .face .device-symbol { width: 24px; height: 24px; color: var(--device-color, var(--text)) }
+.answer h2, .answer p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.answer h2 { font: var(--display-w, 640) 26px/1.25 var(--display); letter-spacing: calc(-.7px * var(--tight)); text-transform: none }
+.answer p { font-size: 13px; line-height: 1.45; margin-top: 3px; color: var(--muted) }
+.glance em { font-style: normal }
+.glance em.bad { color: var(--red) }
+.glance em.warn { color: var(--amber) }
+.glance em.good { color: var(--accent) }
+
+.shelf { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); row-gap: 12px }
+.column {
+  display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; border-radius: var(--r2);
+  transition: --left .8s cubic-bezier(.2, .9, .25, 1);
+}
+.column:hover:not(:disabled) { background: none }
+.tank { position: relative; width: calc(100% - 2px); height: 104px; overflow: hidden; background: var(--bed); border-radius: 3px; margin-bottom: 8px }
+.device .tank { height: 62px }
+.column:first-child .tank { border-radius: var(--sea) 3px 3px var(--sea) }
+.column:is(:nth-last-child(1 of .column:not(.credit)), :has(+ .credit)) .tank { border-radius: 3px var(--sea) var(--sea) 3px }
+.column:only-child .tank, .column.credit .tank { border-radius: var(--sea) }
+.water {
+  position: absolute; inset: calc(100% - var(--left)) 0 0;
+  background: linear-gradient(var(--calm), var(--calm-low)); border-top: 1.5px solid color-mix(in oklab, var(--fill) 62%, var(--bg));
+}
+.lit .water { background: linear-gradient(var(--fill), color-mix(in oklab, var(--fill) 45%, var(--bg))); border-top-color: color-mix(in oklab, var(--fill), white 45%) }
+.bad .water { background: var(--out); border-color: var(--out); min-height: 3px; top: min(calc(100% - var(--left)), calc(100% - 3px)) }
+.warn:not(.disk-low) .water { background: linear-gradient(color-mix(in oklab, var(--low) 75%, var(--bg)), color-mix(in oklab, var(--low) 35%, var(--bg))); border-color: var(--low) }
+.old:not(.bad) .water { border-top-color: transparent; mask-image: linear-gradient(transparent, black min(20px, 90%)) }
+.buoy {
+  position: absolute; left: calc(50% - 15px); top: clamp(7px, calc(100% - var(--left) - 16px), calc(100% - 37px));
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: min(var(--r2), 9px);
+  background: light-dark(white, color-mix(in oklab, var(--bg), var(--text) 9%));
+  box-shadow: 0 1px 2px #0000002e, 0 0 0 1px color-mix(in oklab, var(--text) 8%, transparent);
+}
+.buoy .ico { width: 20px; height: 20px; margin: 0 }
+.buoy .ico:is(.codex, .grok) { width: 26px; height: 26px; border-radius: 7px }
+.device .buoy { left: calc(50% - 13px); width: 26px; height: 26px; top: clamp(5px, calc(100% - var(--left) - 14px), calc(100% - 31px)) }
+.device .buoy .ico, .zoom .device .buoy .ico { width: 16px; height: 16px; color: var(--device-color, var(--muted)) }
+.lit .buoy { box-shadow: 0 3px 10px #00000052, 0 0 0 1px color-mix(in oklab, var(--text) 14%, transparent) }
+.buoy b { font-size: 11.5px; font-weight: 650; color: var(--text) }
+.lit .buoy .device-symbol { color: var(--device-color, var(--text)) }
+.out .buoy { filter: grayscale(.85); opacity: .55 }
+.unknown { background: repeating-linear-gradient(-45deg, var(--bed) 0 1px, transparent 1px 6px) }
+.unknown .buoy, .blank .buoy { top: calc(50% - 13px); opacity: .5; box-shadow: none; background: var(--bg) }
+.credit .tank { background: none; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; width: calc(100% - 10px); margin-left: 8px }
+.credit .tank .ico { width: 26px; height: 26px; border-radius: 7px }
+.credit :is(strong, .who) { margin-left: 8px }
+/* Disk is a sight glass on the side of the tank. It speaks up only when low. */
+.gauge { position: absolute; right: 5px; bottom: 6px; top: 6px; width: 3px; border-radius: 2px; background: linear-gradient(to top, color-mix(in oklab, var(--text) 52%, transparent) var(--disk), color-mix(in oklab, var(--text) 13%, transparent) var(--disk)) }
+.gauge.low { width: 4px; background: linear-gradient(to top, var(--low) max(var(--disk), 4px), color-mix(in oklab, var(--low) 26%, transparent) max(var(--disk), 4px)) }
+
+.column strong { font-size: 14px; line-height: 18px; height: 18px; font-weight: 560; color: var(--muted); letter-spacing: -.1px; white-space: nowrap }
+.column .who { font-size: 11px; line-height: 15px; max-width: calc(100% + 2px); margin-inline: -1px; letter-spacing: -.12px; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.column.lit strong { color: var(--text); font-weight: 680 }
+.column.lit .who { color: var(--text); font-weight: 600 }
+.column.bad strong { color: var(--red); font-weight: 640 }
+.column.warn strong { color: var(--amber); font-weight: 640 }
+.column.blank strong { font-size: 12px; font-weight: 450 }
+.column:is(:hover, :focus-visible) :is(strong, .who) { color: var(--text) }
+.column.bad:is(:hover, :focus-visible) strong { color: var(--red) }
+.column:is(:hover, :focus-visible) .tank { background: color-mix(in oklab, var(--text) 11%, transparent) }
+.shelf > .link { grid-column: 1 / -1; justify-self: start }
+
+/* Zoomed in: the same water, one level deeper, and the facts beside it. */
+.zoom .column { cursor: default }
+.into .shelf:not(.zoom) { opacity: .5; transition: opacity .2s }
+.into .shelf:not(.zoom):is(:hover, :focus-within) { opacity: 1 }
+.zoom [data-pace]::after { content: ""; position: absolute; right: 0; left: 0; bottom: var(--pace); border-top: 1.5px dashed color-mix(in oklab, var(--text) 55%, transparent) }
+.zoom .notes { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 0 0 16px; font-size: 12.5px; line-height: 1.35; color: var(--muted); min-width: 0 }
+.zoom.ai .notes { height: 104px }
+.zoom.devices .notes { height: 62px; gap: 2px }
+.notes span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.notes .foot { display: flex; align-items: center; gap: 12px }
+.notes small { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--subtle) }
+.notes small i { width: 14px; border-top: 1.5px dashed color-mix(in oklab, var(--text) 55%, transparent) }
+.shelf.ai:not(:has(> .link)) { min-height: 145px }
+.shelf.devices { min-height: 103px }
+
+.shelf-head { display: flex; align-items: center; gap: 12px; margin: 16px 0 7px; font-size: 11.5px; color: var(--subtle) }
+.shelf-head button { font-size: 13px; font-weight: 600; color: var(--text); border-radius: 4px; margin-right: auto }
+.shelf-head span:not(.unit) { margin-right: auto }
+.shelf-head button:has(+ span:not(.unit)) { margin-right: 0 }
+.unit { display: flex; align-items: center; gap: 5px }
+.unit i { width: 3px; height: 12px; border-radius: 2px; background: linear-gradient(to top, color-mix(in oklab, var(--text) 52%, transparent) 55%, color-mix(in oklab, var(--text) 16%, transparent) 55%) }
+
+.dense .shelf { row-gap: 6px }
+.dense .tank { height: 54px; margin-bottom: 4px }
+.dense .device .tank { height: 42px }
+.dense .shelf:is(.ai, .devices) { min-height: 0 }
+.dense .zoom .notes { height: 54px; gap: 1px }
+.dense .column strong { font-size: 13px; line-height: 16px; height: 16px }
+.dense .answer { margin-bottom: 11px }
+.dense .shelf-head { margin: 10px 0 5px }
+
+/* Home: the same card with the days ahead. */
+.glance.home { padding: 0 2px 12px }
+.glance.home header { margin: 0 -7px 10px -3px }
+.glance.home .logo { width: 22px; height: 22px; margin: 0 9px 0 3px }
+.ahead { margin-top: 15px }
+.ribbon { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); align-items: end }
+.date { display: grid; grid-template-columns: 100%; justify-items: center; gap: 5px; white-space: nowrap; border-radius: var(--r2) var(--r2) 0 0 }
+.date .marks { display: flex; flex-direction: column-reverse; gap: 3px; min-height: 18px }
+.date .marks .ico { width: 18px; height: 18px }
+.date .marks .ico:is(.codex, .grok, .higgsfield) { border-radius: 5px }
+.date > i { width: 100%; height: 4px; background: color-mix(in oklab, var(--text) 9%, transparent) }
+.date:first-child > i { border-radius: 2px 0 0 2px }
+.date:last-child > i { border-radius: 0 2px 2px 0 }
+.date:not(.idle) > i { border-radius: 2px; background: color-mix(in oklab, var(--fill) 70%, var(--bg)) }
+.date.ends > i { background: var(--low) }
+.date small { font-size: 10.5px; color: var(--subtle); line-height: 13px }
+.date:not(.idle) small { color: var(--text); font-weight: 600 }
+.date.ends small { color: var(--amber) }
+.date:not(.idle):hover { background: linear-gradient(transparent, var(--hover)) }
+.ahead p { margin-top: 9px; font-size: 12.5px; color: var(--muted) }
+.glance.home footer { justify-content: space-between; margin: 14px 0 0; padding: 11px 0 0; border-top: 1px solid var(--line) }
+.glance.home footer .link { color: var(--muted); font-weight: 550 }
+.glance.home footer .link:hover { color: var(--text) }
+
+/* The small button: every column at once, and what to use first. */
+.pill .bars { display: flex; align-items: flex-end; gap: 2px; height: 24px }
+.pill .bars i { width: 6px; height: 24px; border-radius: 2px; background: linear-gradient(to top, color-mix(in oklab, var(--fill) 38%, var(--bg)) var(--left), var(--bed) var(--left)) }
+.pill .bars .lit { background: linear-gradient(to top, var(--fill) var(--left), var(--bed) var(--left)) }
+.pill .bars .bad { background: linear-gradient(to top, var(--out) max(var(--left), 4px), var(--bed) max(var(--left), 4px)) }
+.pill .bars .warn { background: linear-gradient(to top, var(--low) max(var(--left), 4px), var(--bed) max(var(--left), 4px)) }
+.pill .bars .unknown { background: none; box-shadow: inset 0 0 0 1px var(--bed) }
+.pill .bars b { width: 5px }
+.pill .restore { gap: 10px; justify-content: space-between; padding: 0 3px }
+.pill .restore strong { font-size: 14px; font-weight: 650 }
+.pill .restore .pick .ico { width: 22px; height: 22px }
+.pill .restore .pick { display: grid }
+.pill .bad { color: var(--red) }
+.pill .warn { color: var(--amber) }
+.pill .good { color: var(--accent) }
+@media (prefers-reduced-motion: reduce) { .glance, .glance * { animation: none !important; transition: none !important } }
+@media (forced-colors: active) { .tank { outline: 1px solid CanvasText } .water, .pill .bars i { background: Highlight; forced-color-adjust: none } }
+
+/* Three tabs share the header of the AI and Devices widgets on Windows. */
+:root[data-platform=windows] .mini-switch button { padding-inline: 7px; min-width: 32px }
+:root[data-platform=windows] .ai-card .dates-button { gap: 3px; padding-inline: 5px; margin-right: 0 }
+:root[data-platform=windows] .ai-card .muted { margin: 0 auto; font-size: 11px }

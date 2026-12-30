@@ -45,6 +45,24 @@ pub async fn get_activity() -> Result<Activity, String> {
     Err("App activity is available on Windows and macOS.".into())
 }
 
+/// CPU use across all cores since the previous call. It lists no apps and
+/// never waits, so a widget that stays open can ask every few seconds.
+#[tauri::command]
+pub fn get_load() -> Option<f64> {
+    #[cfg(windows)]
+    {
+        use std::{sync::Mutex, time::Instant};
+        static LAST: Mutex<Option<(Instant, (u64, u64))>> = Mutex::new(None);
+        let now = local::system_times()?;
+        let last = LAST.lock().ok()?.replace((Instant::now(), now));
+        // An average since the widget was last open says nothing about now.
+        let (_, before) = last.filter(|(at, _)| at.elapsed().as_secs() < 15)?;
+        summary::busy(before, now)
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 #[cfg(target_os = "macos")]
 #[path = "activity/macos.rs"]
 mod local;
@@ -59,6 +77,14 @@ mod summary {
         pub memory_bytes: u64,
         pub private: Option<u64>,
         pub ticks: Option<u64>,
+    }
+
+    /// `(all, idle)` ticks at two moments. "All" already includes idle time.
+    #[cfg(any(windows, test))]
+    pub(super) fn busy(before: (u64, u64), after: (u64, u64)) -> Option<f64> {
+        let all = after.0.checked_sub(before.0).filter(|&all| all > 0)?;
+        let idle = after.1.checked_sub(before.1)?.min(all);
+        Some((all - idle) as f64 / all as f64 * 100.0)
     }
 
     #[cfg(any(windows, test))]
@@ -198,7 +224,7 @@ mod local {
         (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
     }
 
-    fn system_times() -> Option<(u64, u64)> {
+    pub(super) fn system_times() -> Option<(u64, u64)> {
         let mut times: [FILETIME; 3] = unsafe { std::mem::zeroed() };
         let [idle, kernel, user] = &mut times;
         // SAFETY: each output points to its own writable FILETIME.
@@ -315,7 +341,7 @@ mod local {
 
 #[cfg(test)]
 mod tests {
-    use super::summary::{app_name, summarize, Process};
+    use super::summary::{app_name, busy, summarize, Process};
 
     fn row(name: &str, bytes: u64, ticks: u64) -> Process {
         Process {
@@ -361,6 +387,22 @@ mod tests {
         assert_eq!(json["apps"][0]["cpuPercent"], 25.0);
         assert!(json["checkedAt"].as_i64().unwrap() > 0);
         assert_eq!(json["privateMemory"], true);
+    }
+
+    #[test]
+    fn load_is_the_busy_share_between_two_readings() {
+        assert_eq!(busy((1000, 600), (1400, 900)), Some(25.0));
+        assert_eq!(busy((1000, 600), (1400, 1000)), Some(0.0));
+        assert_eq!(busy((1000, 600), (1000, 600)), None, "no time has passed");
+        assert_eq!(busy((1000, 600), (900, 500)), None, "counters went back");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_load_needs_two_readings() {
+        super::get_load();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        assert!(super::get_load().is_some_and(|p| (0.0..=100.0).contains(&p)));
     }
 
     #[test]

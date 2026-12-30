@@ -62,7 +62,7 @@ function setup(platform = "windows") {
   const resets = providers.flatMap(p => p.limits.filter(l => l.resets_at).map(l => ({
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
-  const prefs = { platform, opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
+  const prefs = { platform, opening:"overview", display:{home:"limits", style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
     claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false, widget_home:"ai"},
     apps:providers.map((p,i) => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true,
       sign_in:["claude auth login", "codex login", "grok login", "agy"][i]})),
@@ -599,10 +599,11 @@ async function run() {
           .catch(error => { if (error.name !== "TimeoutError") throw error; });
       }
       await overview.waitForSelector(".device-entry");
-      await require("./test-overview.cjs")(overview);
+      await require("./test-glance.cjs")(overview);
       assert.deepEqual(errors, []);
       await overview.close();
     }
+    if (!process.env.WEBKIT) await require("./test-board.cjs")(browser, setup);
     await testHiggsfield(browser);
     await testSubscriptionDates(browser);
     await testDeviceWeb(browser);

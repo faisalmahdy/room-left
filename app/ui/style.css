@@ -535,7 +535,7 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 .missing { margin: 8px 4px 0 }
 #app:is([data-page=mini],[data-page=widget]) { padding: 0 }
 /* Measure the next page at its expanded width before the web view resizes. */
-@media (max-width: 265px) {
+@media (max-width: 310px) {
   #app:not([data-page=widget]) { width: 416px }
 }
 .widget {

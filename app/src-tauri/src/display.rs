@@ -99,14 +99,27 @@ pub struct Quota {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WidgetHome {
+    Everything,
     Overview,
     Ai,
     Devices,
 }
 
+/// What the tray and the expanded widget open to.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Home {
+    /// One sentence and one shelf for subscriptions and devices.
+    #[default]
+    Glance,
+    /// A card per app with every limit.
+    Limits,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Display {
+    pub home: Home,
     pub style: Style,
     pub overrides: HashMap<ProviderId, Style>,
     pub theme: Theme,
@@ -119,6 +132,8 @@ pub struct Display {
     pub widget_strip: bool,
     /// None preserves a previously selected slim strip on upgrade.
     pub widget_home: Option<WidgetHome>,
+    /// Everything opens at its small size. Zoom keeps the larger one.
+    pub widget_large: bool,
     pub order: Vec<ProviderId>,
     pub hidden: Vec<Quota>,
     /// Narrow only the overview without changing the monitored quotas.
@@ -204,6 +219,8 @@ mod tests {
         assert!(d.validate().is_ok());
         assert_eq!(d.widget_balance, None);
         assert_eq!(d.claude_widget, ClaudeWidget::Off);
+        assert_eq!(d.home, Home::Glance, "an upgrade opens to Glance");
+        d.home = Home::Limits;
         assert!(!d.focus_quotas && !d.reset_clock);
         assert!(!d.solid && !d.widget_strip && !d.alerts_off);
         d.solid = true;
@@ -212,6 +229,8 @@ mod tests {
         d.reset_clock = true;
         let loaded: Display = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
         assert!(loaded.focus_quotas && loaded.reset_clock);
+        assert_eq!(loaded.home, Home::Limits);
+        assert!(!loaded.widget_large, "the widget starts small");
         assert!(loaded.solid && loaded.widget_strip);
         d.widget_balance = Some(ProviderId::Grok);
         d.claude_widget = ClaudeWidget::Balance;

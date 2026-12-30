@@ -605,6 +605,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             devices::get_capacity,
             devices::activity::get_activity,
+            devices::activity::get_load,
             devices::get_devices,
             #[cfg(any(windows, target_os = "macos"))]
             devices::list::discover_devices,

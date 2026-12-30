@@ -262,18 +262,39 @@ Low, nearly out and out keep the same colors and shapes in every palette. A
 palette whose accent sits close to amber or red, such as Ember, draws healthy
 meters in ink so that its own color never reads as a warning.
 
-Click the small window beside Refresh to open the floating widget. On Windows,
-**Overview** combines AI subscriptions, available RAM and the tightest drive
-on this PC and each computer you choose. Click a row for details. Press **F5**
-or click Refresh to check both sections without uploading capacity or scanning
-running apps. Opening the widget keeps your manual refresh preferences.
+On Windows the default widget is **Everything**: one small table, always open, with
+nothing to click. It shows what is left on each subscription, this PC’s CPU use, free
+memory and tightest drive, and the free memory and disk space on your other computers.
+This PC updates every few seconds and the others are read from your server every
+minute. It never uploads capacity, and subscriptions keep your refresh setting. Drag
+it by any part. Point at a row for every drive. Its header refreshes, zooms between
+two sizes, hides the widget to the tray and closes Room Left. Click the tray icon to
+bring a hidden widget back.
 
-The top area appears only for fresh readings. It shows the lowest AI allowance
-below **10%**, the tightest RAM or disk reading below **20% available**, and
-the next usable quota resetting **within one hour**. A highlighted quota gets
-no duplicate reminder. Saved and offline readings stay out of the highlights.
+**Glance** is the home page and an optional widget. It answers what to
+use now and where to run it. Every subscription and device is a column of water
+in a fixed place, and its logo floats at the level that is left. High means go.
+On the floor means stop.
 
-Choose the default under **Settings → Floating widget**. Windows also supports
+One subscription is lit when it is the one to **use first**: its weekly or monthly
+allowance has at least 25 points more left than the time to its reset, so that room
+would go to waste. The device with clearly the most free memory is lit too. Red and
+amber mark an AI allowance below **10%**, or memory or disk below **20% available**.
+The thin gauge beside a device is its disk.
+
+Point at a column for its details. Click it to zoom in on that account's limits or
+that device's drives, where a dashed line marks an even pace. **Esc** goes back.
+A crisp waterline is a reading from the last 15 minutes. A misty one is older. Its
+number and warning stay, except for low memory, which changes by the minute.
+
+Press **F5** or click Refresh to check everything without uploading capacity or
+scanning running apps. Opening Glance never starts a check. As a widget, it minimizes to a
+small button that keeps every column as a bar, beside the logo to use first or the one
+figure that needs a look.
+Choose **All limits** for a card per app with every quota, or make that your home
+page under **Settings → Opens to**.
+
+Choose another widget under **Settings → Floating widget**. Windows also supports
 `roomleft.exe --overview-widget` for a direct shortcut. Under **AI**, use
 the layout button to switch between the **Quota card** and **Slim strip**.
 

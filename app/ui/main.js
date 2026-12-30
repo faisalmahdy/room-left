@@ -29,6 +29,8 @@ const icons = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   pencil: '<path d="m15.5 5.5 3 3M4 20l4-1L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
   remove: '<path d="M4 7h16m-11 0V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/>',
+  zoomin: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5M7.2 10h5.6M10 7.2v5.6"/>',
+  zoomout: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5M7.2 10h5.6"/>',
   search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/>',
   accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.5 3.5 0 0 1 0 6m2 3c2.4.7 4 2.3 4 5v1"/>',
   system: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
@@ -50,6 +52,7 @@ const icons = {
   minimize: '<path d="M5 12h14"/>',
   expand: '<path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  ok: '<path stroke-width="2.4" d="m5 12.5 4.5 4.5L19 7.5"/>',
   drag: '<path stroke-width="3" d="M9 5h0m6 0h0M9 12h0m6 0h0M9 19h0m6 0h0"/>',
   up: '<path d="M12 20V4m-6 6 6-6 6 6"/>', down: '<path d="M12 4v16m-6-6 6 6 6-6"/>',
   pin: '<path d="m15 3 6 6-2 1-4 4-1 5-9-9 5-1 4-4ZM9 15l-6 6"/>',
@@ -107,7 +110,9 @@ let view, prefs, display;
 const onMac = () => prefs?.platform === "macos";
 const localDevice = () => onMac() ? "this Mac" : "this PC";
 const customizeHint = () => onMac() ? "Meters, app order and menu bar percentage" : "Meter style, app order and tray percentage";
-let page = "overview", current = null, previous = "overview";
+// "glance" is home. "overview" lists every limit, one step deeper.
+let page = "glance", current = null, previous = "glance";
+const homePage = () => display?.home === "limits" ? "overview" : "glance";
 // An expanded widget returns to its compact layout on blur. The regular tray
 // flyout still disappears when it loses focus.
 let dock = null, suspended = null, miniMode = "ai";
@@ -872,7 +877,7 @@ function overview() {
   return `<div class="horizon">
     ${scene(apps)}
     <header>
-      ${icon("logo")}<h1>Room Left</h1>
+      ${homePage() === "overview" ? `${icon("logo")}<h1>Room Left</h1>` : `${button("back", "Go back")}<h1>All limits</h1>`}
       <button class="device-entry" data-act="devices" data-focus="devices" title="${deviceManager.available() ? "CPU usage on " + localDevice() + ", memory and storage on your devices" : "Memory and storage on your devices"}">${icon("devices")}Devices</button>
       ${button("check", onMac() ? "Refresh all (⌘R)" : "Refresh all (F5)", "check", disabled(checking))}
       ${button("mini", "Show floating widget", "mini")}
@@ -971,8 +976,8 @@ function computerShortcut() {
 }
 
 const windowsWidget = () => prefs.platform === "windows";
-const widgetHome = () => windowsWidget() ? (display.widget_home || (display.widget_strip ? "ai" : "overview")) : "ai";
-const homeMode = () => widgetHome() === "devices" ? "fleet" : widgetHome();
+const widgetHome = () => windowsWidget() ? (display.widget_home || (display.widget_strip ? "ai" : "everything")) : "ai";
+const homeMode = () => ({devices:"fleet", everything:"board"})[widgetHome()] || widgetHome();
 
 function miniView() {
   const apps = ordered(view.providers, "provider");
@@ -982,7 +987,8 @@ function miniView() {
     <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${miniMode === "ai"}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
     ${deviceManager.available() ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>`
       : `<button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">PC</button>`}</div>`;
-  if (miniMode === "overview") return overviewWidget.render(apps, tabs);
+  if (miniMode === "overview") return glance.widget();
+  if (miniMode === "board") return board.render();
   const action = computer ? button("device-refresh",fleet ? "Refresh my devices without sharing " + (onMac() ? "(⌘R)" : "(F5)") : "Refresh this computer","check",disabled(devicePanel.busy()))
     : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
   if (computer) return `<div class="dial-card pc-card${fleet ? " fleet-card" : ""}">
@@ -1031,6 +1037,8 @@ function widgetApi() {
 function widgetView() {
   const balanceId = display.widget_balance;
   const pin = balanceId ? null : display.tray;
+  // A pinned figure keeps its place. Otherwise the button is the shelf itself.
+  if (!balanceId && !pin && homePage() === "glance" && view.providers.length) return glance.pill();
   const id = balanceId || pin?.provider;
   const apps = ordered(view.providers, "provider");
   const brands = [...new Set(apps.map(p => brand(p.provider)))];
@@ -1525,8 +1533,13 @@ function settings() {
       <input type="checkbox" role="switch" id="split-palette" data-focus="split-palette" ${checked(!!display.palette_light)}></label>
     <label class="setting"><span>Glass background${solidQuery.matches ? "<small>Using a solid background for accessibility.</small>" : ""}</span>
       <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid && !solidQuery.matches)} ${disabled(solidQuery.matches)}></label>
+    <label class="setting">Opens to<select id="home" data-focus="home">
+      <option value="glance" ${selected(homePage() === "glance")}>Glance</option>
+      <option value="limits" ${selected(homePage() === "overview")}>All limits</option>
+    </select></label>
     <label class="setting">Floating widget<select id="widget-layout" data-focus="widget-layout">
-      ${windowsWidget() ? `<option value="overview" ${selected(widgetHome() === "overview")}>Overview</option>` : ""}
+      ${windowsWidget() ? `<option value="everything" ${selected(widgetHome() === "everything")}>Everything</option>
+        <option value="overview" ${selected(widgetHome() === "overview")}>Glance</option>` : ""}
       <option value="card" ${selected(widgetHome() === "ai" && !display.widget_strip)}>Quota card</option>
       <option value="strip" ${selected(widgetHome() === "ai" && display.widget_strip)}>Slim strip</option>
       ${windowsWidget() ? `<option value="devices" ${selected(widgetHome() === "devices")}>Devices</option>` : ""}
@@ -1586,15 +1599,15 @@ function customize() {
 // Only redraw when the visible page changes, preserving keyboard focus and scroll.
 function render() {
   if (!view || !prefs) return;
-  if (page === "detail" && !provider(current)) page = "overview";
+  if (page === "detail" && !provider(current)) page = homePage();
   if (page === "mini" && miniMode === "ai" && !view.providers.length && !view.higgsfield?.enabled) miniMode = deviceManager.available() ? "fleet" : "pc";
   document.documentElement.dataset.platform = prefs.platform || "windows";
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
-  overviewWidget.stop();
-  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniMode !== "ai" && miniMode));
-  const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
+  glance.stop();
+  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "glance" ? "overview" : page === "mini" && miniMode !== "ai" && miniMode));
+  const html = ({ glance: glance.home, overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -1603,10 +1616,10 @@ function render() {
   // A redraw while typing must not move the caret.
   const caret = active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
   const scroll = document.scrollingElement.scrollTop;
-  const deviceScroll = root.querySelector(".overview-machines")?.scrollTop;
   root.dataset.page = page;
   root.innerHTML = html;
-  if (deviceScroll) root.querySelector(".overview-machines")?.scrollTo(0, deviceScroll);
+  glance.settle();
+  board.settle();
   document.scrollingElement.scrollTop = scroll;
   const next = focus && root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
   next?.focus({preventScroll:true});
@@ -1617,7 +1630,8 @@ function render() {
 function fit() {
   if (!visible || !view) return;
   const height = Math.ceil(root.getBoundingClientRect().height);
-  const mode = page === "mini" && miniMode === "overview" ? "overview"
+  const mode = page === "mini" && miniMode === "board" ? (display.widget_large ? "board" : "compact")
+    : page === "mini" && miniMode === "overview" ? "overview"
     : page === dock ? dock : dock ? "expanded" : "tray";
   const api = mode === "widget" && !!root.querySelector(".widget-api");
   const key = mode + "-" + height + (api ? "-api" : "");
@@ -1641,7 +1655,7 @@ function go(next, id = null) {
   apiExpanded = false;
   if (next === "mini") dock = "mini";
   if (next === "detail" || next === "customize") previous = page;
-  if (next === "devices") devicePanel.reset(["settings","mini"].includes(page) ? page : "overview", id);
+  if (next === "devices") devicePanel.reset(["settings","mini"].includes(page) ? page : homePage(), id);
   page = next;
   current = id;
   historyData = [];
@@ -1659,6 +1673,8 @@ function go(next, id = null) {
 
 function minimize() {
   if (page === "widget") return;
+  // The board is as small as it gets. There is no button to fold it into.
+  if (homeMode() === "board") { suspended = null; miniMode = "board"; return go("mini"); }
   suspended = {page, scroll: document.scrollingElement.scrollTop};
   page = dock = "widget";
   render();
@@ -1669,7 +1685,7 @@ function restore() {
     if (windowsWidget() && (homeMode() !== "ai" || view.providers.length || view.higgsfield?.enabled)) {
       return act({act:"mini"});
     }
-    return go("overview");
+    return go(homePage());
   }
   page = suspended.page;
   if (page === "mini") dock = "mini";
@@ -1687,6 +1703,7 @@ function collapse() {
 }
 
 function back() {
+  if ((page === "glance" || (page === "mini" && miniMode === "overview")) && glance.leave()) return;
   if (page === "subscriptions") return subscriptions.back();
   if (page === "devices") return devicePanel.back();
   if (page === "accounts") {
@@ -1703,10 +1720,10 @@ function back() {
     noteDraft = null;
     if (editing) return;
   }
-  if (page === "widget" || (page === "overview" && !dock)) return invoke("hide");
+  if (page === "widget" || (page === homePage() && !dock)) return invoke("hide");
   if (page === "mini") return minimize();
-  if (page === "overview") return collapse();
-  go(page === "customize" || page === "detail" ? previous : "overview");
+  if (page === homePage()) return collapse();
+  go(page === "customize" || page === "detail" ? previous : homePage());
 }
 
 async function loadHistory() {
@@ -1845,8 +1862,10 @@ function act(d) {
     case "manage-api":
       apiExpanded = !apiExpanded;
       return;
-    case "overview-refresh":
-      if (page !== "mini" || miniMode !== "overview" || overviewWidget.busy()) return;
+    case "glance-zoom": return glance.zoom(d.id);
+    case "glance-out": glance.leave(); return;
+    case "glance-refresh":
+      if (page === "mini" && miniMode === "board" ? board.busy() : glance.busy()) return;
       devicePanel.act({act:"device-refresh"});
       return invoke("check_now", {provider:null});
     case "mini-ai": case "mini-devices": case "mini-fleet": case "mini-overview": case "mini":
@@ -1864,11 +1883,15 @@ function act(d) {
       render();
       root.querySelector(".console-links")?.scrollIntoView({block:"start"});
       return;
-    case "done": case "expand": return go("overview");
+    case "done": case "expand": return go(homePage());
+    case "overview": return go("overview");
     case "back": return back();
     case "check-one": case "check": return invoke("check_now", {provider: d.act === "check" ? null : current});
     case "fold": activityOpen = !activityOpen; return;
-    case "hide": case "quit": return invoke(d.act);
+    case "board-zoom": return changeDisplay(o => o.widget_large = !o.widget_large);
+    case "hide": case "quit":
+      tucked = d.act === "hide" && page === "mini" && miniMode === "board";
+      return invoke(d.act);
     case "unpin": return changeDisplay(o => o.tray = null);
     case "defaults": return changeDisplay(o => Object.assign(o, {style:"bars", overrides:{}, hidden:[], order:[], tray:null, widget_balance:null, claude_widget:"off", focus_quotas:false, reset_clock:false}));
   }
@@ -1885,10 +1908,11 @@ async function change(el) {
   }
   if (id === "chart") charted = value;
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
+  if (id === "home") return changeDisplay(o => o.home = value);
   if (id === "glass") return changeDisplay(o => o.solid = !checked);
   if (id === "split-palette") return changeDisplay(o => o.palette_light = checked ? paletteNow() : null);
   if (id === "widget-layout") return changeDisplay(o => {
-    if (windowsWidget()) o.widget_home = ["overview", "devices"].includes(value) ? value : "ai";
+    if (windowsWidget()) o.widget_home = ["everything", "overview", "devices"].includes(value) ? value : "ai";
     if (value === "card" || value === "strip") o.widget_strip = value === "strip";
   });
   if (id === "alerts") return changeDisplay(o => {
@@ -1954,6 +1978,22 @@ root.addEventListener("input", e => {
 root.addEventListener("change", e => {
   if (!["account-name", "place-note", "device-name", "device-search", "app-search"].includes(e.target.id)) dispatch(() => change(e.target));
 });
+for (const type of ["pointerover", "pointermove", "focusin"]) root.addEventListener(type, e => glance.peek(e.target, e));
+root.addEventListener("pointerleave", () => glance.peek());
+root.addEventListener("focusout", e => { if (!e.relatedTarget) glance.peek(); });
+// The board has no title bar. Drag it by any part. A press that doesn't move is a click.
+let pressed = null, dropped = false;
+// Hidden from its own header, the board is what the next tray click brings back.
+let tucked = false;
+root.addEventListener("pointerdown", e => { pressed = e.button === 0 && e.target.closest(".board") ? {x:e.clientX, y:e.clientY} : null; });
+root.addEventListener("pointermove", e => {
+  // Save the new place as soon as the drag ends, not at the next resize.
+  if (dropped && !e.buttons) { dropped = false; lastSize = ""; fit(); }
+  if (!pressed || !(e.buttons & 1) || Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 5) return;
+  pressed = null;
+  dropped = true;
+  invoke("drag").catch(report);
+});
 root.addEventListener("mousedown", e => {
   if (e.button === 0 && e.target.closest(".grip")) invoke("drag").catch(report);
 });
@@ -1987,7 +2027,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    if (!e.repeat) dispatch(() => act({act: page === "mini" && miniMode === "overview" ? "overview-refresh"
+    if (!e.repeat) dispatch(() => act({act: page === "glance" || (page === "mini" && ["overview", "board"].includes(miniMode)) ? "glance-refresh"
       : page === "devices" || (page === "mini" && miniMode !== "ai")
       ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
   }
@@ -2012,16 +2052,21 @@ function openPage(target) {
     minimize();
     return refresh();
   }
-  const paste = target === "overview" && pendingPaste?.until > Date.now() ? pendingPaste.kind : null;
+  if (target === "overview" && tucked && !visible) target = "widget";
+  tucked = false;
+  if (target === "overview") target = homePage();
+  const paste = target === homePage() && pendingPaste?.until > Date.now() ? pendingPaste.kind : null;
   pendingPaste = null;
   if (!visible) dock = null;
+  glance.leave();
   visible = true;
   if (target === "overview-widget" && windowsWidget()) {
     target = dock = "mini";
     miniMode = "overview";
   }
+  if (target === "widget" && homeMode() === "board") { target = dock = "mini"; miniMode = "board"; }
   if (target === "widget") dock = "widget";
-  if (target === "devices") devicePanel.reset("overview");
+  if (target === "devices") devicePanel.reset(homePage());
   page = paste ? "resets" : target;
   apiExpanded = paste === "credits";
   suspended = null;
@@ -2045,7 +2090,7 @@ async function start() {
       applyConsole(payload);
       if (visible) render();
     }),
-    listen("roomleft://hidden", () => { visible = false; overviewWidget.stop(); devicePanel.visible(false); }),
+    listen("roomleft://hidden", () => { visible = false; glance.stop(); devicePanel.visible(false); }),
     listen("roomleft://collapse", collapse),
     listen("roomleft://shown", ({payload}) => openPage(payload)),
   ]);

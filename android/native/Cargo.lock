@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "roomleft-core"
-version = "0.9.6"
+version = "0.9.10"
 dependencies = [
  "chrono",
  "chrono-tz",
