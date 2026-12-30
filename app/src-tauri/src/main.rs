@@ -567,7 +567,9 @@ fn main() {
     }
     let pinned = std::env::args().any(|a| a == "--pin");
     let widget = std::env::args().any(|a| a == "--widget");
-    let opening = if widget { "widget" } else if std::env::args().any(|a| a == "--devices") {
+    let opening = if widget { "widget" } else if cfg!(windows) && std::env::args().any(|a| a == "--overview-widget") {
+        "overview-widget"
+    } else if std::env::args().any(|a| a == "--devices") {
         "devices"
     } else { "overview" };
     let show = widget || pinned || !std::env::args().any(|a| a == "--quiet");
@@ -582,7 +584,9 @@ fn main() {
             if !widget && args.iter().any(|a| a == "--quiet") {
                 return;
             }
-            let page = if widget { "widget" } else if args.iter().any(|a| a == "--devices") {
+            let page = if widget { "widget" } else if cfg!(windows) && args.iter().any(|a| a == "--overview-widget") {
+                "overview-widget"
+            } else if args.iter().any(|a| a == "--devices") {
                 "devices"
             } else { "overview" };
             show_flyout(app, None, page);

@@ -125,14 +125,15 @@ const devicePanel = (() => {
 
   function sample() {
     readHere();
-    readActivity();
+    // Overview only needs capacity. Keep process enumeration in Devices.
+    if (active !== "overview") readActivity();
   }
 
   // Navigating or restoring a widget never initiates a manual check.
   // Reuse the last snapshot in memory until it expires or the app exits.
   function visible(on) {
     const auto = on && !!prefs.devices_auto;
-    if (!on) clearTimeout(expiry);
+    if (!on || on === "overview") clearTimeout(expiry);
     if (active === on && !!timer === auto) return;
     // A manual check may finish after the user closes the panel. Keep that
     // snapshot without starting new work or losing a slow network response.
@@ -201,10 +202,11 @@ const devicePanel = (() => {
     return `<b dir="auto" title="${esc(fullName(d))}">${esc(d.name)}</b>` +
       (node ? `<small class="node-name" dir="ltr" title="Tailscale · ${esc(node)}">${detail ? "Tailscale · " : ""}${esc(node)}</small>` : "");
   }
-  const live = d => {
-    const age = Date.now() - d.sample?.at;
+  function liveAt(d, now) {
+    const age = now - d.sample?.at;
     return d.online && !(d.local ? localError : network?.error) && age >= -1000 && age <= LIVE_MS;
-  };
+  }
+  const live = d => liveAt(d, Date.now());
   function age(at) {
     if (!at) return "";
     const s = Math.max(0, Math.floor((Date.now() - at) / 1000));
@@ -387,6 +389,26 @@ const devicePanel = (() => {
   }
 
   const machines = () => [here(), ...peers()];
+  // Stable saved order, independent of the pressure sorting in Devices. The
+  // combined widget schedules a single redraw for its next AI or device change.
+  function overview(now = Date.now()) {
+    prune(now);
+    return machines().map(d => {
+      const s = d.sample, disk = scarcest(s) || null;
+      const error = d.local ? localError : network?.error;
+      const state = !s && error ? "Unavailable"
+        : d.missing ? (network?.checkedAt ? "Unavailable" : "Check now")
+        : !d.online ? "Offline"
+        : !s ? (d.local ? "Check now" : "No report")
+        : liveAt(d, now) ? "" : "Saved";
+      return {
+        id:d.id, name:d.name, icon:symbol(d), ram:s?.memory || null, disk,
+        diskName:disk ? volume(disk) : "",
+        state, expiresAt:s ? s.at + (state ? RETENTION_MS : LIVE_MS + 1) : null
+      };
+    });
+  }
+
   const rank = d => d.local ? 0 : pressure(d) ? 1 : live(d) ? 2 : d.sample ? 3 : d.online ? 4 : 5;
   const least = d => Math.min(...[d.sample?.memory, scarcest(d.sample)].filter(Boolean).map(ratio), 100);
   const orderedDevices = () => machines().sort((a,b) => rank(a) - rank(b) || (pressure(a) ? least(a) - least(b) : 0));
@@ -821,7 +843,7 @@ const devicePanel = (() => {
     }
     if (inspecting && act.startsWith("device-app-")) return appInspector.act({act,id});
     if (managed() && (act === "device-manage" || act === "device-add" && !deviceManager.active())) {
-      if (active === "fleet") go("devices");
+      if (active === "fleet" || active === "overview") go("devices");
       deviceManager.open();
       if (act === "device-add") return manage({act});
       return;
@@ -896,15 +918,19 @@ const devicePanel = (() => {
     }
   }
 
-  function expire() {
+  function prune(now) {
     // Enforce the same retention limit while the server is unreachable.
-    const expired = s => s && (Date.now() - s.at >= RETENTION_MS || s.at > Date.now() + 1000);
+    const expired = s => s && (now - s.at >= RETENTION_MS || s.at > now + 1000);
     if (expired(local)) { local = null; points.delete(LOCAL); }
     if (expired(previous)) previous = null;
-    if (activity && (Date.now() - activity.checkedAt >= RETENTION_MS || activity.checkedAt > Date.now() + 1000)) activity = null;
+    if (activity && (now - activity.checkedAt >= RETENTION_MS || activity.checkedAt > now + 1000)) activity = null;
     for (const d of network?.peers || []) {
       if (expired(d.sample)) { d.sample = null; points.delete(d.id); }
     }
+  }
+
+  function expire() {
+    prune(Date.now());
     // Age visible warnings without polling devices or starting a provider.
     clearTimeout(expiry);
     if (active && !timer) {
@@ -932,5 +958,5 @@ const devicePanel = (() => {
     if (selectedId) return detail(machines().find(d => d.id === selectedId));
     return list();
   }
-  return {view, reset, visible, share, act, back, mini, fleet, readingTime, busy};
+  return {view, reset, visible, share, act, back, mini, fleet, overview, readingTime, busy};
 })();

@@ -940,7 +940,7 @@ function miniItem(p, showLabels) {
 
 // Credits have no reliable denominator. Use a plain logo and the actual
 // balance, with a dated reminder independent of quota usage and resets.
-function higgsfieldItem() {
+function creditTile() {
   const {reading,saved,count,amount,prompt,phase} = higgsfieldReading();
   const date = subscriptions.next("higgsfield");
   const title = ["Higgsfield",amount || prompt,saved && "Saved",date?.label || "Set subscription date"].filter(Boolean).join(" · ");
@@ -951,6 +951,11 @@ function higgsfieldItem() {
       maximumFractionDigits:2}).format(reading.credits) : count;
   const value = short ? short + " cr" : prompt;
   const control = reading ? "edit-subscription" : ["signed_out","login","missing","choose_workspace"].includes(phase) ? "settings" : "resets";
+  return {reading, saved, value, title, control, date};
+}
+
+function higgsfieldItem() {
+  const {saved, value, title, control} = creditTile();
   const logo = icon("higgsfield");
   return `<button class="mini-item credit-tile${saved ? " saved" : ""}" data-id="higgsfield"
     data-act="${control}" data-focus="mini-higgsfield" title="${esc(title)}" aria-label="${esc(title)}">
@@ -965,13 +970,19 @@ function computerShortcut() {
     : button("mini-devices", "Show computer widget", "system");
 }
 
+const windowsWidget = () => prefs.platform === "windows";
+const widgetHome = () => windowsWidget() ? (display.widget_home || (display.widget_strip ? "ai" : "overview")) : "ai";
+const homeMode = () => widgetHome() === "devices" ? "fleet" : widgetHome();
+
 function miniView() {
   const apps = ordered(view.providers, "provider");
-  const computer = miniMode !== "ai", fleet = miniMode === "fleet";
+  const fleet = miniMode === "fleet", computer = fleet || miniMode === "pc";
   const tabs = `<div class="mini-switch" role="group" aria-label="Widget view">
-    <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${!computer}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
+    ${windowsWidget() ? `<button data-act="mini-overview" data-focus="mini-overview" aria-pressed="${miniMode === "overview"}">Overview</button>` : ""}
+    <button data-act="mini-ai" data-focus="mini-ai" aria-pressed="${miniMode === "ai"}" ${disabled(!apps.length && !view.higgsfield?.enabled)}>AI</button>
     ${deviceManager.available() ? `<button data-act="mini-fleet" data-focus="mini-fleet" aria-pressed="${fleet}">Devices</button>`
       : `<button data-act="mini-devices" data-focus="mini-devices" aria-pressed="${miniMode === "pc"}">PC</button>`}</div>`;
+  if (miniMode === "overview") return overviewWidget.render(apps, tabs);
   const action = computer ? button("device-refresh",fleet ? "Refresh my devices without sharing " + (onMac() ? "(⌘R)" : "(F5)") : "Refresh this computer","check",disabled(devicePanel.busy()))
     : button("check","Refresh subscriptions","check",disabled(apps.some(p => p.checking)));
   if (computer) return `<div class="dial-card pc-card${fleet ? " fleet-card" : ""}">
@@ -1515,8 +1526,10 @@ function settings() {
     <label class="setting"><span>Glass background${solidQuery.matches ? "<small>Using a solid background for accessibility.</small>" : ""}</span>
       <input type="checkbox" role="switch" id="glass" data-focus="glass" ${checked(!display.solid && !solidQuery.matches)} ${disabled(solidQuery.matches)}></label>
     <label class="setting">Floating widget<select id="widget-layout" data-focus="widget-layout">
-      <option value="card" ${selected(!display.widget_strip)}>Quota card</option>
-      <option value="strip" ${selected(display.widget_strip)}>Slim strip</option>
+      ${windowsWidget() ? `<option value="overview" ${selected(widgetHome() === "overview")}>Overview</option>` : ""}
+      <option value="card" ${selected(widgetHome() === "ai" && !display.widget_strip)}>Quota card</option>
+      <option value="strip" ${selected(widgetHome() === "ai" && display.widget_strip)}>Slim strip</option>
+      ${windowsWidget() ? `<option value="devices" ${selected(widgetHome() === "devices")}>Devices</option>` : ""}
     </select></label>
     <button class="setting" data-act="customize" data-focus="customize"><span><b>Customize quotas</b>
       <small>${customizeHint()}</small></span>${icon("next")}</button>
@@ -1579,6 +1592,7 @@ function render() {
   document.documentElement.dataset.theme = display.theme;
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
+  overviewWidget.stop();
   devicePanel.visible(visible && (page === "devices" ? "devices" : page === "mini" && miniMode !== "ai" && miniMode));
   const html = ({ overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
     detail: () => detail(provider(current)) })[page]();
@@ -1589,8 +1603,10 @@ function render() {
   // A redraw while typing must not move the caret.
   const caret = active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
   const scroll = document.scrollingElement.scrollTop;
+  const deviceScroll = root.querySelector(".overview-machines")?.scrollTop;
   root.dataset.page = page;
   root.innerHTML = html;
+  if (deviceScroll) root.querySelector(".overview-machines")?.scrollTo(0, deviceScroll);
   document.scrollingElement.scrollTop = scroll;
   const next = focus && root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
   next?.focus({preventScroll:true});
@@ -1601,7 +1617,8 @@ function render() {
 function fit() {
   if (!visible || !view) return;
   const height = Math.ceil(root.getBoundingClientRect().height);
-  const mode = page === dock ? dock : dock ? "expanded" : "tray";
+  const mode = page === "mini" && miniMode === "overview" ? "overview"
+    : page === dock ? dock : dock ? "expanded" : "tray";
   const api = mode === "widget" && !!root.querySelector(".widget-api");
   const key = mode + "-" + height + (api ? "-api" : "");
   if (!height || key === lastSize) return;
@@ -1648,7 +1665,12 @@ function minimize() {
 }
 
 function restore() {
-  if (!suspended) return go("overview");
+  if (!suspended) {
+    if (windowsWidget() && (homeMode() !== "ai" || view.providers.length || view.higgsfield?.enabled)) {
+      return act({act:"mini"});
+    }
+    return go("overview");
+  }
   page = suspended.page;
   if (page === "mini") dock = "mini";
   const scroll = suspended.scroll;
@@ -1823,9 +1845,13 @@ function act(d) {
     case "manage-api":
       apiExpanded = !apiExpanded;
       return;
-    case "mini-ai": case "mini-devices": case "mini-fleet": case "mini":
+    case "overview-refresh":
+      if (page !== "mini" || miniMode !== "overview" || overviewWidget.busy()) return;
+      devicePanel.act({act:"device-refresh"});
+      return invoke("check_now", {provider:null});
+    case "mini-ai": case "mini-devices": case "mini-fleet": case "mini-overview": case "mini":
       suspended = null;
-      miniMode = d.act === "mini-fleet" ? "fleet" : d.act === "mini-devices" ? "pc" : "ai";
+      miniMode = d.act === "mini" ? homeMode() : d.act === "mini-devices" ? "pc" : d.act.slice(5);
       return go("mini");
     case "devices": return go("devices", d.id);
     case "settings": case "customize": case "resets": return go(d.act);
@@ -1861,7 +1887,10 @@ async function change(el) {
   if (id === "claude-widget") return changeDisplay(o => o.claude_widget = value);
   if (id === "glass") return changeDisplay(o => o.solid = !checked);
   if (id === "split-palette") return changeDisplay(o => o.palette_light = checked ? paletteNow() : null);
-  if (id === "widget-layout") return changeDisplay(o => o.widget_strip = value === "strip");
+  if (id === "widget-layout") return changeDisplay(o => {
+    if (windowsWidget()) o.widget_home = ["overview", "devices"].includes(value) ? value : "ai";
+    if (value === "card" || value === "strip") o.widget_strip = value === "strip";
+  });
   if (id === "alerts") return changeDisplay(o => {
     o.alerts_off = value === "off";
     o.alerts = Number(value) || null;
@@ -1958,7 +1987,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") dispatch(back);
   if (e.key === "F5" || ((command || e.ctrlKey) && key === "r")) {
     e.preventDefault();
-    if (!e.repeat) dispatch(() => act({act: page === "devices" || (page === "mini" && miniMode !== "ai")
+    if (!e.repeat) dispatch(() => act({act: page === "mini" && miniMode === "overview" ? "overview-refresh"
+      : page === "devices" || (page === "mini" && miniMode !== "ai")
       ? "device-refresh" : page === "detail" ? "check-one" : "check"}));
   }
 });
@@ -1986,6 +2016,10 @@ function openPage(target) {
   pendingPaste = null;
   if (!visible) dock = null;
   visible = true;
+  if (target === "overview-widget" && windowsWidget()) {
+    target = dock = "mini";
+    miniMode = "overview";
+  }
   if (target === "widget") dock = "widget";
   if (target === "devices") devicePanel.reset("overview");
   page = paste ? "resets" : target;
@@ -2011,7 +2045,7 @@ async function start() {
       applyConsole(payload);
       if (visible) render();
     }),
-    listen("roomleft://hidden", () => { visible = false; devicePanel.visible(false); }),
+    listen("roomleft://hidden", () => { visible = false; overviewWidget.stop(); devicePanel.visible(false); }),
     listen("roomleft://collapse", collapse),
     listen("roomleft://shown", ({payload}) => openPage(payload)),
   ]);
@@ -2027,7 +2061,7 @@ async function start() {
   // counters and polling the network are controlled separately in devicePanel.
   setInterval(() => {
     if (!visible) return;
-    if (page === "devices" || (page === "mini" && miniMode !== "ai")) render();
+    if (page === "devices" || (page === "mini" && ["pc","fleet"].includes(miniMode))) render();
     else refresh();
   }, 30000);
 }

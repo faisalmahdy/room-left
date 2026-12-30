@@ -63,7 +63,7 @@ function setup(platform = "windows") {
     at:l.resets_at, provider:p.provider, what:p.name + " · " + l.label, when:"in " + l.countdown, restores:l.reached
   }))).sort((a,b) => a.at.localeCompare(b.at));
   const prefs = { platform, opening:"overview", display:{style:"bars", theme:"system",hidden:[], overrides:{}, order:[], tray:null, alerts:null,
-    claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false},
+    claude_widget:"off", focus_quotas:false, reset_clock:false, solid:false, widget_strip:false, widget_home:"ai"},
     apps:providers.map((p,i) => ({id:p.provider,name:p.name,cli:p.name+" CLI",tracked:true,installed:true,
       sign_in:["claude auth login", "codex login", "grok login", "agy"][i]})),
     autostart:false, interval_secs:300, version:"0.6.0", console_balance:null, claude_resets:null, subscriptions:{},
@@ -586,6 +586,23 @@ async function run() {
   const browser = process.env.WEBKIT ? await webkit.launch()
     : await chromium.launch({ executablePath:process.env.CHROME_PATH, headless:true });
   try {
+    if (!process.env.WEBKIT) {
+      const overview = await browser.newPage({viewport:{width:416,height:680},timezoneId:"UTC",locale:"en-US",
+        reducedMotion:"reduce", deviceScaleFactor:process.env.DEVICE_DOCS ? 2 : 1});
+      const errors = [];
+      overview.on("pageerror", e => errors.push(e.message));
+      overview.setDefaultTimeout(5000);
+      await overview.addInitScript(setup, "windows");
+      await overview.goto(pathToFileURL(path.resolve(__dirname,"../app/ui/index.html")).href);
+      if (/comet\.exe$/i.test(process.env.CHROME_PATH || "")) {
+        await overview.waitForEvent("framenavigated", {predicate: frame => frame === overview.mainFrame(),timeout:2300})
+          .catch(error => { if (error.name !== "TimeoutError") throw error; });
+      }
+      await overview.waitForSelector(".device-entry");
+      await require("./test-overview.cjs")(overview);
+      assert.deepEqual(errors, []);
+      await overview.close();
+    }
     await testHiggsfield(browser);
     await testSubscriptionDates(browser);
     await testDeviceWeb(browser);

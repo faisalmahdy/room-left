@@ -238,7 +238,7 @@ module.exports = async function testDevices(browser, setup) {
   await row("host").waitFor();
   await esc();
   await click("mini");
-  assert.deepEqual(await page.locator(".mini-switch button").allInnerTexts(), ["AI","Devices"]);
+  assert.deepEqual(await page.locator(".mini-switch button").allInnerTexts(), mac ? ["AI","Devices"] : ["Overview","AI","Devices"]);
   await page.setViewportSize({width:416,height:244});
   const compact = page.locator(".fleet-body");
   await click("mini-fleet");

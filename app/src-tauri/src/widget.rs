@@ -9,12 +9,13 @@ pub enum Mode {
     Tray,
     Expanded,
     Mini,
+    Overview,
     Widget,
 }
 
 impl Mode {
     pub fn compact(self) -> bool {
-        matches!(self, Self::Mini | Self::Widget)
+        matches!(self, Self::Mini | Self::Overview | Self::Widget)
     }
 
     pub fn size(self, height: f64, room: f64, api: bool) -> (f64, f64) {
@@ -22,6 +23,8 @@ impl Mode {
             Self::Widget => (if api { 260.0 } else { 172.0 }, 40.0),
             // The Devices card grows with up to three selected peers per page.
             Self::Mini => (416.0, height.clamp(48.0, room.clamp(48.0, 244.0))),
+            // The combined widget grows and shrinks with its two tables and alerts.
+            Self::Overview => (416.0, height.clamp(48.0, room.clamp(48.0, 580.0))),
             _ => (416.0, height.clamp(48.0, room.clamp(48.0, 680.0))),
         }
     }
@@ -92,6 +95,14 @@ mod tests {
         let points = pixels.scaled(0.5);
         assert_eq!((points.x, points.y), (-151, 601));
         assert_eq!(points.scaled(2.0), pixels);
+    }
+
+    #[test]
+    fn overview_stays_floating_and_respects_the_work_area() {
+        assert!(Mode::Overview.compact());
+        assert_eq!(Mode::Overview.size(441.0, 700.0, false), (416.0, 441.0));
+        assert_eq!(Mode::Overview.size(593.0, 720.0, false), (416.0, 580.0));
+        assert_eq!(Mode::Overview.size(530.0, 490.0, false), (416.0, 490.0));
     }
 
     #[test]

@@ -262,9 +262,20 @@ Low, nearly out and out keep the same colors and shapes in every palette. A
 palette whose accent sits close to amber or red, such as Ember, draws healthy
 meters in ink so that its own color never reads as a warning.
 
-Click the small window beside Refresh for a floating **Quota card**.
-Use the layout button to switch between the card and the **Slim strip**.
-Room Left remembers your choice.
+Click the small window beside Refresh to open the floating widget. On Windows,
+**Overview** combines AI subscriptions, available RAM and the tightest drive
+on this PC and each computer you choose. Click a row for details. Press **F5**
+or click Refresh to check both sections without uploading capacity or scanning
+running apps. Opening the widget keeps your manual refresh preferences.
+
+The top area appears only for fresh readings. It shows the lowest AI allowance
+below **10%**, the tightest RAM or disk reading below **20% available**, and
+the next usable quota resetting **within one hour**. A highlighted quota gets
+no duplicate reminder. Saved and offline readings stay out of the highlights.
+
+Choose the default under **Settings → Floating widget**. Windows also supports
+`roomleft.exe --overview-widget` for a direct shortcut. Under **AI**, use
+the layout button to switch between the **Quota card** and **Slim strip**.
 
 On macOS and Windows, choose **AI** for subscriptions or **Devices** for capacity.
 The monitor icon on the strip or minimized button opens **Devices**.

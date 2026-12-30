@@ -96,6 +96,14 @@ pub struct Quota {
     pub limit: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WidgetHome {
+    Overview,
+    Ai,
+    Devices,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Display {
@@ -109,6 +117,8 @@ pub struct Display {
     pub solid: bool,
     /// Keep the compact one-line layout in place of the floating quota card.
     pub widget_strip: bool,
+    /// None preserves a previously selected slim strip on upgrade.
+    pub widget_home: Option<WidgetHome>,
     pub order: Vec<ProviderId>,
     pub hidden: Vec<Quota>,
     /// Narrow only the overview without changing the monitored quotas.
