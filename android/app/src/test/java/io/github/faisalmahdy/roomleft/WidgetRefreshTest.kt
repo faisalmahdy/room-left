@@ -100,7 +100,8 @@ class WidgetRefreshTest {
         tap(id)
         val job = scheduler.allPendingJobs.single()
         val service = Robolectric.buildService(WidgetRefresh::class.java).create().get()
-        fun button() = launcher.getViewFor(id).findViewById<TextView>(R.id.overview_refresh).text.toString()
+        // The action is an icon now. It says what it does to a screen reader, and the stamp says it to the eye.
+        fun button() = launcher.getViewFor(id).findViewById<View>(R.id.overview_refresh).contentDescription.toString()
         lateinit var done: () -> Unit
         assertTrue(service.start(params(job)) { _, finish -> done = finish })
         assertEquals("Checking…", button())
@@ -116,13 +117,16 @@ class WidgetRefreshTest {
         val id = overview()
         val ai = launcher.createWidgets(RoomWidget::class.java, R.layout.widget, 1).single()
         val service = Robolectric.buildService(WidgetRefresh::class.java).create().get()
-        fun label(view: Int) = launcher.getViewFor(id).findViewById<TextView>(view).text.toString()
+        fun label(view: Int) = launcher.getViewFor(id).findViewById<View>(view).let {
+            (if (view == R.id.overview_refresh) it.contentDescription else (it as TextView).text).toString()
+        }
         fun check(success: Boolean) {
             tap(id)
             val job = scheduler.allPendingJobs.single()
             lateinit var done: () -> Unit
             assertTrue(service.start(params(job)) { _, finish -> done = finish })
             assertEquals("Checking…", label(R.id.overview_refresh))
+            assertEquals("Checking…", label(R.id.overview_stamp))
             assertEquals("Checking…", launcher.getViewFor(ai).findViewById<TextView>(R.id.widget_empty).text)
             if (success) Store.finish(app, host, emptyMap(), null, "0.3.3")
             else Store.finish(app, host, null, "offline")

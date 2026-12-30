@@ -1,5 +1,6 @@
 package io.github.faisalmahdy.roomleft
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.appwidget.AppWidgetManager
@@ -7,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -15,6 +17,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -32,7 +36,15 @@ class MainActivity : Activity() {
     }
     private var foreground = false
     private val redraw = Runnable { if (foreground) render() }
+    private lateinit var frame: LinearLayout
     private lateinit var scroll: ScrollView
+    private lateinit var nav: FrameLayout
+    private var tab = Tab.GLANCE
+    private var shown: Tab? = null
+    private val offsets = mutableMapOf<Tab, Int>()
+    private var toTop = false
+    // The account whose row is open in place on Glance.
+    private var opened: String? = null
     private var demoAt = 0L
     private var syncingHost: String? = null
     private val busy get() = syncingHost != null && syncingHost == Store.host(this)
@@ -43,7 +55,10 @@ class MainActivity : Activity() {
     private var dialog: AlertDialog? = null
     private val dates by lazy { SubscriptionControls(this, { dialog = it }, ::render) }
     private var pendingAccount: String? = null
+    private val glanceView = GlanceView()
     private val demo get() = demoAt > 0
+    // Held as Any: the type exists from Android 13.
+    private var backHook: Any? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -62,13 +77,19 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = false
             isFillViewport = true
         }
-        dashboardContent(scroll)
+        nav = FrameLayout(this)
+        frame = column()
+        frame.put(scroll, FULL, 0, 1f)
+        frame.put(nav)
+        dashboardContent(frame)
         val ui = getSharedPreferences("appearance", MODE_PRIVATE)
         widgetView = ui.getBoolean("lowest", false) // Preserve the condensed view across updates.
         clock = ui.getBoolean("clock", false)
         demoAt = state?.getLong("preview") ?: 0
         expanded = state?.getString("expanded")
         limitId = state?.getString("limit")
+        opened = state?.getString("opened")
+        tab = Tab.entries.firstOrNull { it.name == state?.getString("tab") } ?: Tab.GLANCE
         if (state == null) openIntent(intent)
         SyncJob.schedule(this)
     }
@@ -81,11 +102,12 @@ class MainActivity : Activity() {
 
     private fun openIntent(intent: Intent) {
         pendingAccount = null
-        scroll.scrollTo(0, 0)
+        toTop = true
         val id = intent.getStringExtra(RoomWidget.ACCOUNT) ?: return
         if (id != HIGGSFIELD && providerOf(id) !in providers) return
         demoAt = 0
-        widgetView = false
+        tab = Tab.GLANCE
+        opened = id
         expanded = null
         pendingAccount = id
     }
@@ -94,13 +116,15 @@ class MainActivity : Activity() {
         state.putLong("preview", demoAt)
         state.putString("expanded", expanded)
         state.putString("limit", limitId)
+        state.putString("opened", opened)
+        state.putString("tab", tab.name)
         super.onSaveInstanceState(state)
     }
 
     override fun onResume() {
         super.onResume()
         foreground = true
-        scroll.setBackgroundColor(night)
+        frame.setBackgroundColor(night)
         dashboardBars()
         if (!demo && Store.host(this).isNotEmpty() && Store.automatic(this) &&
             System.currentTimeMillis() - lastAttempt > MINUTE) sync() else render()
@@ -121,9 +145,58 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // Sample readings never sample this phone or reach a server.
     private fun refreshAll() {
+        if (demo) return render()
         capacity.refresh()
         sync()
+    }
+
+    /** Back leaves a page for Glance before it leaves the app. */
+    private fun leavePage(): Boolean {
+        if (tab == Tab.GLANCE) return false
+        tab = Tab.GLANCE
+        render()
+        return true
+    }
+
+    // Android 15 and earlier still ask here. Android 16 uses the callback below.
+    @SuppressLint("GestureBackNavigation")
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onBackPressed() {
+        if (!leavePage()) super.onBackPressed()
+    }
+
+    // Android 16 decides ahead of the gesture, so it is told only while there is a page to leave.
+    private fun watchBack(wanted: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || wanted == (backHook != null)) return
+        val hook = backHook as? OnBackInvokedCallback
+        if (hook == null) backHook = OnBackInvokedCallback { leavePage() }.also {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+        } else {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(hook)
+            backHook = null
+        }
+    }
+
+    private fun select(next: Tab) {
+        if (next == Tab.DEVICES) {
+            val tabs = Store.host(this).isNotEmpty() || demo
+            startActivityForResult(Intent(this, DevicesActivity::class.java).putExtra(DevicesActivity.TABS, tabs), DEVICES)
+            @Suppress("DEPRECATION")
+            if (tabs) overridePendingTransition(0, 0)
+            return
+        }
+        if (next == tab) toTop = true
+        tab = next
+        render()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        val next = Tab.entries.firstOrNull { it.name == data?.getStringExtra(DevicesActivity.TAB) }
+        // onResume draws it.
+        if (request == DEVICES && result == RESULT_OK && next != null && next != Tab.DEVICES) tab = next
     }
 
     private fun sync() {
@@ -161,119 +234,280 @@ class MainActivity : Activity() {
                 "$12.50 prepaid", null, null, "SuperGrok", "ready",
                 spend = listOf(Spend("Additional usage", "$2.50 spent", listOf("$7.50 remaining on a $10 cap"), true))),
             Reading("antigravity", "Antigravity", demoAt, listOf(q("Gemini · 5h", 87, 230),
-                q("Claude + GPT · 7d", 61, 6360)), null, null, null, null, "ready")
+                q("Claude + GPT · 7d", 61, 2700).copy(pool = true)), null, null, null, null, "ready")
         )
     }
 
+    // Made-up machines and dates, so the sample shows every part of the home screen.
+    private fun sampleSpace(total: Int, free: Double) = Capacity(total.toLong() shl 30, (free * (1L shl 30)).toLong())
+    private fun samplePhone() = DeviceSample(demoAt, sampleSpace(12, 4.2),
+        listOf(Disk("Internal", "Storage", sampleSpace(256, 84.0), false)))
+    private fun samplePeers() = listOf(
+        WidgetPeer("sample-laptop", "Work laptop", true, demoAt, sampleSpace(32, 2.5),
+            Disk("C:", "NTFS", sampleSpace(512, 127.0), false), "windows", 71.0),
+        WidgetPeer("sample-server", "Home server", true, demoAt, sampleSpace(16, 7.0),
+            Disk("/", "ext4", sampleSpace(256, 96.0), false), "linux", 12.0),
+        WidgetPeer("sample-studio", "Studio", false, os = "macos")
+    )
+    private fun samplePlan(id: String): PlanEvent? {
+        val days = when (id) {
+            "claude" -> 3L
+            HIGGSFIELD -> 6L
+            else -> return null
+        }
+        return PlanEvent(Subscriptions.today(demoAt).plusDays(days), days, true)
+    }
+
     private fun render() {
-        val y = scroll.scrollY
         val now = if (demo) demoAt else System.currentTimeMillis()
-        val host = Store.host(this)
-        val connected = host.isNotEmpty() || demo
+        val connected = Store.host(this).isNotEmpty() || demo
         val list = if (demo) preview() else Store.load(this)
         val subscription = if (demo) Higgsfield(325.5, "Pro", demoAt, null) else Store.higgsfield(this)
-        val error = if (demo) null else Store.error(this)
-        val content = column()
         handler.removeCallbacks(redraw)
-        val devices = { startActivity(Intent(this, DevicesActivity::class.java)) }
-        if (connected && !demo) {
-            val phone = listOfNotNull(lastPhone, PhoneWidget.saved(this)).maxByOrNull { it.at }
-            val data = overview(now, list, subscription, phone)
-            content.put(overviewScreen(data, busy, ::refreshAll, ::go, devices, ::settings))
-            // Expire attention between the normal minute ticks, without starting a sync.
-            data.nextChange?.let { if (foreground && it - now < MINUTE) handler.postDelayed(redraw, it - now) }
-        } else {
-            val toolbar = content.put(row()).apply { pad(16, 5) }
-            toolbar.put(logo("tide"), dp(30), dp(30))
-            toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
-            toolbar.put(action("Style") { style() }, WRAP)
-            content.put(hero(connected, list, now, subscription))
+        // Each place keeps its own position.
+        shown?.let { offsets[it] = scroll.scrollY }
+        if (!connected) tab = Tab.GLANCE
+        watchBack(tab != Tab.GLANCE)
+        val y = if (toTop) 0 else offsets[tab] ?: 0
+        toTop = false
+        shown = tab
+        val content = column()
+        when {
+            !connected -> welcome(content, now)
+            tab == Tab.LIMITS -> limits(content, list, subscription, now)
+            tab == Tab.DATES -> planDates(content, now)
+            tab == Tab.SETTINGS -> preferences(content)
+            else -> home(content, list, subscription, now)
         }
-        val body = content.put(column()).apply { pad(16, 6) }
-        if (!connected) body.put(devicesLink(devices))
-        if (!connected) {
-            body.put(text("Your quotas, anywhere", 23, ink, true), top = 18)
-            body.put(text("Connect your always-on server through Tailscale. Your phone can keep checking when your laptop is off.", 15, dim)
-                .apply { setLineSpacing(dp(4).toFloat(), 1f) }, top = 10)
-            val box = body.put(column(), top = 20).apply { background = shape(panel, 20, border); pad(18) }
-            val logos = box.put(row())
-            (providers.keys + HIGGSFIELD).forEachIndexed { i, id ->
-                logos.put(logo(id), dp(34), dp(34), start = if (i == 0) 0 else 12)
-            }
-            box.put(text("Claude, Codex, Grok Build, Antigravity and Higgsfield", 17, ink, true), top = 16)
-            box.put(text("Sign in to the tools on your server. Account credentials stay there.", 14, dim), top = 8)
-            body.put(button("Connect server", true) { settings() }, top = 20)
-            body.put(button("Explore sample readings") { capacity.stop(); demoAt = now; render() }, top = 10)
-        } else {
-            if (demo) {
-                body.put(button("Sample readings   ·   Exit preview") { demoAt = 0; expanded = null; render() })
-            } else {
-                val tools = body.put(row())
-                tools.put(text(if (list.isEmpty() && error == null && Store.synced(this) > 0) "Connected"
-                    else "Details", 19, ink, true), 0, WRAP, 1f)
-                tools.put(action("Devices", devices), WRAP)
-                tools.put(action("Style", ::style), WRAP)
-                val status = body.put(row())
-                val stamp = Store.synced(this)
-                val hostName = host.substringBefore(".")
-                val caption = when {
-                    busy -> "Checking $hostName…"
-                    error != null -> "Saved readings  ·  $hostName"
-                    stamp == 0L -> "Waiting for $hostName"
-                    else -> "$hostName  ·  Synced ${shortTime(stamp)}"
-                }
-                status.put(text(caption, 13, dim), 0, WRAP, 1f)
-                status.put(button(if (busy) "Syncing…" else "Sync now") { sync() }, WRAP, start = 8)
-                if (error != null) {
-                    body.put(text(explanation(error), 14, low).apply {
-                        background = shape(palette.soft, 14); pad(14)
-                    }, top = 12)
-                } else if (list.isEmpty() && subscription == null) {
-                    val empty = if (stamp == 0L) "Waiting for the first reading…" else
-                        "No AI accounts configured. Open Devices to check RAM and storage."
-                    body.put(text(empty, 15, dim), top = 18)
-                }
-            }
-            if (!demo && (list.isNotEmpty() || subscription != null)) {
-                val accounts = list.associateTo(linkedMapOf()) { it.id to it.name }
-                if (subscription != null) accounts[HIGGSFIELD] = "Higgsfield"
-                body.put(dates.overview(accounts, now), top = 12)
-            }
-            if (list.isNotEmpty()) {
-                val controls = body.put(row())
-                controls.put(selector(if (widgetView) "Widget view" else "All quotas") {
-                    widgetView = !widgetView
-                    expanded = null
-                }, 0, WRAP, 1f)
-                controls.put(selector(if (clock) "Resets at" else "Resets in") { clock = !clock }, WRAP)
-                controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
-                for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
-            }
-            if (subscription != null) {
-                val card = body.put(subscriptionCard(subscription, now), top = 9)
-                card.tag = HIGGSFIELD
-                if (!demo) card.put(dates.link(HIGGSFIELD, "Higgsfield", now))
-            }
-            if (!demo) body.put(button("Add widget") { addWidget() }, top = 18)
-            val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
-            body.put(text("Room Left  ${BuildConfig.VERSION_NAME}$version", 12, dim).apply {
-                gravity = Gravity.CENTER
-                pad(0, 12)
-            }, top = 8)
-        }
+        nav.removeAllViews()
+        if (connected) nav.addView(navBar(tab, ::select))
         scroll.removeAllViews()
         scroll.addView(content, FULL, WRAP)
         // A launcher tap opens the specific subscription. Resolve the saved slot ID
         // after layout in case a quick sync rebuilt the list before the first frame.
         scroll.post {
             if (scroll.getChildAt(0) !== content) return@post
-            val target = pendingAccount?.let { body.findViewWithTag<View>(it) }
+            val target = pendingAccount?.let { content.findViewWithTag<View>(it) }
             pendingAccount = null
-            scroll.scrollTo(0, if (target == null) y else body.top + target.top - dp(8))
+            scroll.scrollTo(0, if (target == null) y else (target.offsetIn(content) - dp(8)).coerceAtLeast(0))
         }
     }
 
+    private fun pageTitle(value: String) = text(value, 23, ink, true).apply {
+        minimumHeight = dp(52)
+        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+
+    private fun sampleBanner() = button("Sample readings   ·   Exit preview") {
+        demoAt = 0
+        expanded = null
+        opened = null
+        tab = Tab.GLANCE
+        offsets.clear()
+        render()
+    }
+
+    private fun warning(message: String) = text(message, 14, low).apply {
+        background = shape(palette.soft, 14)
+        pad(14)
+        setLineSpacing(dp(3).toFloat(), 1f)
+    }
+
+    private fun welcome(content: LinearLayout, now: Long) {
+        val toolbar = content.put(row()).apply { pad(16, 5) }
+        toolbar.put(logo("tide"), dp(30), dp(30))
+        toolbar.put(text("Room Left", 19, ink, true), 0, WRAP, 1f, start = 8)
+        toolbar.put(action("Style") { style() }, WRAP)
+        content.put(hero(now))
+        val body = content.put(column()).apply { pad(16, 6) }
+        body.put(devicesLink { select(Tab.DEVICES) })
+        body.put(text("Your quotas, anywhere", 23, ink, true), top = 18)
+        body.put(text("Connect your always-on server through Tailscale. Your phone can keep checking when your laptop is off.", 15, dim)
+            .apply { setLineSpacing(dp(4).toFloat(), 1f) }, top = 10)
+        val box = body.put(column(), top = 20).apply { background = shape(panel, 20, border); pad(18) }
+        val logos = box.put(row())
+        (providers.keys + HIGGSFIELD).forEachIndexed { i, id ->
+            logos.put(logo(id), dp(34), dp(34), start = if (i == 0) 0 else 12)
+        }
+        box.put(text("Claude, Codex, Grok Build, Antigravity and Higgsfield", 17, ink, true), top = 16)
+        box.put(text("Sign in to the tools on your server. Account credentials stay there.", 14, dim), top = 8)
+        body.put(button("Connect server", true) { server() }, top = 20)
+        body.put(button("Explore sample readings") {
+            capacity.stop()
+            demoAt = now
+            offsets.clear()
+            render()
+        }, top = 10)
+    }
+
+    private fun home(content: LinearLayout, list: List<Reading>, subscription: Higgsfield?, now: Long) {
+        val phone = if (demo) samplePhone() else listOfNotNull(lastPhone, PhoneWidget.saved(this)).maxByOrNull { it.at }
+        val plans: (String) -> PlanEvent? = if (demo) ::samplePlan else { id -> Subscriptions.next(this, id, now) }
+        val data = if (demo) overview(now, list, subscription, phone, samplePeers(), plans = plans)
+            else overview(now, list, subscription, phone)
+        val error = if (demo) null else Store.error(this)
+        val notice = when {
+            demo -> sampleBanner()
+            error != null -> warning(explanation(error))
+            else -> null
+        }
+        val empty = if (Store.synced(this) == 0L) "Waiting for the first reading…"
+            else "No AI accounts configured on this server."
+        val actions = GlanceActions(::refreshAll, ::toggle, { select(Tab.DEVICES) }, ::go) {
+            detail(it, list, subscription, now)
+        }
+        content.put(glanceScreen(data, glance(now, list, data, busy, plans), now, busy, actions, opened, empty,
+            notice, glanceView))
+        // Expire attention between the normal minute ticks, without starting a sync.
+        data.nextChange?.let { if (foreground && it - now < MINUTE) handler.postDelayed(redraw, it - now) }
+    }
+
+    private fun toggle(id: String) {
+        expanded = null
+        limitId = null
+        if (opened == id) {
+            opened = null
+            render()
+        } else go(id)
+    }
+
+    private fun detail(id: String, list: List<Reading>, subscription: Higgsfield?, now: Long): View? {
+        if (id == HIGGSFIELD) return subscription?.let { balance ->
+            subscriptionCard(balance, now).also { if (!demo) it.put(dates.link(HIGGSFIELD, "Higgsfield", now)) }
+        }
+        return list.find { it.id == id }?.let { card(it, list, now, inline = true) }
+    }
+
+    private fun limits(content: LinearLayout, list: List<Reading>, subscription: Higgsfield?, now: Long) {
+        val body = content.put(column()).apply { pad(16, 6) }
+        val host = Store.host(this)
+        val error = if (demo) null else Store.error(this)
+        val stamp = Store.synced(this)
+        body.put(pageTitle(if (!demo && list.isEmpty() && error == null && stamp > 0) "Connected" else "Limits"))
+        if (demo) body.put(sampleBanner())
+        else {
+            val status = body.put(row())
+            val hostName = host.substringBefore(".")
+            val caption = when {
+                busy -> "Checking $hostName…"
+                error != null -> "Saved readings  ·  $hostName"
+                stamp == 0L -> "Waiting for $hostName"
+                else -> "$hostName  ·  Synced ${shortTime(stamp)}"
+            }
+            status.put(text(caption, 13, dim), 0, WRAP, 1f)
+            status.put(button(if (busy) "Syncing…" else "Sync now") { sync() }, WRAP, start = 8)
+            if (error != null) body.put(warning(explanation(error)), top = 12)
+            else if (list.isEmpty() && subscription == null) {
+                val empty = if (stamp == 0L) "Waiting for the first reading…" else
+                    "No AI accounts configured. Open Devices to check RAM and storage."
+                body.put(text(empty, 15, dim), top = 18)
+            }
+        }
+        if (list.isNotEmpty()) {
+            val controls = body.put(row(), top = 4)
+            controls.put(selector(if (widgetView) "Widget view" else "All quotas") {
+                widgetView = !widgetView
+                expanded = null
+            }, 0, WRAP, 1f)
+            controls.put(selector(if (clock) "Resets at" else "Resets in") { clock = !clock }, WRAP)
+            controls.put(action("Next 24h") { schedule(list, now) }, WRAP, start = 5)
+            for (reading in list) body.put(card(reading, list, now), top = 9).tag = reading.id
+        }
+        if (subscription != null) {
+            val card = body.put(subscriptionCard(subscription, now), top = 9)
+            card.tag = HIGGSFIELD
+            if (!demo) card.put(dates.link(HIGGSFIELD, "Higgsfield", now))
+        }
+        body.put(View(this), FULL, dp(16))
+    }
+
+    private fun planDates(content: LinearLayout, now: Long) {
+        val body = content.put(column()).apply { pad(16, 6) }
+        body.put(pageTitle("Dates"))
+        if (demo) {
+            body.put(sampleBanner())
+            body.put(text("Renewal and end dates are saved with your server connection. Connect a server to set them.", 14, dim)
+                .apply { setLineSpacing(dp(3).toFloat(), 1f) }, top = 14)
+        } else body.put(dates.page(now))
+        body.put(View(this), FULL, dp(16))
+    }
+
+    private fun preferences(content: LinearLayout) {
+        val body = content.put(column()).apply { pad(16, 6) }
+        body.put(pageTitle("Settings"))
+        fun section(name: String) = body.put(text(name, 13, mint, true), top = 20)
+        fun entry(name: String, caption: String, open: () -> Unit) {
+            val item = body.put(row(), top = 8).apply {
+                background = shape(panel, 16, border)
+                minimumHeight = dp(60)
+                pad(15, 10)
+                contentDescription = "$name, $caption"
+                tap(open)
+            }
+            val label = item.put(column(), 0, WRAP, 1f)
+            label.put(text(name, 15, ink, true))
+            label.put(text(caption, 13, dim).apply { setLineSpacing(dp(2).toFloat(), 1f) }, top = 4)
+            item.put(glyph("open", dim), dp(18), dp(18), start = 8)
+        }
+        fun switch(label: Int, hint: String, on: Boolean, change: (Boolean) -> Unit) {
+            body.put(Switch(this).apply {
+                setText(label)
+                textSize = 15f
+                setTextColor(ink)
+                minimumHeight = dp(48)
+                switchPadding = dp(8)
+                isChecked = on
+                trackTintList = ColorStateList.valueOf(palette.track)
+                thumbTintList = ColorStateList.valueOf(if (on) mint else dim)
+                setOnCheckedChangeListener { _, checked -> change(checked) }
+            }, top = 6)
+            body.put(text(hint, 13, dim).apply { setLineSpacing(dp(2).toFloat(), 1f) })
+        }
+        if (demo) body.put(sampleBanner())
+        else {
+            val host = Store.host(this)
+            val stamp = Store.synced(this)
+            section("Server")
+            entry(host.substringBefore("."), when {
+                Store.error(this) != null -> "Showing saved readings"
+                stamp == 0L -> "Waiting for the first reading"
+                else -> "Synced ${shortTime(stamp)}"
+            }) { server() }
+            section("Refresh")
+            val serverMode = when (Store.serverAutomatic(this)) {
+                true -> "This server checks subscriptions every 5 minutes. Sync now fetches its latest readings."
+                false -> "This server checks subscriptions on request. Tap Sync now or enable phone updates."
+                null -> null
+            }
+            if (serverMode != null) body.put(text(serverMode, 13, dim), top = 6)
+            switch(R.string.automatic_sync, "Check on open, every 5 minutes while visible and about every 15 minutes in the background. Leave off to use Sync now.",
+                Store.automatic(this)) { on ->
+                Store.setAutomatic(this, on)
+                if (on && !busy) sync() else render()
+            }
+            switch(R.string.automatic_devices, "Update Devices while open. If you share this phone, also send RAM and storage while Room Left is open and during Android’s background updates.",
+                Store.devicesAutomatic(this)) { on ->
+                Store.setDevicesAutomatic(this, on)
+                if (on) capacity.refresh() else capacity.stop()
+                render()
+            }
+            switch(R.string.claude_weekly, getString(R.string.claude_weekly_hint), Store.claudeWeekly(this)) { on ->
+                Store.setClaudeWeekly(this, on)
+                render()
+            }
+        }
+        section("Look")
+        entry("Style", "Palette, light or dark, and how widgets look") { style() }
+        if (!demo) entry("Add a widget", "Overview, AI subscriptions or this phone") { addWidget() }
+        val version = if (demo) "" else Store.serverVersion(this)?.let { "  ·  Server  $it" }.orEmpty()
+        body.put(text("Room Left  ${BuildConfig.VERSION_NAME}$version", 12, dim).apply {
+            gravity = Gravity.CENTER
+            pad(0, 12)
+        }, top = 14)
+    }
+
     private fun go(id: String) {
+        if (tab == Tab.GLANCE) opened = id
         pendingAccount = id
         render()
     }
@@ -287,50 +521,17 @@ class MainActivity : Activity() {
         tap(click)
     }
 
-    private fun hero(connected: Boolean, list: List<Reading>, now: Long, subscription: Higgsfield?): View {
+    private fun hero(now: Long): View {
         val hero = FrameLayout(this)
-        hero.addView(Harbor(this, list, now), FULL, FULL)
+        hero.addView(Harbor(this, emptyList(), now), FULL, FULL)
         val overlay = column().apply {
             setPadding(dp(20), dp(10), dp(8), dp(12))
             minimumHeight = dp(146)
             gravity = Gravity.CENTER_VERTICAL
         }
-        val live = list.count { it.fresh(now) }
-        val count = list.count { it.ready(now) }
-        val noQuotas = connected && !demo && list.isEmpty() && Store.synced(this) > 0 && Store.error(this) == null
-        val title = when {
-            !connected -> "On your phone"
-            noQuotas -> "Connected"
-            list.isEmpty() && !busy && Store.error(this) != null -> "Offline"
-            list.isEmpty() -> "Connecting"
-            live == 0 -> if (subscription?.fresh(now) == true) "No live quotas" else "No live data"
-            else -> "$count of ${list.size} ready"
-        }
         val width = (resources.configuration.screenWidthDp * .62).toInt()
-        overlay.put(text(title, 27, ink, true).apply { maxWidth = dp(width) }, WRAP)
-        val tips = notices(list, now, Store.claudeWeekly(this))
-        if (connected && live > 0 && tips.isNotEmpty()) {
-            for (tip in tips.take(2)) {
-                val color = when (tip.priority) {
-                    0 -> coral
-                    1, 2 -> low
-                    else -> dim
-                }
-                overlay.put(text("${tip.caption}  ›", 14, color, true).apply {
-                    minimumHeight = dp(48)
-                    maxWidth = dp(width)
-                    tap { go(tip.row.id) }
-                }, WRAP)
-            }
-        } else {
-            val caption = when {
-                !connected -> "Private sync via Tailscale"
-                noQuotas -> if (subscription != null) "Subscription credits" else "RAM and storage"
-                live == 0 -> "Waiting for updates"
-                else -> "$live recently checked"
-            }
-            overlay.put(text(caption, 14, mint, true).apply { maxWidth = dp(width) }, WRAP, top = 9)
-        }
+        overlay.put(text("On your phone", 27, ink, true).apply { maxWidth = dp(width) }, WRAP)
+        overlay.put(text("Private sync via Tailscale", 14, mint, true).apply { maxWidth = dp(width) }, WRAP, top = 9)
         hero.addView(overlay, FULL, WRAP)
         return hero
     }
@@ -374,9 +575,10 @@ class MainActivity : Activity() {
         dialog = alert().setView(ScrollView(this).apply { addView(day) }).setNegativeButton("Close", null).show()
     }
 
-    private fun card(reading: Reading, list: List<Reading>, now: Long): View {
-        val box = column().apply { background = shape(panel, 19, border); pad(15, 11) }
-        val header = box.put(row()).apply { minimumHeight = dp(48) }
+    /** [inline] sits under the account's own row on Glance, which already names it. */
+    private fun card(reading: Reading, list: List<Reading>, now: Long, inline: Boolean = false): LinearLayout {
+        val box = column().apply { background = shape(panel, if (inline) 16 else 19, border); pad(15, 11) }
+        val header = box.put(row()).apply { minimumHeight = dp(if (inline) 36 else 48) }
         val weekly = Store.claudeWeekly(this)
         val fresh = reading.fresh(now)
         val status = reading.condition(now, weekly)
@@ -386,12 +588,12 @@ class MainActivity : Activity() {
             "Saved", "Unknown" -> dim
             else -> low
         }
-        header.put(logo(reading.id), dp(30), dp(30))
-        val name = header.put(column(), 0, WRAP, 1f, start = 10)
-        name.put(text(reading.name, 17, ink, true))
+        if (!inline) header.put(logo(reading.id), dp(30), dp(30))
+        val name = header.put(column(), 0, WRAP, 1f, start = if (inline) 0 else 10)
+        if (!inline) name.put(text(reading.name, 17, ink, true))
         val subtitle = listOfNotNull(reading.plan, reading.checkedAt.takeIf { it > 0 }
             ?.let { "Checked ${shortTime(it)}" }).joinToString("  ·  ")
-        if (subtitle.isNotEmpty()) name.put(text(subtitle, 12, dim), top = 3)
+        if (subtitle.isNotEmpty()) name.put(text(subtitle, 12, dim), top = if (inline) 0 else 3)
         header.put(text(status, 12, statusColor, true).apply {
             pad(8, 5)
             background = shape((statusColor and 0xffffff) or 0x18000000, 12)
@@ -453,55 +655,28 @@ class MainActivity : Activity() {
         return box
     }
 
-    private fun settings() {
+    private fun server() {
         val form = column().apply { pad(22, 12) }
         form.put(text("Tailscale server", 16, ink, true))
         form.put(text("Use the private HTTPS address printed by the Room Left server. Keep Tailscale connected.", 14, dim), top = 8)
         val original = Store.host(this)
         val field = form.put(serverField(original), top = 10)
-        form.put(text("Refresh", 16, ink, true), top = 18)
-        val serverMode = when (Store.serverAutomatic(this)) {
-            true -> "This server checks subscriptions every 5 minutes. Sync now fetches its latest readings."
-            false -> "This server checks subscriptions on request. Tap Sync now or enable phone updates."
-            null -> null
-        }
-        if (serverMode != null) form.put(text(serverMode, 13, dim), top = 6)
-        val automatic = form.put(Switch(this).apply {
-            setText(R.string.automatic_sync)
-            setTextColor(ink)
-            isChecked = Store.automatic(this@MainActivity)
-            minimumHeight = dp(48)
-        })
-        form.put(text("Check on open, every 5 minutes while visible and about every 15 minutes in the background. Leave off to use Sync now.", 13, dim))
-        val devices = form.put(Switch(this).apply {
-            setText(R.string.automatic_devices)
-            setTextColor(ink)
-            isChecked = Store.devicesAutomatic(this@MainActivity)
-            minimumHeight = dp(48)
-        }, top = 8)
-        form.put(text("Update Devices while open. If you share this phone, also send RAM and storage while Room Left is open and during Android’s background updates.", 13, dim))
-        val weekly = form.put(Switch(this).apply {
-            setText(R.string.claude_weekly)
-            setTextColor(ink)
-            isChecked = Store.claudeWeekly(this@MainActivity)
-            minimumHeight = dp(48)
-        }, top = 8)
-        form.put(text(getString(R.string.claude_weekly_hint), 13, dim))
         form.put(text("Multiple subscriptions", 16, ink, true), top = 18)
         form.put(text("Sign in to each Claude, Codex, Grok Build or Antigravity account on your Room Left server. Tap Sync now to see them here. Widget numbers match each app’s account cards.", 13, dim), top = 6)
         form.put(text("For Higgsfield credits, sign in to the official CLI and enable Higgsfield on your server.", 13, dim), top = 6)
         form.put(button(if (original.isEmpty()) "Connect and sync" else "Save", true) {
             field.checkedHost()?.let { host ->
-                val startSync = host != original || automatic.isChecked && !Store.automatic(this)
-                if (host != original) expanded = null
+                val moved = host != original
+                if (moved) {
+                    expanded = null
+                    opened = null
+                    offsets.clear()
+                }
                 capacity.stop()
                 Store.connect(this, host)
-                Store.setAutomatic(this, automatic.isChecked)
-                Store.setDevicesAutomatic(this, devices.isChecked)
-                Store.setClaudeWeekly(this, weekly.isChecked)
                 dialog?.dismiss()
-                if (devices.isChecked) capacity.refresh()
-                if (startSync) sync() else render()
+                if (Store.devicesAutomatic(this)) capacity.refresh()
+                if (moved) sync() else render()
             }
         }, top = 20)
         if (original.isNotEmpty()) form.put(button("Disconnect and clear readings") {
@@ -509,6 +684,8 @@ class MainActivity : Activity() {
                 .setMessage("This clears saved quotas and subscription dates on this phone and stops sync and capacity sharing. Your server keeps running.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
                     expanded = null
+                    opened = null
+                    offsets.clear()
                     capacity.stop()
                     Store.connect(this, "")
                     dialog?.dismiss()
@@ -535,6 +712,10 @@ class MainActivity : Activity() {
         if (!manager.isRequestPinAppWidgetSupported ||
             !manager.requestPinAppWidget(ComponentName(this, provider), null, null))
             Toast.makeText(this, "Long-press the home screen, open Widgets and select Room Left.", Toast.LENGTH_LONG).show()
+    }
+
+    private companion object {
+        const val DEVICES = 720
     }
 }
 

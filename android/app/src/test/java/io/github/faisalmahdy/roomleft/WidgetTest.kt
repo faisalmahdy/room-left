@@ -130,7 +130,7 @@ class WidgetTest {
         PhoneWidget.record(app, sample)
         PhoneWidget().onDisabled(app)
         assertEquals(sample, PhoneWidget.saved(app))
-        assertEquals(View.VISIBLE, launcher.getViewFor(id).findViewById<View>(R.id.overview_alerts).visibility)
+        assertTrue(launcher.getViewFor(id).findViewById<TextView>(R.id.overview_verdict).text.isNotEmpty())
         WidgetDevices.select(app, host, decodeDevices(FEED), android.os.SystemClock.elapsedRealtime(), listOf("pc"))
         Store.setWidgetAppearance(app, Store.widgetAppearance(app))
         fun names() = launcher.getViewFor(id).children().filterIsInstance<TextView>().map { it.text.toString() }

@@ -55,10 +55,49 @@ class DevicesScreenTest {
         val link = root.labels().first { it.text == "Devices" }
         (link.parent as View).performClick()
         assertEquals(DevicesActivity::class.java.name, shadowOf(main.get()).nextStartedActivity.component?.className)
+        // The sample shows made-up machines. It never samples or shares this phone.
         root.labels().first { "Explore sample" in it.text }.performClick()
-        assertFalse("Devices" in root.values())
+        assertTrue(root.values().containsAll(listOf("Devices", "Work laptop", "Home server", "Studio", "71%")))
+        assertFalse(root.values().any { "Choose devices" in it || "Add your other devices" in it })
         main.pause().stop().destroy()
         assertNull(Store.capacityHost(app))
+        assertNull(PhoneWidget.saved(app))
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun devicesKeepTheSameBottomBarAndReturnToTheChosenPlace() {
+        val host = syntheticHost()
+        Store.connect(app, host)
+        Store.setAutomatic(app, false)
+        Store.setDevicesAutomatic(app, false)
+        Store.finish(app, host, emptyMap(), null, "0.3.0")
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val home = main.get().window.decorView
+        assertTrue(home.flatten().first { it.contentDescription == Tab.DEVICES.title }.performClick())
+        val started = shadowOf(main.get()).nextStartedActivityForResult
+        assertEquals(DevicesActivity::class.java.name, started.intent.component?.className)
+        assertTrue(started.intent.getBooleanExtra(DevicesActivity.TABS, false))
+        val devices = Robolectric.buildActivity(DevicesActivity::class.java, started.intent).setup()
+        val page = devices.get().window.decorView
+        val places = Tab.entries.map { tab -> page.flatten().single { it.contentDescription == tab.title } }
+        assertTrue(places.single { it.isSelected }.contentDescription == Tab.DEVICES.title)
+        assertFalse(page.values().any { "Back" in it })
+        page.snapshot("devices-tabs")
+        assertTrue(places[Tab.SETTINGS.ordinal].performClick())
+        assertTrue(devices.get().isFinishing)
+        val result = shadowOf(devices.get())
+        assertEquals(Tab.SETTINGS.name, result.resultIntent.getStringExtra(DevicesActivity.TAB))
+        shadowOf(main.get()).receiveResult(started.intent, result.resultCode, result.resultIntent)
+        main.pause().resume()
+        assertTrue(home.values().containsAll(listOf("Settings", "Server", "Refresh", "Look")))
+        home.snapshot("settings")
+        devices.pause().stop().destroy()
+        main.pause().stop().destroy()
+        // Opened before a server is set, Devices is a page of its own with a way back.
+        val alone = Robolectric.buildActivity(DevicesActivity::class.java).setup()
+        assertTrue(alone.get().window.decorView.values().any { "Back" in it })
+        assertTrue(alone.get().window.decorView.flatten().none { it.contentDescription == Tab.GLANCE.title })
+        alone.pause().stop().destroy()
     }
 
     @Test fun partialAndMissingReadingsNeverShowMadeUpCapacityOrCurrentWarnings() {
@@ -89,8 +128,13 @@ class DevicesScreenTest {
         Store.setAutomatic(app, false)
         Store.finish(app, host, emptyMap(), null, "0.3.0")
         val main = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val labels = main.get().window.decorView.values()
-        assertTrue(labels.containsAll(listOf("Connected", "Devices", "Sync now")))
+        val root = main.get().window.decorView
+        // No accounts is not a fault: the home screen still offers the devices.
+        assertTrue(root.values().containsAll(listOf("Room Left", "AI", "Devices", "No AI accounts configured on this server.")))
+        assertTrue(root.values().none { "unexpected" in it || "Waiting for" in it })
+        assertTrue(root.flatten().first { it.contentDescription == Tab.LIMITS.title }.performClick())
+        val labels = root.values()
+        assertTrue(labels.containsAll(listOf("Connected", "Limits", "Devices", "Sync now")))
         assertTrue(labels.none { "unexpected" in it || "Waiting for" in it })
         main.pause().stop().destroy()
     }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of twelve places along the day line. An empty place has no pictures.
+     A ring is two discs: a tinted shape fills, even when it only has a stroke. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_pin"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1">
+    <ImageView
+        android:id="@+id/overview_pin_ring"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="center"
+        android:contentDescription="@null"
+        android:src="@drawable/overview_dot"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/overview_pin_face"
+        android:layout_width="15dp"
+        android:layout_height="15dp"
+        android:layout_gravity="center"
+        android:contentDescription="@null"
+        android:src="@drawable/overview_dot"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/overview_pin_logo"
+        android:layout_width="11dp"
+        android:layout_height="11dp"
+        android:layout_gravity="center"
+        android:contentDescription="@null"
+        android:visibility="gone" />
+</FrameLayout>

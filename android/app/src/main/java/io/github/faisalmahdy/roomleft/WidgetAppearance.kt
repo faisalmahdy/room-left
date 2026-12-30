@@ -53,6 +53,20 @@ internal class WidgetPalette(private val context: Context, style: WidgetAppearan
         } else view.setInt(id, "setColorFilter", current.mint)
     }
 
+    /** Tints a white shape, such as the ring of a pin, in a palette color. */
+    fun tint(view: RemoteViews, id: Int, color: (RoomPalette) -> Int) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (followSystem) view.setColorStateList(id, "setImageTintList",
+                ColorStateList.valueOf(color(light)), ColorStateList.valueOf(color(dark)))
+            else view.setColorStateList(id, "setImageTintList", ColorStateList.valueOf(color(current)))
+        } else view.setInt(id, "setColorFilter", color(current))
+    }
+
+    fun fill(view: RemoteViews, id: Int, color: (RoomPalette) -> Int) {
+        if (Build.VERSION.SDK_INT >= 31 && followSystem) view.setColorInt(id, "setBackgroundColor", color(light), color(dark))
+        else view.setInt(id, "setBackgroundColor", color(current))
+    }
+
     fun text(view: RemoteViews, id: Int, color: Int) {
         // Muted readings and warnings keep the widget's higher-contrast colors
         // across palettes, including on glass over a bright or dark wallpaper.

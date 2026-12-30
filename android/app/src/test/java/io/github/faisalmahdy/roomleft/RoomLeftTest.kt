@@ -114,9 +114,13 @@ class RoomLeftTest {
         assertEquals(Higgsfield(0.0, null, now, null), Store.higgsfield(app))
         assertTrue(Store.load(app).isEmpty())
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val labels = controller.get().window.decorView.labels().map { it.text.toString() }
-        assertTrue(labels.containsAll(listOf("Connected", "Higgsfield", "0", "credits left")))
-        assertFalse(labels.any { "No AI accounts" in it || "ready" in it || "Next 24h" in it })
+        val root = controller.get().window.decorView
+        fun labels() = root.labels().map { it.text.toString() }
+        assertTrue(labels().containsAll(listOf("Plenty of room", "Higgsfield", "0", "Credits")))
+        assertFalse(labels().any { "No AI accounts" in it || "ready" in it })
+        root.place(Tab.LIMITS)
+        assertTrue(labels().containsAll(listOf("Connected", "Higgsfield", "0", "credits left")))
+        assertFalse(labels().any { "No AI accounts" in it || "ready" in it || "Next 24h" in it })
         controller.pause().stop().destroy()
     }
 
@@ -155,8 +159,11 @@ class RoomLeftTest {
         assertEquals(listOf("22 credits", "81 credits"), saved.map { it.balance })
         assertEquals(R.drawable.logo_codex, logoResource(saved.last().id))
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val labels = controller.get().window.decorView.labels().map { it.text.toString() }
-        assertTrue(labels.containsAll(listOf("Codex 1 · Personal", "Codex 2 · Studio", "22% left", "81% left")))
+        val root = controller.get().window.decorView
+        fun labels() = root.labels().map { it.text.toString() }
+        assertTrue(labels().containsAll(listOf("Codex Personal", "Codex Studio", "22%", "81%", "2 of 2")))
+        root.place(Tab.LIMITS)
+        assertTrue(labels().containsAll(listOf("Codex 1 · Personal", "Codex 2 · Studio", "22% left", "81% left")))
         controller.pause().stop().destroy()
 
         fun update(error: String, label: String = "Studio"): List<Reading> {
@@ -358,6 +365,10 @@ class RoomLeftTest {
         is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).labels() }
         else -> emptyList()
     }
+    private fun View.views(): List<View> = listOf(this) + if (this is ViewGroup)
+        (0 until childCount).flatMap { getChildAt(it).views() } else emptyList()
+    /** Taps a place in the bottom bar. */
+    private fun View.place(tab: Tab) = assertTrue(views().first { it.contentDescription == tab.title }.performClick())
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstFrameShowsTheActualPercentage() {
@@ -399,7 +410,13 @@ class RoomLeftTest {
         val root = controller.get().window.decorView
         fun find(s: String) = root.labels().first { it.text.contains(s) }
         find("Explore sample").performClick()
-        assertTrue(find("3 of 4 ready").isShown)
+        assertTrue(find("3 of 4").isShown)
+        assertTrue(find("ready now").isShown)
+        // Made-up machines stand in for the real ones. Nothing samples this phone.
+        assertTrue(find("Work laptop").isShown)
+        root.views().first { it.contentDescription == "Refresh" }.performClick()
+        assertNull(PhoneWidget.saved(app))
+        root.place(Tab.LIMITS)
         find("All quotas").performClick()
         assertFalse(root.labels().any { it.text == "68% left" })
         assertTrue(find("Weekly · All models").isShown)
@@ -408,9 +425,14 @@ class RoomLeftTest {
         assertTrue(find("Weekly · Fable").isShown)
         find("Resets in").performClick()
         find("Resets at")
+        root.place(Tab.DATES)
+        find("Connect a server to set them")
+        root.place(Tab.SETTINGS)
+        assertFalse(root.labels().any { it.text.contains("Auto-refresh") })
         find("Exit preview").performClick()
         find("Connect server")
         assertTrue(Store.load(app).isEmpty())
+        assertNull(Store.capacityHost(app))
         controller.pause().stop().destroy()
     }
 

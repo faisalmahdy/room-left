@@ -1,18 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="overview_widget_name">Room Left · Overview</string>
-    <string name="overview_widget_description">AI quota, free memory and disk space. Highlights low readings and unused quota about to reset.</string>
+    <string name="overview_widget_description">What to use first, AI quota, CPU, free memory and disk. Make it taller for today’s resets and the next 7 days.</string>
     <string name="overview_widget_refresh">Refresh</string>
     <string name="overview_widget_retry">AI · Retry</string>
     <string name="overview_widget_empty">Tap Refresh for your first reading</string>
     <string name="overview_widget_ai">AI</string>
     <string name="overview_widget_devices">Devices</string>
     <string name="overview_widget_units">%1$s · GiB</string>
+    <string name="overview_widget_units_free">%1$s · GiB free</string>
     <string name="overview_widget_more">%1$s +%2$d</string>
     <string name="overview_widget_remaining">Left</string>
     <string name="overview_widget_reset">Resets</string>
     <string name="overview_widget_disk">Disk free</string>
+    <string name="overview_widget_cpu">CPU</string>
+    <string name="overview_widget_ram">RAM</string>
+    <string name="overview_widget_disk_short">Disk</string>
     <string name="overview_widget_capacity">%1$s %2$s GiB</string>
+    <string name="overview_widget_busy">CPU %1$s busy</string>
+    <string name="overview_widget_percent">%1$d%%</string>
+    <string name="overview_widget_extra">+%1$d</string>
+    <string name="overview_widget_out">Out</string>
+    <string name="overview_widget_is_out">%1$s, out</string>
+    <string name="overview_widget_back">Back %1$s</string>
+    <string name="overview_widget_first">Use first</string>
+    <string name="overview_widget_today">Today</string>
+    <string name="overview_widget_week">Next 7 days</string>
+    <string name="overview_widget_tomorrow">Tomorrow</string>
+    <string name="overview_widget_now">now</string>
+    <string name="overview_widget_1h">1h</string>
+    <string name="overview_widget_3h">3h</string>
+    <string name="overview_widget_6h">6h</string>
+    <string name="overview_widget_12h">12h</string>
+    <string name="overview_widget_24h">24h</string>
 
     <style name="OverviewText" parent="PhoneWidgetText">
         <item name="android:layout_height">match_parent</item>
@@ -23,16 +43,37 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textColor">@color/widget_text</item>
     </style>
-    <style name="OverviewText.Alert">
-        <item name="android:layout_height">28dp</item>
-        <item name="android:autoSizeMaxTextSize">27sp</item>
-        <item name="android:textColor">@color/widget_low</item>
+    <!-- The sentence on top. Short ones stay large, long ones take a second line. -->
+    <style name="OverviewText.Verdict">
+        <item name="android:maxLines">2</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">17sp</item>
+        <item name="android:textColor">@color/widget_text</item>
         <item name="android:textStyle">bold</item>
+    </style>
+    <!-- Running text keeps its size and ends in an ellipsis. It never shrinks to fit. -->
+    <style name="OverviewText.Line">
+        <item name="android:autoSizeTextType">none</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="OverviewText.Band" parent="OverviewText.Line">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/widget_text</item>
+    </style>
+    <style name="OverviewText.Tick" parent="OverviewText.Line">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:textSize">8sp</item>
+        <item name="android:gravity">center</item>
     </style>
     <style name="OverviewText.Number">
         <item name="android:layout_width">0dp</item>
         <item name="android:paddingStart">4dp</item>
         <item name="android:gravity">center_vertical|end</item>
+    </style>
+    <style name="OverviewText.Number.Extra">
+        <item name="android:layout_weight">13</item>
     </style>
     <style name="OverviewText.Number.First">
         <item name="android:layout_weight">25</item>

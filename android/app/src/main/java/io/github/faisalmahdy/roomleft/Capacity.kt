@@ -28,8 +28,10 @@ internal data class Capacity(val total: Long, val available: Long, val free: Lon
 }
 
 internal data class Disk(val name: String, val format: String, val space: Capacity, val removable: Boolean)
+/** [cpu] is one busy percentage for the whole computer. A phone cannot read its own. */
 internal data class DeviceSample(
-    val at: Long, val memory: Capacity?, val disks: List<Disk>, val swap: Capacity? = null
+    val at: Long, val memory: Capacity?, val disks: List<Disk>, val swap: Capacity? = null,
+    val cpu: Double? = null
 )
 
 internal fun phoneSample(context: Context): DeviceSample {
@@ -96,6 +98,11 @@ private fun JsonReader.number(): Long {
 
 private fun JsonReader.timestamp() = number().also { require(it in 1..MAX_BYTES) }
 
+private fun JsonReader.percent(): Double {
+    require(peek() == JsonToken.NUMBER)
+    return nextDouble().also { require(it in 0.0..100.0) }
+}
+
 private inline fun <T> JsonReader.optional(value: () -> T): T? =
     if (peek() == JsonToken.NULL) { nextNull(); null } else value()
 
@@ -160,12 +167,14 @@ private fun JsonReader.sample(): DeviceSample {
     var at = 0L
     var memory: Capacity? = null
     var swap: Capacity? = null
+    var cpu: Double? = null
     var disks: List<Disk>? = null
     fields {
         when (it) {
             "at" -> at = timestamp()
             "memory" -> memory = optional { memory() }
             "swap" -> swap = optional { memory() }
+            "cpu" -> cpu = optional { percent() }
             "disks" -> disks = items(32) { disk() }
             else -> skipValue()
         }
@@ -173,7 +182,7 @@ private fun JsonReader.sample(): DeviceSample {
     val volumes = requireNotNull(disks)
     require(at > 0 && (memory != null || volumes.isNotEmpty()))
     require(volumes.distinctBy { it.name }.size == volumes.size)
-    return DeviceSample(at, memory, volumes, swap)
+    return DeviceSample(at, memory, volumes, swap, cpu)
 }
 
 private fun JsonReader.device(): Device {

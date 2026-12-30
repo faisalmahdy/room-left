@@ -3,6 +3,7 @@ package io.github.faisalmahdy.roomleft
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Handler
@@ -26,7 +27,8 @@ class DevicesActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        screen = DevicesScreen(this, ::connect, ::check) {
+        val leave = if (intent.getBooleanExtra(TABS, false)) ::leave else null
+        screen = DevicesScreen(this, ::connect, ::check, leave) {
             sync.stop()
             screen.busy(false)
             if (Store.devicesAutomatic(this)) check()
@@ -58,6 +60,15 @@ class DevicesActivity : Activity() {
         super.onDestroy()
     }
 
+    // The other places live in MainActivity. Hand the choice back and step out without a slide.
+    private fun leave(tab: Tab) {
+        if (tab == Tab.DEVICES) return
+        setResult(RESULT_OK, Intent().putExtra(TAB, tab.name))
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
     private fun connect() {
         val form = column().apply { pad(22, 14) }
         form.put(text("Tailscale server", 18, ink, true))
@@ -77,11 +88,18 @@ class DevicesActivity : Activity() {
             .setView(ScrollView(this).apply { setBackgroundColor(night); addView(form) })
             .setNegativeButton("Cancel", null).show()
     }
+
+    internal companion object {
+        const val TABS = "tabs"
+        const val TAB = "tab"
+    }
 }
 
-/** The phone and controls stay in place. ListView creates peer cards only as needed. */
+/** The phone and controls stay in place. ListView creates peer cards only as needed.
+ * With [navigate] the screen is one of the app's five places and shows their bar. */
 internal class DevicesScreen(private val activity: Activity, private val connect: () -> Unit,
                              private val check: () -> Unit,
+                             private val navigate: ((Tab) -> Unit)? = null,
                              private val sharingChanged: () -> Unit) : BaseAdapter() {
     val root = activity.column()
     private val phone = activity.column()
@@ -110,13 +128,17 @@ internal class DevicesScreen(private val activity: Activity, private val connect
     init {
         with(activity) {
             val toolbar = root.put(row()).apply { pad(16, 6) }
-            toolbar.put(text("‹  Back", 15, mint, true).apply {
-                minimumHeight = dp(48)
-                pad(6, 4)
-                tap { finish() }
-            }, WRAP)
-            toolbar.put(text("Devices", 20, ink, true).apply { gravity = Gravity.CENTER }, 0, WRAP, 1f)
-            toolbar.put(logo("tide"), dp(30), dp(30), start = 24)
+            if (navigate == null) {
+                toolbar.put(text("‹  Back", 15, mint, true).apply {
+                    minimumHeight = dp(48)
+                    pad(6, 4)
+                    tap { finish() }
+                }, WRAP)
+                toolbar.put(text("Devices", 20, ink, true).apply { gravity = Gravity.CENTER }, 0, WRAP, 1f)
+                toolbar.put(logo("tide"), dp(30), dp(30), start = 24)
+            } else {
+                toolbar.put(text("Devices", 23, ink, true).apply { minimumHeight = dp(48) }, 0, WRAP, 1f)
+            }
             val actions = root.put(row()).apply { pad(16, 5) }
             actions.put(cadence, 0, WRAP, 1f)
             actions.put(checkButton, WRAP, start = 8)
@@ -137,6 +159,7 @@ internal class DevicesScreen(private val activity: Activity, private val connect
             header.put(connectButton, top = 14)
             list.addHeaderView(header, null, false)
             list.adapter = this@DevicesScreen
+            if (navigate != null) root.put(navBar(Tab.DEVICES, navigate))
         }
     }
 

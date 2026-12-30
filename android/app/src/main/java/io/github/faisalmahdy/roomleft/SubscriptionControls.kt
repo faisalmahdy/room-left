@@ -10,7 +10,7 @@ import android.widget.Toast
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** The overview and individual cards share a single local date editor. */
+/** The Dates page and individual cards share a single local date editor. */
 internal class SubscriptionControls(
     private val activity: Activity,
     private val observe: (AlertDialog) -> Unit,
@@ -19,24 +19,6 @@ internal class SubscriptionControls(
     private data class Slot(val id: String, val name: String, val event: PlanEvent?)
     private val dialogStyle get() = if (activity.palette.dark) android.R.style.Theme_Material_Dialog_Alert
         else android.R.style.Theme_Material_Light_Dialog_Alert
-
-    fun overview(accounts: Map<String, String>, now: Long): View = with(activity) {
-        val upcoming = accounts.mapNotNull { (id, name) ->
-            Subscriptions.next(this, id, now)?.takeIf { it.days >= 0 }?.let { name to it }
-        }.minByOrNull { it.second.date }
-        val caption = upcoming?.let { (name, event) -> "$name  ·  ${event.caption}" }
-            ?: "Manage renewals and end dates"
-        row().apply {
-            background = shape(palette.soft, 15)
-            pad(13, 10)
-            val detail = put(column(), 0, weight = 1f)
-            detail.put(text("Subscription dates", 14, ink, true))
-            detail.put(text(caption, 13, dim), top = 3)
-            upcoming?.second?.let { put(text(it.relative, 13, if (it.days <= 3) low else mint, true), WRAP, start = 6) }
-            put(text("›", 22, mint), WRAP, start = 10)
-            tap { timeline() }
-        }
-    }
 
     fun link(id: String, name: String, now: Long): View = with(activity) {
         val event = Subscriptions.next(this, id, now)
@@ -48,14 +30,13 @@ internal class SubscriptionControls(
         }
     }
 
-    private fun timeline(): Unit = with(activity) {
-        val now = System.currentTimeMillis()
+    /** Every plan with its next date, soonest first. Tapping one edits it on this phone. */
+    fun page(now: Long): View = with(activity) {
         val slots = Store.load(this).map { Slot(it.id, it.name, Subscriptions.next(this, it.id, now)) }.toMutableList()
         if (Store.higgsfield(this) != null) slots.add(Slot(HIGGSFIELD, "Higgsfield", Subscriptions.next(this, HIGGSFIELD, now)))
-        val list = column().apply { pad(20, 16); setBackgroundColor(night) }
-        list.put(text("Subscription dates", 20, ink, true))
-        list.put(text("Tap a plan to set its date on this phone.", 14, dim), top = 6)
-        lateinit var dialog: AlertDialog
+        val list = column()
+        list.put(text(if (slots.isEmpty()) "Plans appear here after the first sync."
+            else "Renewals and end dates. Tap a plan to set its date on this phone.", 14, dim))
         fun group(title: String, rows: List<Slot>) {
             if (rows.isEmpty()) return
             list.put(text(title, 13, mint, true), top = 18)
@@ -64,10 +45,8 @@ internal class SubscriptionControls(
                     background = shape(panel, 14, border)
                     minimumHeight = dp(58)
                     pad(11, 10)
-                    tap {
-                        dialog.dismiss()
-                        edit(slot.id, slot.name, fromList = true)
-                    }
+                    tag = slot.id
+                    tap { edit(slot.id, slot.name) }
                 }
                 item.put(logo(slot.id), dp(26), dp(26))
                 val label = item.put(column(), 0, weight = 1f, start = 10)
@@ -82,12 +61,10 @@ internal class SubscriptionControls(
         group("Upcoming", dated.filter { it.event!!.days >= 0 })
         group("Ended", dated.filter { it.event!!.days < 0 }.reversed())
         group("No date set", slots.filter { it.event == null })
-        dialog = AlertDialog.Builder(this, dialogStyle).setView(ScrollView(this).apply { addView(list) })
-            .setNegativeButton("Close", null).show()
-        observe(dialog)
+        list
     }
 
-    private fun edit(id: String, name: String, fromList: Boolean = false): Unit = with(activity) {
+    private fun edit(id: String, name: String): Unit = with(activity) {
         val host = Store.host(this)
         val local = Subscriptions.local(this, id)
         val remote = Subscriptions.server(this, id)
@@ -103,14 +80,10 @@ internal class SubscriptionControls(
         }
         form.put(text("Choose your billing date. Changes stay on this phone.", 14, dim), top = 10)
         lateinit var dialog: AlertDialog
-        fun back() {
-            if (fromList && !isFinishing && !isDestroyed && Store.host(this) == host) timeline()
-        }
         fun save(plan: PlanDate?) {
             if (Store.host(this) != host || !Subscriptions.save(this, id, plan))
                 Toast.makeText(this, "This account is no longer connected.", Toast.LENGTH_SHORT).show()
             render()
-            back()
         }
         fun pick(kind: String) {
             dialog.dismiss()
@@ -122,7 +95,6 @@ internal class SubscriptionControls(
             picker.datePicker.minDate = millis(LocalDate.of(2000, 1, 1))
             picker.datePicker.maxDate = millis(LocalDate.of(2199, 12, 31))
             picker.setTitle(if (kind == "monthly") "Monthly renewal" else "Subscription end")
-            picker.setOnCancelListener { back() }
             picker.show()
             picker.getButton(AlertDialog.BUTTON_POSITIVE).setText(R.string.save_subscription_date)
             observe(picker)
@@ -134,7 +106,7 @@ internal class SubscriptionControls(
             form.put(button(reset) { dialog.dismiss(); save(null) }, top = 8)
         }
         dialog = AlertDialog.Builder(this, dialogStyle).setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton("Cancel") { _, _ -> back() }.setOnCancelListener { back() }.show()
+            .setNegativeButton("Cancel", null).show()
         observe(dialog)
     }
 }

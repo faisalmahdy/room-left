@@ -49,6 +49,25 @@ class WidgetDevicesTest {
         assertEquals(host, Store.capacityHost(app))
     }
 
+    @Test fun processorLoadStaysWithItsReadingAndLeavesWithIt() {
+        fun busy(load: Double?) = feed.copy(devices = feed.devices.map {
+            if (it.id == "server") it.copy(sample = it.sample!!.copy(cpu = load)) else it
+        })
+        WidgetDevices.select(app, host, busy(71.4), received, listOf("server", "offline"))
+        assertEquals(71.4, selected.first().cpu!!, 0.0)
+        assertNull(selected.last().cpu)
+        assertTrue(Store.prefs(app).all.values.joinToString().contains("71.4"))
+        // The next reading replaces it. A server that stops sending it shows none.
+        WidgetDevices.record(app, host, busy(3.0), received)
+        assertEquals(3.0, selected.first().cpu!!, 0.0)
+        WidgetDevices.record(app, host, busy(null), received)
+        assertNull(selected.first().cpu)
+        WidgetDevices.record(app, host, busy(88.0), received)
+        WidgetDevices.clearReadings(app)
+        assertNull(selected.first().cpu)
+        assertFalse(Store.prefs(app).all.values.joinToString().contains("88"))
+    }
+
     @Test fun smallestAvailableFractionWinsBeforePercentageRounding() {
         val small = Disk("C:", "NTFS", Capacity(100, 10), false)
         val tight = Disk("D:", "NTFS", Capacity(1000, 99, 151), false)
