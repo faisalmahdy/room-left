@@ -2,7 +2,7 @@
 
 Open **Devices** to see available memory and disk space across your machines.
 In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
-[0.9.5 for Windows](../README.md#get-started-on-windows), you can also see
+[0.9.10 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
 check capacity on your phone with the [Android 0.3.7 preview](../android/README.md).
@@ -244,8 +244,8 @@ Press **Esc** in details to return to the widget if you opened the row there.
 
 ### Inspect apps on Windows
 
-In Room Left 0.9.5 for Windows, open **Devices** in the widget and press
-**F5**. The two buttons below your PC show which apps use the most memory
+In Room Left for Windows, choose **Settings → Floating widget → Devices**, open
+the widget and press **F5**. The two buttons below your PC show which apps use the most memory
 and CPU. With one local drive and no other devices on the list, each button
 has room for a second app. After another check, **Free RAM** shows how
 much available memory changed since the previous reading. Point at the

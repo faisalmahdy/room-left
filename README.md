@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.5 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.5/RoomLeft_0.9.5_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.5/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.10 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.10/RoomLeft_0.9.10_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.10/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
 
@@ -11,9 +11,14 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.5** · The **Devices** widget shows which apps use the
-most memory and CPU alongside free RAM and disk space. Select either app to
-[search and sort the local activity list](docs/devices.md#inspect-apps-on-windows).
+**New in Windows 0.9.10** · A [small widget that stays open](#desktop-widget) shows every
+subscription, this PC’s CPU, memory and disk, and your other computers. Nothing
+to click. The new home page, **Glance**, says which subscription to use first.
+
+<p align="center">
+  <img src="docs/widget-everything.png" width="212" alt="Small Windows widget with sample subscription percentages above CPU, free memory and free disk space for two computers"><br><br>
+  <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with sample subscriptions and devices drawn as levels and a two-week ribbon of resets">
+</p>
 
 **New in macOS 0.9.4** · See CPU use in the widget, sort **Top apps** by CPU or
 memory, and [give each device a name, icon and color](docs/devices.md#change-a-devices-icon-color-or-name).
@@ -271,7 +276,12 @@ it by any part. Point at a row for every drive. Its header refreshes, zooms betw
 two sizes, hides the widget to the tray and closes Room Left. Click the tray icon to
 bring a hidden widget back.
 
-**Glance** is the home page and an optional widget. It answers what to
+<p align="center">
+  <img src="docs/widget-everything-low.png" width="212" alt="The small widget with high CPU use, low memory and a low disk marked in amber">
+  <img src="docs/widget-everything-large.png" width="300" alt="The same sample readings at the larger size, including an offline computer">
+</p>
+
+**Glance** is the home page in Windows 0.9.10 and an optional widget. It answers what to
 use now and where to run it. Every subscription and device is a column of water
 in a fixed place, and its logo floats at the level that is left. High means go.
 On the floor means stop.
@@ -309,7 +319,8 @@ expand the widget for the full
   <img src="docs/dial-dark.png" width="416" alt="The same quota card in dark mode">
 </p>
 
-Click **−** on any page to minimize Room Left to a floating button.
+Click **−** on any page to minimize Room Left to a floating button. With **Everything**
+as the widget, it returns there instead.
 It shows how many apps are ready. Pin a quota to see its remaining percentage
 instead. A dash means the pinned reading is unavailable.
 
@@ -325,7 +336,7 @@ with Room Left and work offline.
   to collapse it again. The regular dashboard still closes when you click away.
 - Drag the dotted handle to move the button, card or strip. Room Left remembers
   its position and keeps expanded pages inside the monitor's work area.
-- Click **×** to hide the widget. To bring it back, right-click the Room Left
+- Click **×** to hide any widget except **Everything**. To bring it back, right-click the Room Left
   menu bar or tray icon and choose **Show desktop widget**.
 
 ## Credits & resets
