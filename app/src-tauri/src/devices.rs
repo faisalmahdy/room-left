@@ -29,6 +29,7 @@ mod local {
         super::Capacity {
             memory: None,
             swap: None,
+            cpu: None,
             disks: Vec::new(),
         }
     }
@@ -82,6 +83,9 @@ pub struct Capacity {
     disks: Vec<Disk>,
     #[serde(skip_serializing_if = "Option::is_none")]
     swap: Option<Space>,
+    /// Percent busy across all cores. Older reporters don't send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cpu: Option<f64>,
 }
 
 impl Capacity {
@@ -90,6 +94,7 @@ impl Capacity {
         (self.memory.is_some() || !self.disks.is_empty())
             && self.memory.as_ref().is_none_or(Space::valid)
             && self.swap.as_ref().is_none_or(Space::valid)
+            && self.cpu.is_none_or(|p| (0.0..=100.0).contains(&p))
             && self.disks.len() <= 32
             && self.disks.iter().all(|d| {
                 d.space.valid()
@@ -145,10 +150,11 @@ pub struct Dashboard {
 }
 
 pub fn local_reading() -> Result<Sample, &'static str> {
-    let capacity = local::capture();
+    let mut capacity = local::capture();
     if !capacity.valid() {
         return Err(READ_ERROR);
     }
+    capacity.cpu = activity::sampled();
     Ok(Sample {
         at: chrono::Utc::now().timestamp_millis(),
         server_at: None,

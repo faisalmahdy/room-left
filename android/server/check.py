@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 TIMEOUT = 42
 MAX_INPUT = 512 * 1024
 MAX_OUTPUT = 48 * 1024

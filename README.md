@@ -1,8 +1,8 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.10 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.10/RoomLeft_0.9.10_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.10/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.12 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.12/RoomLeft_0.9.12_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.12/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Room Left 0.9.4 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/SHA256SUMS.txt)
+**[Download Room Left 0.9.12 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/SHA256SUMS.txt)
 
 **[Download Android 0.3.7 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/RoomLeft-Android-0.3.7-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/SHA256SUMS.txt)
 
@@ -11,18 +11,18 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.10** · A [small widget that stays open](#desktop-widget) shows every
-subscription, this PC’s CPU, memory and disk, and your other computers. Nothing
-to click. The new home page, **Glance**, says which subscription to use first.
+**New in Windows 0.9.12** · The [small widget that stays open](#desktop-widget) shows
+memory and disk as used / total, CPU for your other computers, and the time and
+date of the last refresh.
 
 <p align="center">
-  <img src="docs/widget-everything.png" width="212" alt="Small Windows widget with sample subscription percentages above CPU, free memory and free disk space for two computers"><br><br>
+  <img src="docs/widget-everything.png" width="300" alt="Small Windows widget with sample subscription percentages above CPU use, used and total memory, and used and total disk space for two computers"><br><br>
   <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with sample subscriptions and devices drawn as levels and a two-week ribbon of resets">
 </p>
 
-**New in macOS 0.9.4** · See CPU use in the widget, sort **Top apps** by CPU or
-memory, and [give each device a name, icon and color](docs/devices.md#change-a-devices-icon-color-or-name).
-Your customizations and app activity stay on your Mac.
+**New in macOS 0.9.12** · The home page, **Glance**, says which subscription to use
+first. A Mac that shares its capacity now includes its CPU use, so your other
+computers can show it. App names stay on your Mac.
 
 **Subscription dates and credits** · The AI widget shows your remaining Higgsfield
 credits alongside your other subscriptions. Open **AI → Dates** to set a
@@ -99,7 +99,7 @@ on an always-on Linux host. For multiple accounts, [upgrade the sync service in 
 Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
 
 1. If upgrading, quit Room Left from its menu bar icon first.
-   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.4/RoomLeft_0.9.4_universal.dmg)
+   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)
    and drag **Room Left** into **Applications**. Replace your previous copy in
    the same folder to keep your login item working. The app is ad hoc signed and
    has no Apple notarization. macOS may block a downloaded copy. You can also
@@ -268,20 +268,24 @@ palette whose accent sits close to amber or red, such as Ember, draws healthy
 meters in ink so that its own color never reads as a warning.
 
 On Windows the default widget is **Everything**: one small table, always open, with
-nothing to click. It shows what is left on each subscription, this PC’s CPU use, free
-memory and tightest drive, and the free memory and disk space on your other computers.
-This PC updates every few seconds and the others are read from your server every
-minute. It never uploads capacity, and subscriptions keep your refresh setting. Drag
-it by any part. Point at a row for every drive. Its header refreshes, zooms between
-two sizes, hides the widget to the tray and closes Room Left. Click the tray icon to
-bring a hidden widget back.
+nothing to click. It shows what is left on each subscription, and the CPU, memory
+and fullest drive of this PC and your other computers. Memory and disk read as
+used / total. This PC updates every few seconds and the others are read from your
+server every 30 seconds. It never uploads capacity, and subscriptions keep your
+refresh setting. CPU for another computer needs
+[Room Left 0.9.12 on it and server 0.3.4](docs/devices.md#cpu-from-other-computers).
+
+Drag the widget by any part. Point at a row for every drive. Its header shows the
+time and date of the last refresh and dims a number whose own check failed. It
+also refreshes, zooms between two sizes, hides the widget to the tray and closes
+Room Left. Click the tray icon to bring a hidden widget back.
 
 <p align="center">
-  <img src="docs/widget-everything-low.png" width="212" alt="The small widget with high CPU use, low memory and a low disk marked in amber">
-  <img src="docs/widget-everything-large.png" width="300" alt="The same sample readings at the larger size, including an offline computer">
+  <img src="docs/widget-everything-low.png" width="300" alt="The small widget with high CPU use, low memory and a low disk marked in amber">
+  <img src="docs/widget-everything-large.png" width="384" alt="The same sample readings at the larger size, including an offline computer">
 </p>
 
-**Glance** is the home page in Windows 0.9.10 and an optional widget. It answers what to
+**Glance** is the home page on Windows and macOS, and an optional widget on Windows. It answers what to
 use now and where to run it. Every subscription and device is a column of water
 in a fixed place, and its logo floats at the level that is left. High means go.
 On the floor means stop.

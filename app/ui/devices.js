@@ -167,7 +167,7 @@ const devicePanel = (() => {
     }
     let tick = 0;
     if (board) {
-      const peersEvery = prefs.devices_auto ? 5 : 20;
+      const peersEvery = prefs.devices_auto ? 5 : 10;
       timer = setInterval(() => {
         if (savingLink) return;
         tick++;
@@ -407,7 +407,7 @@ const devicePanel = (() => {
   function startHere(compact) {
     const share = prefs.devices?.share && !prefs.devices_auto;
     const hint = compact ? "Check this computer only." : share
-      ? `Check your devices and share RAM and disk space once. App names stay on ${localDevice()}.`
+      ? `Check your devices and share CPU, RAM and disk use once. App names stay on ${localDevice()}.`
       : managed() && !hasRemote() ? `See memory, drives and top apps on ${localDevice()}.` : "Read this computer and your selected devices.";
     return `<div class="device-intro${compact ? " compact" : " panel"}">
       ${managed() ? iconButton(here()) : icon("system")}<span><b>${managed() ? "CPU, memory and storage" : "Memory and storage"}</b>
@@ -809,7 +809,7 @@ const devicePanel = (() => {
           <button class="setting" data-act="device-copy" data-focus="copy-address">
           <span><b>${copied === "address" ? "Address copied" : "Copy server address"}</b><small>For the Android, iPhone or iPad app</small></span>${icon("next")}</button>` : ""}
         <label class="setting"><span><b>Share ${localDevice()}'s capacity</b>
-          <small>${prefs.devices_auto ? "Send memory and disk figures every 15 seconds while Room Left runs." : "Send memory and disk figures only when you refresh Devices."} App names stay here.</small></span>
+          <small>${prefs.devices_auto ? "Send CPU, memory and disk figures every 15 seconds while Room Left runs." : "Send CPU, memory and disk figures only when you refresh Devices."} App names stay here.</small></span>
           <input type="checkbox" role="switch" id="share-capacity" data-focus="share-capacity" ${checked(sharing)} ${disabled(savingLink)}></label>
         ${savingLink ? '<p class="device-send" role="status">Saving changes…</p>' :
           sharing ? `<p class="device-send">${esc(network?.shareError || (network?.sentAt ? `Last sent ${age(network.sentAt)}` : prefs.devices_auto ? "Waiting for first upload…" : "Refresh Devices to share a reading."))}</p>` : ""}

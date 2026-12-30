@@ -89,7 +89,7 @@ const glance = (() => {
   // Credits have no known full mark, so they stand beside the water, not in it.
   function credits() {
     const {reading, saved, value, control, date} = creditTile();
-    return {id:"higgsfield", kind:"credit", name:"Higgsfield", label:"Higgsfield", mark:icon("higgsfield"),
+    return {id:"higgsfield", checked:Date.parse(reading?.checked_at), kind:"credit", name:"Higgsfield", label:"Higgsfield", mark:icon("higgsfield"),
       attrs:`data-act="${control}" data-id="higgsfield" data-focus="open-higgsfield"`,
       value:reading ? value.replace(/ cr$/, "").replace(/\.\d+$/, "") : value, level:null, old:saved, known:!!reading, plan:date, tone:"",
       title:"Higgsfield", facts:[reading ? creditNumber.format(reading.credits) + " credits left" : value,

@@ -14,10 +14,10 @@ function setupBoard() {
   f.prefs.devices = {id:"server", share:true};
   f.prefs.device_list = {localName:"ThinkPad (Desk)", peers:[
     {id:"studio", name:"studio", alias:"Mac Studio", os:"macOS"}, {id:"air", name:"air", alias:"MacBook Air", os:"macOS"}]};
-  f.view.higgsfield = {enabled:true, phase:"ready", reading:{credits:547.43, plan:"Pro", checked_at:f.view.now}};
+  f.view.higgsfield = {enabled:true, phase:"ready", reading:{credits:547.43, plan:"Pro", checked_at:f.view.providers[0].observed_at}};
   f.load = 29;
-  f.local = {memory:space(16, 5.1), disks:[{name:"C:", ...space(366, 158)}, {name:"D:", ...space(586, 316)}]};
-  f.studio = {memory:space(64, 30), disks:[{name:"/", ...space(926, 412)}, {name:"Removable 2", ...space(7.5, .4)}]};
+  f.local = {memory:space(15.7, 5.2), disks:[{name:"C:", ...space(366, 158)}, {name:"D:", ...space(586, 316)}]};
+  f.studio = {cpu:12.4, memory:space(64, 30), disks:[{name:"/", ...space(926, 412)}, {name:"Removable 2", ...space(7.5, .4)}]};
   window.__TAURI__.core.invoke = async (cmd, args) => {
     calls.push(cmd + (args?.refresh === undefined ? "" : ":" + args.refresh));
     if (cmd === "get_load") { f.asked = (f.asked || 0) + 1; return f.asked === 1 ? null : f.load; }
@@ -31,7 +31,7 @@ function setupBoard() {
 }
 
 module.exports = async function testBoard(browser, setup) {
-  const page = await browser.newPage({viewport:{width:212, height:150}, timezoneId:"UTC", locale:"en-US", colorScheme:"light", reducedMotion:"reduce",
+  const page = await browser.newPage({viewport:{width:300, height:170}, timezoneId:"UTC", locale:"en-US", colorScheme:"light", reducedMotion:"reduce",
     deviceScaleFactor:process.env.DEVICE_DOCS ? 2 : 1});
   page.setDefaultTimeout(4000);
   const errors = [];
@@ -49,23 +49,26 @@ module.exports = async function testBoard(browser, setup) {
   await card.waitFor();
   assert.equal(await page.locator(".widget").count(), 0, "there is no small button to open first");
   await page.clock.runFor(2000);
-  assert.deepEqual(await cells("This PC"), ["This PC", "29%", "5.1", "158"], "CPU, memory and the tightest drive on this computer");
-  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "–", "30", "412"]);
-  assert.match(await row("Mac Studio").getAttribute("title"), /Removable 2 0\.4 of 7\.5 GB free/, "a USB stick is listed, but never stands for the computer");
+  assert.deepEqual(await cells("This PC"), ["This PC", "29%", "10.5 GB / 15.7 GB", "208 GB / 366 GB"], "CPU, then used of total for memory and the tightest drive");
+  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "12%", "34 GB / 64 GB", "514 GB / 926 GB"], "other computers have a CPU figure too");
+  assert.match(await row("Mac Studio").getAttribute("title"), /Removable 2 · 7\.1 GB of 7\.5 GB used, 0\.4 GB free/, "a USB stick is listed, but never stands for the computer");
   assert.equal(await row("MacBook Air").count(), 0, "small spends no line on a computer that is offline");
-  assert.equal(await card.locator(".cols small").first().innerText(), "GB free · 1 offline");
+  assert.equal(await card.locator(".cols small").first().innerText(), "1 offline");
   assert.match((await card.locator(".subs").innerText()).replace(/\s+/g, " "), /43 0 9 61 547/);
-  assert.match(await row("This PC").getAttribute("title"), /ThinkPad \(Desk\)[\s\S]*C: 158 of 366 GB free\nD: 316 of 586 GB free/);
+  assert.match(await row("This PC").getAttribute("title"), /ThinkPad \(Desk\)[\s\S]*C: · 208 GB of 366 GB used, 158 GB free\nD: · 270 GB of 586 GB used, 316 GB free/);
   const size = await page.evaluate(() => fixture.size);
   assert.equal(size.mode, "compact");
-  assert.ok(size.height <= 125, "the widget stays small, not " + size.height);
+  assert.ok(size.height <= 145, "the widget stays small, not " + size.height);
   // Every number has to end inside the window, at the width the window really has.
   const inside = async () => {
     assert.equal(await page.evaluate(() => document.querySelector("#app").offsetWidth), page.viewportSize().width);
-    assert.deepEqual(await card.locator("b, small, header button").evaluateAll(items => items.filter(e => {
+    assert.ok(await card.locator(".use").evaluateAll(items => items.every(e => e.scrollWidth <= e.clientWidth)), "used and total fit their column");
+    assert.deepEqual(await card.locator("b, small, .use, header button").evaluateAll(items => items.filter(e => {
       const r = e.getBoundingClientRect();
       return r.right > innerWidth || r.left < 0 || e.getClientRects().length > 1;
     }).map(e => e.textContent)), [], "nothing is cut off or wrapped");
+    assert.ok(await card.locator(".name").evaluate(e => e.scrollWidth <= e.clientWidth), "the time and date fit");
+    assert.match(await card.locator(".name").innerText(), /07:59, Nov 9$/);
   };
   await inside();
   for (const palette of ["ledger", "phosphor", "tide"]) {
@@ -87,41 +90,66 @@ module.exports = async function testBoard(browser, setup) {
   await card.locator('[data-act="board-zoom"]').click();
   assert.equal(await page.evaluate(() => fixture.prefs.display.widget_large), true);
   assert.equal(await page.evaluate(() => fixture.size.mode), "board");
-  assert.ok(await page.evaluate(() => fixture.size.height) <= 200);
-  await page.setViewportSize({width:300, height:220});
+  assert.ok(await page.evaluate(() => fixture.size.height) <= 215);
+  await page.setViewportSize({width:384, height:240});
   await inside();
   assert.match(await row("MacBook Air").innerText(), /Offline/);
   await shot("large");
+  // A page opened from here is measured at its own width, before the window grows.
+  await row("This PC").click();
+  await page.locator('#app[data-page="devices"]').waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector("#app").offsetWidth), 416);
+  await page.setViewportSize({width:416, height:680});
+  await page.waitForFunction(() => !("grow" in document.querySelector("#app").dataset));
+  await page.evaluate(() => fixture.events["roomleft://collapse"]());
+  await card.waitFor();
+  await page.setViewportSize({width:384, height:240});
+  await inside();
   await card.locator('[data-act="board-zoom"]').click();
   assert.equal(await page.evaluate(() => fixture.size.mode), "compact");
-  await page.setViewportSize({width:212, height:150});
+  await page.setViewportSize({width:300, height:170});
   await shot("light");
 
-  // This computer is live. The others are read once a minute. Nothing is
+  // This computer is live. The others are read twice a minute. Nothing is
   // uploaded, no app is listed and no subscription is checked.
-  await page.evaluate(() => { fixture.load = 94; fixture.local.memory.available = 1.2 * 2 ** 30; fixture.studio.disks[0].available = 80 * 2 ** 30; });
+  await page.evaluate(() => { fixture.calls.length = 0; fixture.load = 94; fixture.local.memory.available = 1.2 * 2 ** 30; fixture.studio.disks[0].available = 80 * 2 ** 30; });
   await page.clock.runFor(6500);
-  assert.deepEqual(await cells("This PC"), ["This PC", "94%", "1.2", "158"]);
+  assert.deepEqual(await cells("This PC"), ["This PC", "94%", "14.5 GB / 15.7 GB", "208 GB / 366 GB"]);
   assert.equal(await row("This PC").locator(".warn").count(), 2, "busy CPU and low memory stand out");
-  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "–", "30", "412"]);
-  await page.clock.runFor(60_000);
-  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "–", "30", "80"]);
+  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "12%", "34 GB / 64 GB", "514 GB / 926 GB"]);
+  // A computer whose Room Left predates CPU sharing shows a dash and says why.
+  await page.evaluate(() => { delete fixture.studio.cpu; });
+  await page.clock.runFor(30_000);
+  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "–", "34 GB / 64 GB", "846 GB / 926 GB"]);
+  assert.match(await row("Mac Studio").getAttribute("title"), /CPU · update Room Left on that computer/);
   assert.equal(await row("Mac Studio").locator(".warn").count(), 1);
-  assert.equal(await count("get_devices:false"), 2);
+  assert.equal(await count("get_devices:false"), 1, "one read in 36 seconds");
   assert.equal(await count("get_devices:true"), 0);
   assert.equal(await count("get_activity"), 0);
   assert.equal(await page.evaluate(() => fixture.check), undefined);
   await shot("low");
 
-  // Old subscription readings keep their numbers and say their age.
-  assert.equal(await card.locator(".name").innerText(), "Room Left");
+  // The header always says when the subscriptions were refreshed, by time and date.
+  assert.equal(await card.locator(".name").innerText(), "Updated 07:59, Nov 9");
+  assert.match(await card.locator(".name").getAttribute("title"), /^Last refresh: Mon, Nov 9 at 07:59 \(\d+m ago\)/);
   await page.clock.runFor(20 * 60_000);
   await page.evaluate(() => { fixture.view.now = new Date().toISOString(); return fixture.events["roomleft://changed"](); });
-  assert.match(await card.locator(".name").innerText(), /^AI 2\dm ago$/);
+  assert.equal(await card.locator(".name").innerText(), "Updated 07:59, Nov 9", "an old time stays until the next refresh");
   assert.match(await card.locator(".subs").innerText(), /43/);
   await page.keyboard.press("F5");
   assert.deepEqual(await page.evaluate(() => fixture.check), {provider:null});
   assert.equal(await count("get_devices:true"), 0, "a refresh from the widget never uploads");
+  const checking = on => page.evaluate(on => { for (const p of fixture.view.providers) p.checking = on; return fixture.events["roomleft://changed"](); }, on);
+  await checking(true);
+  assert.equal(await card.locator(".name").innerText(), "Checking…");
+  await page.evaluate(() => {
+    fixture.view.providers[0].failure = {title:"Couldn’t check Claude", hint:""};
+    for (const p of fixture.view.providers.slice(1)) p.observed_at = new Date().toISOString();
+  });
+  await checking(false);
+  assert.equal(await card.locator(".name").innerText(), "Updated 08:20, Nov 9", "a refresh shows its own time and date");
+  assert.equal(await card.locator(".sub.late").count(), 1, "only the number whose check failed is dimmed");
+  assert.match(await card.locator(".sub").first().getAttribute("title"), /Not updated since 07:59, Nov 9$/);
 
   // Drag it by any part. A press that stays put is a click, and leaving comes back here.
   const box = await row("This PC").boundingBox();

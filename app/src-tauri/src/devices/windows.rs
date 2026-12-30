@@ -39,6 +39,7 @@ pub(super) fn capture() -> Capacity {
         memory,
         disks,
         swap: None,
+        cpu: None,
     }
 }
 

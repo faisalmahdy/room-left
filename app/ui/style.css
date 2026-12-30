@@ -538,6 +538,8 @@ footer .link { flex-shrink: 0; padding: 7px 6px }
 @media (max-width: 310px) {
   #app:not([data-page=widget]) { width: 416px }
 }
+/* The larger board is wider than that. Only the page that replaces it grows. */
+#app[data-grow] { width: 416px }
 .widget {
   display: flex; align-items: center; height: 40px; padding-right: 3px;
 }

@@ -3,53 +3,59 @@
 /* Each size sets its own width, so it is laid out right before the window follows. */
 #app:has(> .board) { padding: 0; width: max-content }
 .board {
-  width: 212px;
-  --row: 15px; --size: 11px; --cap: 9.5px; --logo: 12px; --pad: 8px; --cells: 29px 27px 27px;
+  width: 300px;
+  --row: 18px; --size: 12px; --cap: 10px; --logo: 14px; --pad: 10px; --cells: 31px 93px 92px;
   font-size: var(--size); font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0; text-transform: none; padding-bottom: 5px;
 }
-.board.large { width: 300px; --row: 21px; --size: 13px; --cap: 10.5px; --logo: 16px; --pad: 14px; --cells: 38px 42px 42px; padding-bottom: 9px }
+.board.large { width: 384px; --row: 23px; --size: 13.5px; --cap: 11px; --logo: 17px; --pad: 14px; --cells: 40px 118px 118px; padding-bottom: 9px }
 .board small { display: inline; font-size: var(--cap); line-height: 1.2; color: var(--subtle) }
 .board b { font-size: inherit; font-weight: 600 }
 /* The header is also the handle. */
-.board header { min-height: 0; height: 19px; margin: 0; padding: 0 1px 0 var(--pad); gap: 0; background: color-mix(in oklab, var(--text) 5%, transparent) }
+.board header { min-height: 0; height: 22px; margin: 0; padding: 0 1px 0 var(--pad); gap: 0; background: color-mix(in oklab, var(--text) 5%, transparent) }
 .board.large header { height: 26px; padding-right: 5px }
 .board .name { flex: 1; margin: 0; font-size: var(--cap); font-weight: 550; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .board .name:hover { background: none; color: var(--text) }
-.board header .icon { width: 20px; height: 19px; border-radius: 0 }
-.board header .ico { width: 11px; height: 11px; stroke-width: 2 }
+.board header .icon { width: 24px; height: 22px; border-radius: 0 }
+.board header .ico { width: 12.5px; height: 12.5px; stroke-width: 1.9 }
 .board.large header .icon { width: 27px; height: 22px; border-radius: 6px }
 .board.large header .ico { width: 14px; height: 14px; stroke-width: 1.8 }
 .board header [data-act=quit]:hover { background: var(--out); color: white }
 .board.checking [data-act=glance-refresh] .ico { animation: glance-turn 1.1s linear infinite }
-.subs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; row-gap: 1px; padding: 4px calc(var(--pad) - 3px) 2px }
+.subs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; row-gap: 1px; padding: 5px calc(var(--pad) - 3px) 2px }
 .large .subs { padding-block: 8px 5px; row-gap: 5px }
 .subs > .link { grid-column: 1 / -1; padding: 1px 3px; font-size: var(--size) }
-.sub { display: flex; min-width: max-content; align-items: center; gap: 3px; height: 18px; padding: 0 2px; border-radius: 5px }
+.sub { display: flex; min-width: max-content; align-items: center; gap: 4px; height: 21px; padding: 0 3px; border-radius: 5px }
 .large .sub { gap: 5px; height: 24px; padding: 0 3px }
 .sub .face { position: relative; display: grid; width: var(--logo); height: var(--logo); flex: none }
 .sub .ico { width: 100%; height: 100%; margin: 0 }
 .sub .ico:is(.codex, .grok, .higgsfield) { border-radius: 3px }
 .sub .face i {
-  position: absolute; right: -3px; bottom: -3px; min-width: 7px; border-radius: 2px; text-align: center;
-  font: 700 6.5px/7.5px var(--font); background: var(--text); color: var(--bg);
+  position: absolute; right: -3px; bottom: -3px; min-width: 8px; border-radius: 2.5px; text-align: center;
+  font: 700 7px/8px var(--font); background: var(--text); color: var(--bg);
 }
 .large .sub .face i { right: -4px; min-width: 9px; border-radius: 3px; font: 700 7.5px/9px var(--font) }
 .sub .face:has(i) { margin-right: 1px }
 .sub b { font-weight: 640; white-space: nowrap }
-.small .tight { --logo: 11px }
+.small .tight { --logo: 13px }
 .tight { column-gap: 0; padding-inline: calc(var(--pad) - 5px) }
 .tight .sub { gap: 2px; padding: 0 1px; font-size: calc(var(--size) - .8px); letter-spacing: -.2px }
 .sub.bad b { color: var(--red) }
-.sub.blank b { color: var(--subtle) }
+.sub.blank b, .sub.late b { color: var(--subtle) }
 .cols, .pc { display: grid; grid-template-columns: minmax(0, 1fr) var(--cells); align-items: center; text-align: right }
-.cols { height: 13px; margin: 0 var(--pad) }
+.cols { height: 15px; margin: 0 var(--pad) }
 .large .cols { height: 20px; border-top: 1px solid var(--line); padding-top: 4px }
 .cols > :first-child { text-align: left; white-space: nowrap }
 .pc { width: calc(100% - 2 * var(--pad) + 8px); margin: 0 calc(var(--pad) - 4px); padding: 0 4px; height: var(--row); line-height: var(--row); border-radius: 4px }
-.pc > span { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.pc > :first-child { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .pc b { font-weight: 480 }
 .pc.mine, .pc.mine b { font-weight: 640 }
-.pc .warn { color: var(--amber); font-weight: 640 }
-.pc.past, .pc.past b { color: var(--subtle) }
+/* What is used comes first. The size of it is the quieter half. */
+.pc .use { font-size: calc(var(--size) - 1.5px); color: var(--muted); white-space: nowrap }
+.pc .use i { font-style: normal }
+.terse .use i { display: none }
+.pc .use b { font-size: var(--size); color: var(--text) }
+.pc .warn, .pc .warn b { color: var(--amber); font-weight: 640 }
+.pc .use.warn { color: var(--muted); font-weight: 400 }
+.pc.past, .pc.past b, .pc.past .use { color: var(--subtle) }
 .pc .note { grid-column: 2 / -1 }
 @media (prefers-reduced-motion: reduce) { .board * { animation: none !important } }

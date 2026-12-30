@@ -49,17 +49,65 @@ pub async fn get_activity() -> Result<Activity, String> {
 /// never waits, so a widget that stays open can ask every few seconds.
 #[tauri::command]
 pub fn get_load() -> Option<f64> {
-    #[cfg(windows)]
-    {
-        use std::{sync::Mutex, time::Instant};
-        static LAST: Mutex<Option<(Instant, (u64, u64))>> = Mutex::new(None);
-        let now = local::system_times()?;
-        let last = LAST.lock().ok()?.replace((Instant::now(), now));
-        // An average since the widget was last open says nothing about now.
-        let (_, before) = last.filter(|(at, _)| at.elapsed().as_secs() < 15)?;
+    static METER: Meter = Meter::new();
+    // An average since the widget was last open says nothing about now.
+    METER.read(15)
+}
+
+/// The figure sent with a shared reading. Uploads are 15 seconds apart, so
+/// each one covers the time since the last. A first or late one takes a
+/// quarter of a second. Call it from a blocking thread.
+pub(super) fn sampled() -> Option<f64> {
+    static METER: Meter = Meter::new();
+    let percent = METER.read(90).or_else(|| {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        METER.read(90)
+    })?;
+    Some((percent * 10.0).round() / 10.0)
+}
+
+/// Remembers the last counters. Two uses must not share one, or each would
+/// cut the other's interval short.
+struct Meter(std::sync::Mutex<Option<(std::time::Instant, (u64, u64))>>);
+
+impl Meter {
+    const fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+
+    fn read(&self, max_age: u64) -> Option<f64> {
+        let now = system_times()?;
+        let last = self.0.lock().ok()?.replace((std::time::Instant::now(), now));
+        let (_, before) = last.filter(|(at, _)| at.elapsed().as_secs() < max_age)?;
         summary::busy(before, now)
     }
-    #[cfg(not(windows))]
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+use local::system_times;
+
+/// `(all, idle)` from the first line of /proc/stat. Guest time is already
+/// part of user time, and waiting on a disk leaves the core free.
+#[cfg(any(target_os = "linux", test))]
+fn proc_stat(text: &str) -> Option<(u64, u64)> {
+    let fields: Vec<u64> = text
+        .lines()
+        .next()?
+        .strip_prefix("cpu ")?
+        .split_whitespace()
+        .take(8)
+        .map_while(|v| v.parse().ok())
+        .collect();
+    (fields.len() >= 5).then(|| (fields.iter().sum(), fields[3] + fields[4]))
+}
+
+#[cfg(target_os = "linux")]
+fn system_times() -> Option<(u64, u64)> {
+    proc_stat(&std::fs::read_to_string("/proc/stat").ok()?)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn system_times() -> Option<(u64, u64)> {
     None
 }
 
@@ -67,11 +115,13 @@ pub fn get_load() -> Option<f64> {
 #[path = "activity/macos.rs"]
 mod local;
 
-#[cfg(any(windows, target_os = "macos", test))]
 mod summary {
+    #[cfg(any(windows, target_os = "macos", test))]
     use super::{Activity, App};
+    #[cfg(any(windows, target_os = "macos", test))]
     use std::collections::BTreeMap;
 
+    #[cfg(any(windows, target_os = "macos", test))]
     pub(super) struct Process {
         pub name: String,
         pub memory_bytes: u64,
@@ -80,7 +130,6 @@ mod summary {
     }
 
     /// `(all, idle)` ticks at two moments. "All" already includes idle time.
-    #[cfg(any(windows, test))]
     pub(super) fn busy(before: (u64, u64), after: (u64, u64)) -> Option<f64> {
         let all = after.0.checked_sub(before.0).filter(|&all| all > 0)?;
         let idle = after.1.checked_sub(before.1)?.min(all);
@@ -395,6 +444,20 @@ mod tests {
         assert_eq!(busy((1000, 600), (1400, 1000)), Some(0.0));
         assert_eq!(busy((1000, 600), (1000, 600)), None, "no time has passed");
         assert_eq!(busy((1000, 600), (900, 500)), None, "counters went back");
+    }
+
+    #[test]
+    fn proc_stat_counts_waiting_as_idle_and_guests_once() {
+        let line = "cpu  100 0 50 800 40 0 10 0 25 0\ncpu0 1 1 1 1";
+        assert_eq!(super::proc_stat(line), Some((1000, 840)));
+        assert_eq!(super::proc_stat("cpu 1 2"), None);
+        assert_eq!(super::proc_stat("intr 5"), None);
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_shared_reading_always_has_a_load() {
+        assert!(super::sampled().is_some_and(|p| (0.0..=100.0).contains(&p)));
     }
 
     #[cfg(windows)]

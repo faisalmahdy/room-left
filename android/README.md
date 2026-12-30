@@ -46,7 +46,7 @@ Use a trusted, single-user Linux machine running Python 3.10+, systemd user serv
 sh android/server/install.sh --providers codex,claude,grok,antigravity
 ```
 
-   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh`.
+   For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.4.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
 4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect and sync**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.

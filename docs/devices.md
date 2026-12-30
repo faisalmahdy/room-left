@@ -1,8 +1,8 @@
 # Memory and storage across your devices
 
 Open **Devices** to see available memory and disk space across your machines.
-In [Room Left 0.9.4 for macOS](../README.md#get-started-on-macos) and
-[0.9.10 for Windows](../README.md#get-started-on-windows), you can also see
+In [Room Left 0.9.12 for macOS](../README.md#get-started-on-macos) and
+[0.9.12 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
 check capacity on your phone with the [Android 0.3.7 preview](../android/README.md).
@@ -41,7 +41,7 @@ New installations start with **This Mac** or **This PC**. Connecting a
 server and choosing its card are separate steps. Add the server itself if
 you want to see its storage.
 
-**Upgrading a Mac with a connected server?** Version 0.9.4 keeps showing all
+**Upgrading a Mac with a connected server?** Version 0.9.4 and later keep showing all
 eligible Tailscale devices when you refresh. It leaves your sharing and
 refresh settings alone and saves no new device names or IDs. You can
 customize **This Mac** right away. To customize other devices, click
@@ -137,6 +137,7 @@ Tailscale, MagicDNS and HTTPS. Run one of the following commands at the
 repository root as the regular user, without sudo. For the bundled installer,
 download [RoomLeft-Server-0.3.3.sh](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh)
 and replace `android/server/install.sh` with `./RoomLeft-Server-0.3.3.sh`.
+The bundled 0.3.3 installer has no [CPU sharing](#cpu-from-other-computers).
 
 **Already running the Room Left service for Android?** Upgrade as the original
 user. This backs up the managed server code when it changes, preserves your
@@ -201,8 +202,22 @@ To package the standalone reporter and installer, use
 
 ```sh
 python3 -I android/server/bundle.py --reporter RoomLeft-Reporter.pyz
-python3 -I android/server/bundle.py RoomLeft-Server-0.3.3.sh
+python3 -I android/server/bundle.py RoomLeft-Server-0.3.4.sh
 ```
+
+### CPU from other computers
+
+A shared reading can include one CPU percentage for the whole computer. This needs
+three things.
+
+1. Server 0.3.4. In a checkout of this repository on the Linux host, run
+   `sh android/server/install.sh --upgrade`. The host then reports its own CPU too.
+2. Room Left 0.9.12 for Windows or macOS on the computer that shares, or
+   `android/server/report.py` from a current checkout.
+3. A reading from the last 15 minutes. Turn on **Auto-refresh Devices** there to
+   keep it current.
+
+Otherwise the widget shows a dash for CPU. Memory and disk keep working.
 
 ## Phones and tablets
 
@@ -287,8 +302,9 @@ accounts for about 10% of the machine.
   sets when available. Older systems can include shared pages. Open
   **Task Manager** for the full list.
 
-App names, per-app figures and CPU samples stay in memory on the local
-computer. Room Left never saves them to disk or sends them to the server.
+App names and per-app figures stay in memory on the local computer. Room Left
+never saves them to disk or sends them to the server. From 0.9.12, a shared
+reading includes one CPU percentage for the whole computer.
 
 The desktop keeps snapshots in memory, hides readings older than a day and
 starts empty after quitting. With automatic refresh enabled, local readings
@@ -350,7 +366,8 @@ claimed device identities. The desktop selects the server by Tailscale node ID.
 - `GET /devices` and `GET /` require the same private identity. The dashboard
   reads only `/v1/capacity` and loads no external scripts, fonts or analytics.
 - `PUT /v1/capacity` accepts at most 16 KiB of versioned memory, swap and
-  drive counters. It permits up to 32 volumes with generic names, filesystem
+  drive counters, and from server 0.3.4 an optional CPU percentage. The desktop
+  leaves it out for an older server. It permits up to 32 volumes with generic names, filesystem
   types and removable flags. The server assigns device identity and time.
   Reports exclude personal mount names, disk labels, file lists, processes,
   credentials and AI usage. The capacity feed is separate from `/v1/usage`.

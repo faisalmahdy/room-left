@@ -1616,8 +1616,11 @@ function render() {
   // A redraw while typing must not move the caret.
   const caret = active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
   const scroll = document.scrollingElement.scrollTop;
+  const wide = !!root.querySelector(".board.large");
   root.dataset.page = page;
   root.innerHTML = html;
+  if (root.querySelector(".board") || innerWidth > 400) delete root.dataset.grow;
+  else if (wide) root.dataset.grow = "";
   glance.settle();
   board.settle();
   document.scrollingElement.scrollTop = scroll;
@@ -2036,6 +2039,8 @@ document.addEventListener("contextmenu", e => {
   if (e.target.closest(".higgsfield-help code")) return;
   if (!onMac() || !e.target.closest('input[type="text"], .note, .mac-setup code')) e.preventDefault();
 });
+
+window.addEventListener("resize", () => { if (innerWidth > 400) delete root.dataset.grow; });
 
 // Windows can discard a resize sent while the whole window is minimized.
 // Reapply the compact layout once it is back on screen.

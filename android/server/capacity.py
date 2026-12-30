@@ -49,7 +49,7 @@ def _pair(value, *, disk=False):
 
 def validate(data):
     """Accept only counters and generic volume identifiers. Identity comes from Serve."""
-    if (not isinstance(data, dict) or data.keys() - {"version", "memory", "swap", "disks"}
+    if (not isinstance(data, dict) or data.keys() - {"version", "memory", "swap", "disks", "cpu"}
             or type(data.get("version")) is not int or data["version"] != 1):
         raise ValueError()
     disks = data.get("disks")
@@ -72,7 +72,41 @@ def validate(data):
     sample = {"memory": memory, "disks": disks}
     if data.get("swap") is not None:
         sample["swap"] = _pair(data["swap"])
+    cpu = data.get("cpu")
+    if cpu is not None:
+        if type(cpu) not in (int, float) or not 0 <= cpu <= 100:
+            raise ValueError()
+        sample["cpu"] = round(float(cpu), 1)
     return sample
+
+
+def _ticks(text):
+    """(all, idle) from /proc/stat. Guest time is already in user time, and
+    waiting on a disk leaves the core free."""
+    fields = [int(v) for v in re.match(r"cpu +([0-9 ]+)", text)[1].split()[:8]]
+    return sum(fields), fields[3] + fields[4]
+
+
+_last = None
+
+
+def _cpu(pause=0.25):
+    """Percent busy across all cores since the last reading. A first or old one
+    takes a quarter of a second. One worker at a time calls this."""
+    global _last
+    def now():
+        return time.monotonic(), *_ticks(Path("/proc/stat").read_text())
+    try:
+        before, after = _last, now()
+        if before is None or not 0 < after[0] - before[0] < 90 or after[1] <= before[1]:
+            before = after
+            time.sleep(pause)
+            after = now()
+        _last = after
+        total, idle = after[1] - before[1], after[2] - before[2]
+        return round(100 * (total - idle) / total, 1) if 0 <= idle <= total and total else None
+    except (OSError, TypeError, ValueError, IndexError):
+        return None
 
 
 def _ram(text):
@@ -157,7 +191,7 @@ def local():
         disks = _volumes(Path("/proc/self/mountinfo").read_text(errors="surrogateescape"))
     except OSError:
         pass
-    return validate(dict(version=1, memory=memory, swap=swap, disks=disks))
+    return validate(dict(version=1, memory=memory, swap=swap, disks=disks, cpu=_cpu()))
 
 
 def _last_seen(value):

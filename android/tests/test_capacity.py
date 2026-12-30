@@ -68,6 +68,7 @@ class CapacityTests(unittest.TestCase):
             {"id": "node1"}, {"at": 123}, {"version": True}, {"version": 2}, {"memory": {}},
             {"memory": {"total": 0, "available": 0}}, {"memory": {"total": 15, "available": 16}},
             {"memory": {"total": 2**53, "available": 5}}, {"memory": {"total": 10, "available": True}},
+            {"cpu": -1}, {"cpu": 101}, {"cpu": True}, {"cpu": "5"}, {"cpu": float("nan")},
             {"memory": None, "disks": []}, {"memory": {"total": 10, "available": 8.5}},
             {"disks": [disk] * 33}, {"disks": [disk, disk]}, {"disks": [{"total": 50}]},
             *({"disks": [{**disk, **change}]} for change in (
@@ -76,6 +77,26 @@ class CapacityTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 capacity.validate({**REPORT, **bad})
+
+    def test_cpu_is_optional_and_covers_the_time_between_readings(self):
+        self.assertNotIn("cpu", capacity.validate(REPORT))
+        self.assertEqual(capacity.validate({**REPORT, "cpu": 12.34})["cpu"], 12.3)
+        # Waiting on a disk is idle time. Guest time is already in user time.
+        first = "cpu  100 0 50 800 40 0 10 0 25 0\ncpu0 1"
+        second = "cpu  150 0 50 940 50 0 10 0 60 0\ncpu0 1"
+        self.assertEqual(capacity._ticks(first), (1000, 840))
+        third = "cpu  250 0 50 1040 50 0 10 0 60 0"
+        with patch.object(capacity, "_last", None), patch.object(capacity.time, "sleep") as pause, \
+                patch.object(capacity.time, "monotonic", side_effect=[1, 1.25, 16, 500, 500.25]), \
+                patch.object(capacity.Path, "read_text", side_effect=[first, second, third, first, second]):
+            self.assertEqual(capacity._cpu(), 25.0)
+            self.assertEqual(pause.call_count, 1, "a first reading takes two")
+            self.assertEqual(capacity._cpu(), 50.0)
+            self.assertEqual(pause.call_count, 1, "the next one covers the time since")
+            self.assertEqual(capacity._cpu(), 25.0)
+            self.assertEqual(pause.call_count, 2, "an old one is not averaged in")
+        with patch.object(capacity.Path, "read_text", side_effect=OSError()):
+            self.assertIsNone(capacity._cpu())
 
     def test_only_untagged_devices_owned_by_the_same_login(self):
         host, devices, _ = capacity.inventory(network(), OWNER)

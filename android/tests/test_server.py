@@ -66,7 +66,7 @@ class FeedTests(unittest.TestCase):
             check.assert_called_once_with("codex")
         packet = json.loads(body)
         self.assertEqual(packet["version"], 1)
-        self.assertEqual(packet["serverVersion"], "0.3.3")
+        self.assertEqual(packet["serverVersion"], "0.3.4")
         entry = packet["providers"]["codex"]
         self.assertEqual(entry["report"], report)
         self.assertGreater(entry["checkedAt"], 0)

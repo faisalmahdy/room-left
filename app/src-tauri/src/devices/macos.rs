@@ -150,6 +150,7 @@ pub(super) fn capture() -> Capacity {
     Capacity {
         memory: memory(),
         swap: swap(),
+        cpu: None,
         disks: disks(),
     }
 }

@@ -140,6 +140,7 @@ pub(super) fn capture() -> Capacity {
     Capacity {
         memory: ram(&text, "MemTotal:", "MemAvailable:"),
         swap: ram(&text, "SwapTotal:", "SwapFree:"),
+        cpu: None,
         disks: disks(&String::from_utf8_lossy(&mounts)),
     }
 }

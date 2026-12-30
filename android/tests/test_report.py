@@ -72,12 +72,14 @@ another:/network on /Volumes/Share (nfs, nodev)
 """
         def disk(path, name, fmt, removable):
             return dict(name=name, format=fmt, total=50, available=0, removable=removable)
-        with patch.object(report, "run", side_effect=["16000000\n", vm, mounts]), \
+        load = "       cpu    load average\n us sy id   1m   5m   15m\n  9  9 82  1.5 1.7 1.8\n 12  8 80  1.5 1.7 1.8\n"
+        with patch.object(report, "run", side_effect=["16000000\n", vm, mounts, load]), \
                 patch.object(capacity, "volume", side_effect=disk):
             result = report.mac_reading()
         self.assertEqual(result["memory"], {"total": 16000000, "available": 700 * 16384})
         self.assertEqual([d["name"] for d in result["disks"]], ["/", "Volume 2"])
         self.assertNotIn("Personal", str(result))
+        self.assertEqual(result["cpu"], 20.0, "the line since boot is ignored")
 
     def test_portable_bundle_contains_only_the_reporter(self):
         with tempfile.TemporaryDirectory() as folder:

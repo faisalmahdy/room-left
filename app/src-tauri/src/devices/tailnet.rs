@@ -2,7 +2,8 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use chrono::DateTime;
 use reqwest::{redirect, Client, Response};
@@ -331,15 +332,34 @@ impl Network {
         let (client, url) = self.client(id)?;
         let mut body = serde_json::to_value(sample).map_err(|_| INVALID)?;
         body["version"] = 1.into();
-        let response = client
-            .put(url)
-            .header("Content-Type", "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|_| NetworkError::Transport)?;
-        check_status(&response, 204).map_err(NetworkError::Other)
+        // A server before 0.3.4 refuses a report with a CPU figure. Send that
+        // server memory and disks alone, and ask again later in case it was upgraded.
+        static REFUSED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+        let known = REFUSED.lock().ok().and_then(|r| r.clone());
+        if known.is_some_and(|(server, at)| server == id && at.elapsed() < Duration::from_secs(600)) {
+            without_cpu(&mut body);
+        }
+        loop {
+            let response = client
+                .put(&url)
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .map_err(|_| NetworkError::Transport)?;
+            if response.status().as_u16() == 400 && without_cpu(&mut body) {
+                if let Ok(mut refused) = REFUSED.lock() {
+                    *refused = Some((id.to_owned(), Instant::now()));
+                }
+                continue;
+            }
+            return check_status(&response, 204).map_err(NetworkError::Other);
+        }
     }
+}
+
+fn without_cpu(body: &mut serde_json::Value) -> bool {
+    body.as_object_mut().is_some_and(|fields| fields.remove("cpu").is_some())
 }
 
 fn check_status(response: &Response, expected: u16) -> Result<(), &'static str> {
@@ -440,6 +460,7 @@ mod tests {
         assert_eq!(sample.at, 113_000);
         assert_eq!(sample.server_at, Some(80_000));
         assert_eq!(sample.capacity.disks[0].space.available, 0);
+        assert_eq!(sample.capacity.cpu, None, "a reporter from before CPU sharing is still read");
     }
 
     #[cfg(any(windows, target_os = "macos"))]

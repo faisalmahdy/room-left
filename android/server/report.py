@@ -1,4 +1,4 @@
-"""Report only RAM and local disk counters from a Linux computer or Mac to your Room Left server."""
+"""Report only CPU, RAM and local disk counters from a Linux computer or Mac to your Room Left server."""
 import argparse
 import contextlib
 import http.client
@@ -19,6 +19,15 @@ import capacity
 def run(*args):
     return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, check=True,
                           timeout=5, text=True, env={**os.environ, "LC_ALL": "C"}).stdout
+
+
+def mac_cpu():
+    """The second line covers the second between them. The first is since boot."""
+    try:
+        lines = run("/usr/sbin/iostat", "-n", "0", "-c", "2", "-w", "1").strip().splitlines()
+        return max(0, min(100, 100 - int(lines[-1].split()[2])))
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
 
 
 def mac_reading():
@@ -45,7 +54,8 @@ def mac_reading():
             disks.append(disk)
         if len(disks) == capacity.MAX_DISKS:
             break
-    return capacity.validate({"version": 1, "memory": {"total": total, "available": available}, "disks": disks})
+    return capacity.validate({"version": 1, "memory": {"total": total, "available": available}, "disks": disks,
+                              "cpu": mac_cpu()})
 
 
 def identify(status, target):
@@ -110,7 +120,7 @@ def main():
             pinned = report(args.server.lower(), pinned)
             if not online:
                 print("Capacity sent." if args.once else
-                      "Sharing RAM and storage every 15 seconds. Press Ctrl+C to stop.", flush=True)
+                      "Sharing CPU, RAM and storage every 15 seconds. Press Ctrl+C to stop.", flush=True)
             if args.once:
                 return
             online = True

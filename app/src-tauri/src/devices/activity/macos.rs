@@ -39,6 +39,13 @@ fn host_ticks() -> Option<HostTicks> {
     (result == 0 && count == libc::HOST_CPU_LOAD_INFO_COUNT).then_some(info.cpu_ticks)
 }
 
+/// `(all, idle)`. The counters are 32-bit and wrap. The reading that spans a
+/// wrap goes backwards, and the meter skips it.
+pub(super) fn system_times() -> Option<(u64, u64)> {
+    let ticks = host_ticks()?;
+    Some((ticks.iter().map(|&t| u64::from(t)).sum(), u64::from(ticks[libc::CPU_STATE_IDLE as usize])))
+}
+
 fn elapsed_ticks(before: HostTicks, after: HostTicks) -> (u64, u64) {
     // Each unsigned counter can wrap independently on a long-running Mac.
     let delta = |i: usize| u64::from(after[i].wrapping_sub(before[i]));
