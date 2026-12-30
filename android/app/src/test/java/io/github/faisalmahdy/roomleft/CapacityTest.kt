@@ -121,6 +121,21 @@ class CapacityTest {
         }
     }
 
+    @Test fun processorLoadIsReadOnlyAsAShareAndNeverSentFromThisPhone() {
+        fun load(value: String) = decodeDevices(FEED.replace("\"at\":55000,", "\"at\":55000,\"cpu\":$value,"))
+            .devices.single { it.id == "server" }.sample!!.cpu
+        // Older servers send none. That is a missing figure, not an idle machine.
+        assertNull(decodeDevices(FEED).devices.single { it.id == "server" }.sample!!.cpu)
+        assertNull(load("null"))
+        assertEquals(37.5, load("37.5")!!, 0.0)
+        assertEquals(0.0, load("0")!!, 0.0)
+        assertEquals(100.0, load("100")!!, 0.0)
+        for (bad in listOf("-0.1", "100.1", "\"50\"", "true", "[50]", "{}"))
+            assertThrows(bad, Exception::class.java) { load(bad) }
+        val report = requireNotNull(phoneReport(syntheticPhone().copy(cpu = 50.0))).toString(Charsets.UTF_8)
+        assertFalse(JSONObject(report).has("cpu"))
+    }
+
     @Test fun serverAndViewerMustBeDistinctUniqueMembersOfTheRoster() {
         for (invalid in listOf(
             FEED.replace("\"viewerId\":\"phone\"", "\"viewerId\":\"server\""),

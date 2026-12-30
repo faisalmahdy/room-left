@@ -8,7 +8,8 @@ import org.json.JSONObject
 /** A null online flag means the last check could not confirm this device. */
 internal data class WidgetPeer(
     val id: String, val name: String, val online: Boolean? = null, val at: Long? = null,
-    val memory: Capacity? = null, val disk: Disk? = null, val os: String = ""
+    val memory: Capacity? = null, val disk: Disk? = null, val os: String = "",
+    val cpu: Double? = null
 )
 
 /** Persist only chosen peers, in widget order. Store.connect clears this private
@@ -78,7 +79,7 @@ internal object WidgetDevices {
             val at = checked - (feed.generatedAt - sample.at)
             if (at <= 0 || now - at >= DAY) return@map empty
             val disk = sample.disks.minByOrNull { it.space.available.toDouble() / it.space.total }
-            empty.copy(at = at, memory = sample.memory, disk = disk)
+            empty.copy(at = at, memory = sample.memory, disk = disk, cpu = sample.cpu)
         })
     }
 
@@ -95,6 +96,7 @@ internal object WidgetDevices {
         for (peer in snapshot.peers) {
             val row = JSONObject().put("id", peer.id).put("name", peer.name).put("os", peer.os)
                 .put("online", peer.online).put("at", peer.at).put("ram", peer.memory?.json())
+                .put("cpu", peer.cpu)
             peer.disk?.let { disk ->
                 row.put("disk", disk.space.json().put("name", disk.name)
                     .put("format", disk.format).put("removable", disk.removable))
@@ -129,7 +131,8 @@ internal object WidgetDevices {
                         Disk(it.getString("name"), it.getString("format"), it.capacity(), it.getBoolean("removable"))
                     }
                     choice.copy(online = row.opt("online") as? Boolean, at = at,
-                        memory = row.optJSONObject("ram")?.capacity(), disk = disk)
+                        memory = row.optJSONObject("ram")?.capacity(), disk = disk,
+                        cpu = row.optDouble("cpu").takeIf { it in 0.0..100.0 })
                 }
             }
             Snapshot(if (valid) checked else 0, peers)

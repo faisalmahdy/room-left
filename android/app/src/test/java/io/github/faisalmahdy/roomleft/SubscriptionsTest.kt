@@ -101,31 +101,45 @@ class SubscriptionsTest {
         else -> emptyList()
     }
     private fun View.find(label: String) = labels().first { label in it.text.toString() }
+    private fun View.views(): List<View> = listOf(this) + if (this is ViewGroup)
+        (0 until childCount).flatMap { getChildAt(it).views() } else emptyList()
     private fun dialog() = ShadowDialog.getLatestDialog() as AlertDialog
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pickDateInTimelineThenClearOnCardWithoutPhoneSync() {
+    fun pickDateOnDatesPageThenClearOnCardWithoutPhoneSync() {
         Store.connect(app, host)
         Store.finish(app, host, rows, null)
         val stamp = Store.synced(app)
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         val root = screen.get().window.decorView
+        fun place(tab: Tab) = assertTrue(root.views().first { it.contentDescription == tab.title }.performClick())
+        fun texts() = root.labels().map { it.text.toString() }
+        // Credits read as an amount on every page, never as a share.
+        val line = root.findViewWithTag<View>(HIGGSFIELD)
+        assertTrue(line.labels().any { it.text == "Credits" })
+        assertFalse(line.labels().any { "%" in it.text })
+        assertTrue("No refills or renewals this week." in texts())
+        place(Tab.LIMITS)
         val higgs = root.findViewWithTag<View>(HIGGSFIELD)
         assertTrue(higgs.labels().any { it.text == "credits left" })
         assertFalse(higgs.labels().any { "%" in it.text })
-        assertTrue((root.find("Subscription dates").parent.parent as View).performClick())
+        place(Tab.DATES)
+        assertTrue(texts().containsAll(listOf("Dates", "No date set", "Higgsfield")))
+        assertTrue(listOf("Home", "Work").all { name -> texts().any { name in it } })
+        assertFalse("Upcoming" in texts())
+        assertTrue(root.findViewWithTag<View>(HIGGSFIELD).performClick())
         fun form() = dialog().window!!.decorView
-        assertTrue((form().find("Higgsfield").parent.parent as View).performClick())
         assertTrue(form().find("Renews monthly").performClick())
         val picker = dialog() as DatePickerDialog
-        val day = today.plusDays(9)
+        val day = today.plusDays(5)
         picker.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
         assertTrue(picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val plan = PlanDate("monthly", day)
         assertEquals(plan, Subscriptions.local(app, HIGGSFIELD))
-        assertTrue(form().labels().any { plan.next(today).label in it.text })
-        dialog().dismiss()
+        // The page itself is the list, so the new date shows without another tap.
+        assertTrue("Upcoming" in texts())
+        assertTrue(root.findViewWithTag<View>(HIGGSFIELD).labels().any { plan.next(today).label in it.text })
         root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, 1080, 2340)
@@ -135,6 +149,11 @@ class SubscriptionsTest {
         root.draw(Canvas(bitmap))
         output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         bitmap.recycle()
+        // The same date marks its day on the home screen.
+        place(Tab.GLANCE)
+        assertTrue(texts().any { "Higgsfield renews" in it })
+        assertFalse("No refills or renewals this week." in texts())
+        place(Tab.LIMITS)
         assertTrue(root.findViewWithTag<View>(HIGGSFIELD).find("Renews").performClick())
         assertTrue(form().find("Clear date").performClick())
         assertNull(Subscriptions.next(app, HIGGSFIELD, now))

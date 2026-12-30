@@ -51,8 +51,12 @@ class OverviewWidget : AppWidgetProvider() {
         internal fun refresh(context: Context) {
             val ids = ids(context)
             if (ids.isEmpty()) return
-            val data = context.overview(System.currentTimeMillis(), widget = true)
-            val layouts = OverviewWidgetLayout(context, data).layouts()
+            val now = System.currentTimeMillis()
+            val readings = Store.load(context)
+            val data = context.overview(now, readings, widget = true)
+            val busy = WidgetRefresh.quotasBusy || PhoneWidget.devicesBusy
+            val layouts = OverviewWidgetLayout(context, data,
+                context.glance(now, readings, data, busy, widget = true), now).layouts()
             val manager = AppWidgetManager.getInstance(context)
             try {
                 if (Build.VERSION.SDK_INT >= 31) manager.updateAppWidget(ids, RemoteViews(layouts))

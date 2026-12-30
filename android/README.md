@@ -13,20 +13,23 @@ Track subscriptions over Tailscale, even when your laptop is off. Your provider 
 
 ## Install on your phone
 
-Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. The dashboard footer shows the app version and, after a successful sync with a compatible host, the server version.
+Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. The bottom of **Settings** shows the app version and, after a successful sync with a compatible host, the server version.
 
 Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. If you already have a server, see [Multiple subscriptions](#multiple-subscriptions) to upgrade it in place.
 
 ## What to look for
 
 <p align="center">
-  <img src="../docs/android-overview.png" width="320" alt="Overview with sample quota and RAM highlights, one upcoming reset and three devices">
+  <img src="../docs/android-overview.png" width="320" alt="Glance with one sentence on what to use first, a row per subscription and device, today's resets on a line and the next seven days">
   <img src="../docs/android-devices.png" width="320" alt="Devices preview showing a phone with low storage, the sharing switch and a Linux server">
 </p>
 
 - **Devices** shows this phone's available memory and internal storage. Tap a device for details. Open Android’s Apps or Storage settings for a closer look. Other devices’ running apps stay private.
-- **Overview** shows one row per subscription and the devices you choose. Tap a subscription for details or a machine to open Devices. Tap the refresh icon to check both sections. **Sync now** below the overview checks subscriptions alone.
-- **Next 24h** lists upcoming resets and expiring reset credits in the phone’s local time. Tap an event to open the account or **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
+- **Glance** is the home screen. One sentence says what to use first or what needs you. Below it, every subscription is a row with what is left and when it resets, and every device you choose is a row with CPU, free RAM and free disk. Tap a subscription to open its limits in place or a machine to open Devices. Tap the refresh icon to check both sections.
+- **Today** puts the resets, returns and expiring reset credits of the next 24 hours on one line, in the phone’s local time. **Next 7 days** marks the days a weekly limit refills or a plan renews or ends. Tap a day to read what happens.
+- **CPU** comes from computers running a server or desktop app that reports it. Phones report none, and the figure disappears once a reading is old.
+- The bar at the bottom opens **Limits** with every quota as a card, **Devices**, **Dates** and **Settings**. **Sync now** on Limits checks subscriptions alone.
+- **Next 24h** on Limits lists the same events with **Copy status** for a short summary. The summary leaves out nicknames, balances and notes.
 - **History** opens the selected quota. The mark on each bar and the dashed line in the chart show an even pace. For exhausted quotas the bar shows how much of the quota window has passed. Tap another quota to compare.
 - **Forecasts** compare your recent usage with your average across the current window. The shaded area shows the range between those two projections. Room Left needs fresh readings spanning at least 15 minutes for a five-hour session, or six hours for a week. It also waits for the first 5% of the window to pass. A missing window, a reset or too little history can leave the chart without a forecast.
 - **Hold my place** lets you leave a short private note on a blocked subscription. Select **Notify me** to request a generic alert after a fresh sync confirms the account is usable again. Android may delay background sync. Notes stay off the widget, server and notification. A returned note expires after a day.
@@ -49,7 +52,7 @@ sh android/server/install.sh --providers codex,claude,grok,antigravity
    For capacity alone, use `sh android/server/install.sh --devices-only` and skip CLI sign-in. To build the installer, run `python3 -I android/server/bundle.py RoomLeft-Server-0.3.4.sh`.
 
 3. The installer adds the `room-left.service` user service and configures private HTTPS on port 8443. It requires permission to use Tailscale Serve. Do not run the installer with sudo. Check `systemctl --user status room-left` and `tailscale serve status`. For startup before a user logs in, check `loginctl show-user "$USER" -p Linger`. If needed, the host administrator can enable lingering for that user.
-4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect and sync**. Once the dashboard opens, press **Add widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
+4. Connect the phone to Tailscale. Tap **Connect server**, enter the printed `machine.network.ts.net:8443` address and tap **Connect and sync**. Once the home screen opens, tap **Settings → Add a widget** or use the launcher’s widget picker. Resize for the detailed view. Sample mode works without a server and never populates the widget.
 
 ## Higgsfield credits
 
@@ -72,7 +75,7 @@ After a sign-in or workspace change, tap **Sync now** in manual mode. On an auto
   <img src="../docs/android-subscriptions.png" width="420" alt="Example AI widget with two Codex accounts, Higgsfield credits and upcoming subscription dates">
 </p>
 
-In Android 0.3.3, tap **Subscription dates** and choose an account, or tap **Set date** on its card. Choose **Renews monthly** or **Ends on a date**, select the date and tap **Save**. Each slot has its own date. A plan that renews on the 31st uses February’s last day and returns to the 31st in March. Fixed end dates stay visible after they pass. Quota resets and expiring reset credits have their own schedule.
+Open **Dates** and choose a plan, or tap **Set date** on its card in **Limits**. Choose **Renews monthly** or **Ends on a date**, select the date and tap **Save**. Each slot has its own date. A plan that renews on the 31st uses February’s last day and returns to the 31st in March. Fixed end dates stay visible after they pass. Quota resets and expiring reset credits have their own schedule.
 
 Editing a date works offline and never requests a provider check. Phone dates stay in app-private storage and take priority over server dates. Tap the saved date to edit it, clear it or use the server date again. Changing or disconnecting the server clears the dates on the phone.
 
@@ -88,7 +91,7 @@ The server stores these optional defaults under `~/.local/state/room-left/` as `
 
 ## Refresh settings
 
-In **Settings → Refresh**, set subscription and device updates separately. Both switches start off, including after an upgrade from 0.3.1. The old phone schedule only read saved results. Enable it again if you want the phone to request fresh checks. Turning off both cancels the phone's background sync job.
+In **Settings → Refresh**, set subscription and device updates separately. A switch takes effect as soon as you flip it. Both switches start off, including after an upgrade from 0.3.1. The old phone schedule only read saved results. Enable it again if you want the phone to request fresh checks. Turning off both cancels the phone's background sync job.
 
 - **Sync now** requests a check from a manual server running 0.3.2 or later. Simultaneous requests and taps within 30 seconds of completion share a result. Older servers and hosts in automatic mode supply their latest snapshot.
 - **Auto-refresh subscriptions** requests updates on open, every five minutes while visible and about every 15 minutes in the background. Android may delay background jobs. This switch can trigger checks even when the server has no schedule of its own.
@@ -181,19 +184,21 @@ Only enable tools you trust and have tested. On Linux, the Claude Console balanc
 
 ### Overview widget
 
-Long-press the home screen, open **Widgets** and add **Room Left · Overview**. You can also tap **Add widget → Overview · AI and Devices** in the app. Stretch it vertically to see more rows. The existing AI and Devices widgets are still available.
+Long-press the home screen, open **Widgets** and add **Room Left · Overview**. You can also tap **Add widget → Overview · AI and Devices** in the app. The existing AI and Devices widgets are still available.
 
-The top area disappears when nothing qualifies. It can show up to three things together.
+The widget opens with the same sentence as the app: the account to use first, or the one thing that needs you. Tap the sentence to open what it names. Below it are the same rows as the home screen.
 
-- The lowest subscription below **10% left**, including exhausted quotas. Claude follows your weekly display preference. Higgsfield shows credits without inventing a percentage.
-- The tightest RAM or disk reading below **20% available** on this phone or a selected device. Disk figures use the drive with the least space available as a percentage of capacity.
-- The next usable account quota resetting **within one hour**. A low quota already highlighted gets no duplicate reminder. The app counts down, while the widget shows the local reset time.
+- **AI** shows what is left and when it resets. An account that is out reads **Out**, with the time it comes back and a bar for how much of the wait has passed. The account to use first has a soft highlight. Claude follows your weekly display preference. Higgsfield shows credits without inventing a percentage.
+- **Devices** shows free RAM and disk in GiB. A **CPU** column appears when one of the rows shown reports it. Disk figures use the drive with the least space available as a percentage of capacity.
+- A subscription below **10% left** and a RAM or disk reading below **20% available** stand out in color.
 
-Only fresh readings qualify. AI readings age out after 15 minutes and device readings after 45 seconds. Saved values remain visible with a label. Android may delay redrawing the widget while asleep.
+Stretch the widget vertically to see more. Rows come first. A taller widget adds **Today**, a line of the next 24 hours with a pin for each reset, return and expiring reset credit. Taller still adds **Next 7 days**, with a logo on each day a long window refills or a plan renews or ends. A band with nothing to show takes no space.
 
-Tap **Refresh** in the upper-right corner to stay on your home screen. Room Left measures this phone, reads the latest reports from your chosen computers and checks subscriptions in the background. You can see the phone reading while the server finishes. **Checking…** returns to **Refresh** when the check ends. If the server is unavailable, the widget keeps the saved values. Reconnect Tailscale and tap **Refresh** again.
+The widget shows clock times where the app counts down, because Android may delay redrawing it while asleep. Only fresh readings count as current. AI readings age out after 15 minutes and device readings after 45 seconds. Saved values remain visible with a label. When every AI reading is a saved one and nothing else needs you, the sentence says **Saved readings**.
 
-The button works in manual mode. It never uploads phone readings or changes your [automatic refresh settings](#refresh-settings). Tap a subscription or a device row to open its details. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
+Tap the circular arrows in the upper-right corner to stay on your home screen. Room Left measures this phone, reads the latest reports from your chosen computers and checks subscriptions in the background. You can see the phone reading while the server finishes. The line under the sentence shows **Checking…** until the check ends, then the time of the last AI check. If the server is unavailable, the widget keeps the saved values and shows **AI · Retry**. Reconnect Tailscale and tap the arrows again.
+
+The button works in manual mode. It never uploads phone readings or changes your [automatic refresh settings](#refresh-settings). Tap a subscription, a pin or a day to open that account, and a device row to open **Devices**. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
 
 ### Devices widget
 
