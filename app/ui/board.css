@@ -3,29 +3,29 @@
 /* Each size sets its own width, so it is laid out right before the window follows. */
 #app:has(> .board) { padding: 0; width: max-content }
 .board {
-  width: 300px;
-  --row: 18px; --size: 12px; --cap: 10px; --logo: 14px; --pad: 10px; --cells: 31px 93px 92px;
-  font-size: var(--size); font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0; text-transform: none; padding-bottom: 5px;
+  width: 348px;
+  --row: 26px; --line-h: 15px; --bar: 5px; --gap: 10px; --size: 13px; --cap: 11px; --logo: 16px; --pad: 11px; --cells: 53px 102px 101px;
+  font-size: var(--size); font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0; text-transform: none; padding-bottom: 6px;
 }
-.board.large { width: 384px; --row: 23px; --size: 13.5px; --cap: 11px; --logo: 17px; --pad: 14px; --cells: 40px 118px 118px; padding-bottom: 9px }
+.board.large { width: 436px; --row: 33px; --line-h: 19px; --bar: 6px; --gap: 15px; --size: 15px; --cap: 12px; --logo: 19px; --pad: 15px; --cells: 60px 129px 128px; padding-bottom: 10px }
 .board small { display: inline; font-size: var(--cap); line-height: 1.2; color: var(--subtle) }
 .board b { font-size: inherit; font-weight: 600 }
 /* The header is also the handle. */
-.board header { min-height: 0; height: 22px; margin: 0; padding: 0 1px 0 var(--pad); gap: 0; background: color-mix(in oklab, var(--text) 5%, transparent) }
-.board.large header { height: 26px; padding-right: 5px }
+.board header { min-height: 0; height: 24px; margin: 0; padding: 0 1px 0 var(--pad); gap: 0; background: color-mix(in oklab, var(--text) 5%, transparent) }
+.board.large header { height: 29px; padding-right: 5px }
 .board .name { flex: 1; margin: 0; font-size: var(--cap); font-weight: 550; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .board .name:hover { background: none; color: var(--text) }
-.board header .icon { width: 24px; height: 22px; border-radius: 0 }
-.board header .ico { width: 12.5px; height: 12.5px; stroke-width: 1.9 }
-.board.large header .icon { width: 27px; height: 22px; border-radius: 6px }
-.board.large header .ico { width: 14px; height: 14px; stroke-width: 1.8 }
+.board header .icon { width: 27px; height: 24px; border-radius: 0 }
+.board header .ico { width: 13.5px; height: 13.5px; stroke-width: 1.9 }
+.board.large header .icon { width: 30px; height: 25px; border-radius: 6px }
+.board.large header .ico { width: 15px; height: 15px; stroke-width: 1.8 }
 .board header [data-act=quit]:hover { background: var(--out); color: white }
 .board.checking [data-act=glance-refresh] .ico { animation: glance-turn 1.1s linear infinite }
 .subs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; row-gap: 1px; padding: 5px calc(var(--pad) - 3px) 2px }
 .large .subs { padding-block: 8px 5px; row-gap: 5px }
 .subs > .link { grid-column: 1 / -1; padding: 1px 3px; font-size: var(--size) }
-.sub { display: flex; min-width: max-content; align-items: center; gap: 4px; height: 21px; padding: 0 3px; border-radius: 5px }
-.large .sub { gap: 5px; height: 24px; padding: 0 3px }
+.sub { display: flex; min-width: max-content; align-items: center; gap: 4px; height: 23px; padding: 0 3px; border-radius: 5px }
+.large .sub { gap: 5px; height: 27px; padding: 0 3px }
 .sub .face { position: relative; display: grid; width: var(--logo); height: var(--logo); flex: none }
 .sub .ico { width: 100%; height: 100%; margin: 0 }
 .sub .ico:is(.codex, .grok, .higgsfield) { border-radius: 3px }
@@ -36,16 +36,27 @@
 .large .sub .face i { right: -4px; min-width: 9px; border-radius: 3px; font: 700 7.5px/9px var(--font) }
 .sub .face:has(i) { margin-right: 1px }
 .sub b { font-weight: 640; white-space: nowrap }
-.small .tight { --logo: 13px }
+.small .tight { --logo: 14px }
 .tight { column-gap: 0; padding-inline: calc(var(--pad) - 5px) }
 .tight .sub { gap: 2px; padding: 0 1px; font-size: calc(var(--size) - .8px); letter-spacing: -.2px }
 .sub.bad b { color: var(--red) }
 .sub.blank b, .sub.late b { color: var(--subtle) }
 .cols, .pc { display: grid; grid-template-columns: minmax(0, 1fr) var(--cells); align-items: center; text-align: right }
-.cols { height: 15px; margin: 0 var(--pad) }
-.large .cols { height: 20px; border-top: 1px solid var(--line); padding-top: 4px }
+.cols { height: 17px; margin: 0 var(--pad) }
+.large .cols { height: 22px; border-top: 1px solid var(--line); padding-top: 4px }
 .cols > :first-child { text-align: left; white-space: nowrap }
-.pc { width: calc(100% - 2 * var(--pad) + 8px); margin: 0 calc(var(--pad) - 4px); padding: 0 4px; height: var(--row); line-height: var(--row); border-radius: 4px }
+.pc { width: calc(100% - 2 * var(--pad) + 8px); margin: 0 calc(var(--pad) - 4px); padding: 0 4px; height: var(--row); line-height: var(--line-h); border-radius: 4px }
+.pc:has(.note) { height: calc(var(--row) - 6px) }
+/* A name or a dash has no bar. It still sits on the same line as the figures. */
+.pc:not(:has(.note)) > :is(:first-child, small) { margin-bottom: calc(var(--bar) + 1px); line-height: var(--line-h) }
+/* The figure ends where its bar ends. The gap keeps two bars from touching. */
+.pc-load { display: block; min-width: 0 }
+.pc-load > :first-child { display: block; height: var(--line-h) }
+.stripe { display: block; height: var(--bar); margin: 1px 0 0 var(--gap); border-radius: 9px; overflow: hidden; background: color-mix(in oklab, var(--text) 16%, transparent) }
+.stripe::after { content: ""; display: block; width: var(--full); height: 100%; border-radius: inherit; background: color-mix(in oklab, var(--text) 62%, transparent) }
+.mine .stripe::after { background: color-mix(in oklab, var(--text) 80%, transparent) }
+.low .stripe::after { background: var(--amber) }
+.past .stripe::after { background: color-mix(in oklab, var(--text) 35%, transparent) }
 .pc > :first-child { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .pc b { font-weight: 480 }
 .pc.mine, .pc.mine b { font-weight: 640 }

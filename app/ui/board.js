@@ -2,7 +2,7 @@
 
 // Everything, always open: each subscription, this computer and the others, in
 // one small table. Nothing has to be clicked or pointed at. This computer
-// updates every few seconds and the others every minute (see devices.js).
+// updates every few seconds and the others twice a minute (see devices.js).
 // Subscriptions keep the refresh setting the person chose.
 const board = (() => {
   const FRESH = 15 * 60_000, LOCAL = "this-computer";
@@ -38,18 +38,22 @@ const board = (() => {
     // CPU says nothing once it is old. A computer that never sends it needs an update.
     const theirs = Number.isFinite(sample?.cpu) ? sample.cpu : null;
     const cpu = mine ? devicePanel.cpu() : i.old ? null : theirs;
+    // Only a computer can be updated to send CPU. A phone never does.
+    const behind = !mine && i.known && !i.old && theirs == null && !/^(android|ios)$/i.test(i.d.os);
     const drives = (sample?.disks || []).filter(c => c.total > 0).map(c => (c.name === "/" ? "Disk" : c.name) + " · " + say(c));
     const tip = about(i.name, i.offline && "Offline", cpu != null ? "CPU · " + Math.round(cpu) + "% busy"
-      : !mine && i.known && theirs == null && "CPU · update Room Left on that computer to see it", ram && "RAM · " + say(ram), drives,
+      : behind && "CPU · update Room Left on that computer to see it", ram && "RAM · " + say(ram), drives,
       !mine && Number.isFinite(i.checked) && "Read " + glance.ago(i.checked, now));
+    // A bar fills up as the computer does, the same way for all three.
+    const load = (figure, share, low) => `<span class="pc-load${low ? " low" : ""}">${figure}<i class="stripe" style="--full:${Math.round(Math.min(1, Math.max(0, share)) * 1000) / 10}%"></i></span>`;
     const cell = (c, low) => {
       if (!c) return "<small>–</small>";
       const [a, au] = gb(used(c)), [t, tu] = gb(c.total);
-      return `<span class="use${low ? " warn" : ""}"><b>${a}</b>${au === tu ? `<i> ${au}</i>` : " " + au} / ${t} ${tu}</span>`;
+      return load(`<span class="use${low ? " warn" : ""}"><b>${a}</b>${au === tu ? `<i> ${au}</i>` : " " + au} / ${t} ${tu}</span>`, used(c) / c.total, low);
     };
     const row = i.offline ? '<small class="note">Offline</small>'
       : !i.known && !mine ? `<small class="note">${esc(i.d.state === "No report" ? "No report" : "–")}</small>`
-      : `${cpu != null ? `<b class="${cpu >= 90 ? "warn" : ""}">${Math.round(cpu)}%</b>` : "<small>–</small>"}${cell(ram, i.tightRam)}${cell(disk, i.tightDisk)}`;
+      : `${cpu != null ? load(`<b class="${cpu >= 90 ? "warn" : ""}">${Math.round(cpu)}%</b>`, cpu / 100, cpu >= 90) : `<small>${behind ? "Update" : "–"}</small>`}${cell(ram, i.tightRam)}${cell(disk, i.tightDisk)}`;
     return `<button class="pc${mine ? " mine" : ""}${i.offline || (!mine && i.old) ? " past" : ""}" data-act="devices" data-id="${esc(i.id)}" data-focus="board-${esc(i.id)}"
       title="${tip}" aria-label="${tip}"><span dir="auto">${mine ? (onMac() ? "This Mac" : "This PC") : esc(i.label)}</span>${row}</button>`;
   }

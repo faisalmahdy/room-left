@@ -2,7 +2,7 @@
 
 Open **Devices** to see available memory and disk space across your machines.
 In [Room Left 0.9.12 for macOS](../README.md#get-started-on-macos) and
-[0.9.12 for Windows](../README.md#get-started-on-windows), you can also see
+[0.9.14 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
 check capacity on your phone with the [Android 0.3.7 preview](../android/README.md).
@@ -215,9 +215,10 @@ three things.
 2. Room Left 0.9.12 for Windows or macOS on the computer that shares, or
    `android/server/report.py` from a current checkout.
 3. A reading from the last 15 minutes. Turn on **Auto-refresh Devices** there to
-   keep it current.
+   keep it current. Check this after updating a computer from 0.7.0, which shared
+   on a timer without that switch.
 
-Otherwise the widget shows a dash for CPU. Memory and disk keep working.
+Otherwise the widget shows **Update** or a dash for CPU. Memory and disk keep working.
 
 ## Phones and tablets
 

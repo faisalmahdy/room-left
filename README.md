@@ -1,6 +1,6 @@
 # <img src="app/src-tauri/icons/128x128.png" alt="" width="36" align="absmiddle"> Room Left for Windows, macOS and Android
 
-**[Download Room Left 0.9.12 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.12/RoomLeft_0.9.12_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.12/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
+**[Download Room Left 0.9.14 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.14/RoomLeft_0.9.14_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.14/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
 **[Download Room Left 0.9.12 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/SHA256SUMS.txt)
 
@@ -11,12 +11,12 @@ Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
 [floating desktop widget](#desktop-widget). Each meter shows how much you
 have left before a limit and when that allowance resets.
 
-**New in Windows 0.9.12** · The [small widget that stays open](#desktop-widget) shows
-memory and disk as used / total, CPU for your other computers, and the time and
-date of the last refresh.
+**New in Windows 0.9.14** · The [small widget that stays open](#desktop-widget) has a bar
+under every CPU, memory and disk figure, and larger text. It shows this PC and your
+other computers, and the time and date of the last refresh.
 
 <p align="center">
-  <img src="docs/widget-everything.png" width="300" alt="Small Windows widget with sample subscription percentages above CPU use, used and total memory, and used and total disk space for two computers"><br><br>
+  <img src="docs/widget-everything.png" width="348" alt="Small Windows widget with sample subscription percentages above CPU, memory and disk for two computers, each figure with a bar that shows how much is used"><br><br>
   <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with sample subscriptions and devices drawn as levels and a two-week ribbon of resets">
 </p>
 
@@ -270,7 +270,7 @@ meters in ink so that its own color never reads as a warning.
 On Windows the default widget is **Everything**: one small table, always open, with
 nothing to click. It shows what is left on each subscription, and the CPU, memory
 and fullest drive of this PC and your other computers. Memory and disk read as
-used / total. This PC updates every few seconds and the others are read from your
+used / total, and a bar under each figure fills up as the computer does. This PC updates every few seconds and the others are read from your
 server every 30 seconds. It never uploads capacity, and subscriptions keep your
 refresh setting. CPU for another computer needs
 [Room Left 0.9.12 on it and server 0.3.4](docs/devices.md#cpu-from-other-computers).
@@ -281,8 +281,8 @@ also refreshes, zooms between two sizes, hides the widget to the tray and closes
 Room Left. Click the tray icon to bring a hidden widget back.
 
 <p align="center">
-  <img src="docs/widget-everything-low.png" width="300" alt="The small widget with high CPU use, low memory and a low disk marked in amber">
-  <img src="docs/widget-everything-large.png" width="384" alt="The same sample readings at the larger size, including an offline computer">
+  <img src="docs/widget-everything-low.png" width="348" alt="The small widget with high CPU use, low memory and a low disk marked in amber">
+  <img src="docs/widget-everything-large.png" width="436" alt="The same sample readings at the larger size, including an offline computer">
 </p>
 
 **Glance** is the home page on Windows and macOS, and an optional widget on Windows. It answers what to

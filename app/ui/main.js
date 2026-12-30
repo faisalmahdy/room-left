@@ -1616,11 +1616,11 @@ function render() {
   // A redraw while typing must not move the caret.
   const caret = active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
   const scroll = document.scrollingElement.scrollTop;
-  const wide = !!root.querySelector(".board.large");
+  const fromBoard = !!root.querySelector(".board");
   root.dataset.page = page;
   root.innerHTML = html;
-  if (root.querySelector(".board") || innerWidth > 400) delete root.dataset.grow;
-  else if (wide) root.dataset.grow = "";
+  if (root.querySelector(".board") || pageWide()) delete root.dataset.grow;
+  else if (fromBoard) root.dataset.grow = "";
   glance.settle();
   board.settle();
   document.scrollingElement.scrollTop = scroll;
@@ -1630,6 +1630,8 @@ function render() {
   fit();
 }
 
+// Every page is 416 wide. The Everything widget is narrower or wider than that.
+const pageWide = () => Math.abs(innerWidth - 416) < 4;
 function fit() {
   if (!visible || !view) return;
   const height = Math.ceil(root.getBoundingClientRect().height);
@@ -2040,7 +2042,7 @@ document.addEventListener("contextmenu", e => {
   if (!onMac() || !e.target.closest('input[type="text"], .note, .mac-setup code')) e.preventDefault();
 });
 
-window.addEventListener("resize", () => { if (innerWidth > 400) delete root.dataset.grow; });
+window.addEventListener("resize", () => { if (pageWide()) delete root.dataset.grow; });
 
 // Windows can discard a resize sent while the whole window is minimized.
 // Reapply the compact layout once it is back on screen.

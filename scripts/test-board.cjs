@@ -31,7 +31,7 @@ function setupBoard() {
 }
 
 module.exports = async function testBoard(browser, setup) {
-  const page = await browser.newPage({viewport:{width:300, height:170}, timezoneId:"UTC", locale:"en-US", colorScheme:"light", reducedMotion:"reduce",
+  const page = await browser.newPage({viewport:{width:348, height:190}, timezoneId:"UTC", locale:"en-US", colorScheme:"light", reducedMotion:"reduce",
     deviceScaleFactor:process.env.DEVICE_DOCS ? 2 : 1});
   page.setDefaultTimeout(4000);
   const errors = [];
@@ -58,7 +58,20 @@ module.exports = async function testBoard(browser, setup) {
   assert.match(await row("This PC").getAttribute("title"), /ThinkPad \(Desk\)[\s\S]*C: · 208 GB of 366 GB used, 158 GB free\nD: · 270 GB of 586 GB used, 316 GB free/);
   const size = await page.evaluate(() => fixture.size);
   assert.equal(size.mode, "compact");
-  assert.ok(size.height <= 145, "the widget stays small, not " + size.height);
+  assert.ok(size.height <= 160, "the widget stays small, not " + size.height);
+  // Each figure has a bar as full as the figure says, and all three line up.
+  const bars = name => row(name).locator(".stripe").evaluateAll(items => items.map(e => {
+    const fill = parseFloat(getComputedStyle(e, "::after").width), r = e.getBoundingClientRect();
+    return {full:Math.round(fill / r.width * 100), top:r.top, height:r.height, gap:r.top - e.previousElementSibling.getBoundingClientRect().bottom};
+  }));
+  const full = async (name, want) => { // within a percent, since a bar ends on a whole pixel
+    const got = (await bars(name)).map(b => b.full);
+    assert.ok(got.length === want.length && got.every((v, n) => Math.abs(v - want[n]) <= 1), `${name} bars: ${got}, not ${want}`);
+  };
+  await full("This PC", [29, 67, 57]);
+  await full("Mac Studio", [12, 53, 56]);
+  assert.equal(new Set((await bars("This PC")).map(b => b.top)).size, 1, "the bars share one line");
+  assert.ok((await bars("This PC")).every(b => b.height === 5 && b.gap >= 0), "a bar never covers its figure");
   // Every number has to end inside the window, at the width the window really has.
   const inside = async () => {
     assert.equal(await page.evaluate(() => document.querySelector("#app").offsetWidth), page.viewportSize().width);
@@ -90,8 +103,8 @@ module.exports = async function testBoard(browser, setup) {
   await card.locator('[data-act="board-zoom"]').click();
   assert.equal(await page.evaluate(() => fixture.prefs.display.widget_large), true);
   assert.equal(await page.evaluate(() => fixture.size.mode), "board");
-  assert.ok(await page.evaluate(() => fixture.size.height) <= 215);
-  await page.setViewportSize({width:384, height:240});
+  assert.ok(await page.evaluate(() => fixture.size.height) <= 250);
+  await page.setViewportSize({width:436, height:270});
   await inside();
   assert.match(await row("MacBook Air").innerText(), /Offline/);
   await shot("large");
@@ -103,12 +116,23 @@ module.exports = async function testBoard(browser, setup) {
   await page.waitForFunction(() => !("grow" in document.querySelector("#app").dataset));
   await page.evaluate(() => fixture.events["roomleft://collapse"]());
   await card.waitFor();
-  await page.setViewportSize({width:384, height:240});
+  await page.setViewportSize({width:436, height:270});
   await inside();
   await card.locator('[data-act="board-zoom"]').click();
   assert.equal(await page.evaluate(() => fixture.size.mode), "compact");
-  await page.setViewportSize({width:300, height:170});
+  await page.setViewportSize({width:348, height:190});
   await shot("light");
+  // The same goes for the small size.
+  await row("This PC").click();
+  await page.locator('#app[data-page="devices"]').waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector("#app").offsetWidth), 416);
+  await page.setViewportSize({width:416, height:680});
+  await page.waitForFunction(() => !("grow" in document.querySelector("#app").dataset));
+  await page.evaluate(() => fixture.events["roomleft://collapse"]());
+  await card.waitFor();
+  await page.setViewportSize({width:348, height:190});
+  await inside();
+  await page.mouse.move(174, 188); // off the row it clicked
 
   // This computer is live. The others are read twice a minute. Nothing is
   // uploaded, no app is listed and no subscription is checked.
@@ -116,12 +140,15 @@ module.exports = async function testBoard(browser, setup) {
   await page.clock.runFor(6500);
   assert.deepEqual(await cells("This PC"), ["This PC", "94%", "14.5 GB / 15.7 GB", "208 GB / 366 GB"]);
   assert.equal(await row("This PC").locator(".warn").count(), 2, "busy CPU and low memory stand out");
+  await full("This PC", [94, 92, 57]); // the bars move with the figures
+  assert.equal(await row("This PC").locator(".low > .stripe").count(), 2, "and their bars take the same color");
   assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "12%", "34 GB / 64 GB", "514 GB / 926 GB"]);
-  // A computer whose Room Left predates CPU sharing shows a dash and says why.
+  // A computer whose Room Left predates CPU sharing says what to do.
   await page.evaluate(() => { delete fixture.studio.cpu; });
   await page.clock.runFor(30_000);
-  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "–", "34 GB / 64 GB", "846 GB / 926 GB"]);
+  assert.deepEqual(await cells("Mac Studio"), ["Mac Studio", "Update", "34 GB / 64 GB", "846 GB / 926 GB"]);
   assert.match(await row("Mac Studio").getAttribute("title"), /CPU · update Room Left on that computer/);
+  assert.equal((await bars("Mac Studio")).length, 2, "no bar stands for a figure that is missing");
   assert.equal(await row("Mac Studio").locator(".warn").count(), 1);
   assert.equal(await count("get_devices:false"), 1, "one read in 36 seconds");
   assert.equal(await count("get_devices:true"), 0);
