@@ -56,12 +56,15 @@ pub fn get_load() -> Option<f64> {
 
 /// The figure sent with a shared reading. Uploads are 15 seconds apart, so
 /// each one covers the time since the last. A first or late one takes a
-/// quarter of a second. Call it from a blocking thread.
+/// quarter of a second, or up to 1.5 seconds on a Mac, which can repeat the
+/// same counters for a second. Call it from a blocking thread.
 pub(super) fn sampled() -> Option<f64> {
     static METER: Meter = Meter::new();
     let percent = METER.read(90).or_else(|| {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        METER.read(90)
+        (0..6).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            METER.read(90)
+        })
     })?;
     Some((percent * 10.0).round() / 10.0)
 }

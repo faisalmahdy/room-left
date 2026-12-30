@@ -39,6 +39,20 @@ fn host_ticks() -> Option<HostTicks> {
     (result == 0 && count == libc::HOST_CPU_LOAD_INFO_COUNT).then_some(info.cpu_ticks)
 }
 
+/// macOS answers only a few of these calls a second, counted across every
+/// app, and repeats its last answer after that. Wait out a repeat.
+fn next_ticks(before: HostTicks) -> Option<HostTicks> {
+    let mut now = host_ticks()?;
+    for _ in 0..6 {
+        if now != before {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        now = host_ticks()?;
+    }
+    Some(now)
+}
+
 /// `(all, idle)`. The counters are 32-bit and wrap. The reading that spans a
 /// wrap goes backwards, and the meter skips it.
 pub(super) fn system_times() -> Option<(u64, u64)> {
@@ -167,8 +181,7 @@ fn begin() -> Result<Initial, String> {
 fn finish(before: Initial) -> Activity {
     let system = before
         .host
-        .zip(host_ticks())
-        .map(|(a, b)| elapsed_ticks(a, b));
+        .and_then(|a| Some(elapsed_ticks(a, next_ticks(a)?)));
     // ri_user_time and ri_system_time are in Mach absolute time units on
     // both architectures. Scale by all logical CPUs, so a full core on a
     // ten-core Mac is 10% of the machine. No nanosecond conversion is needed.
@@ -244,6 +257,17 @@ mod tests {
         assert_eq!(activity.apps[0].cpu_percent, Some(10.0));
         assert_eq!(activity.apps[0].memory_bytes, 100);
         assert!(!activity.private_memory);
+    }
+
+    #[test]
+    fn a_reading_survives_the_shared_limit_on_counter_requests() {
+        // Use up this second's allowance, so the kernel starts repeating.
+        for _ in 0..40 {
+            host_ticks();
+        }
+        let before = host_ticks().unwrap();
+        assert!(elapsed_ticks(before, next_ticks(before).unwrap()).0 > 0);
+        assert!(super::super::sampled().is_some_and(|p| (0.0..=100.0).contains(&p)));
     }
 
     #[tokio::test(flavor = "current_thread")]
