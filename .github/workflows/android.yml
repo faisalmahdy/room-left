@@ -34,7 +34,7 @@ jobs:
         run: cargo test --locked --manifest-path android/native/Cargo.toml
       - name: Install Android build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"'
-      - name: Prepare the Android 15 and native runtimes for Robolectric
+      - name: Prepare the Android 15, Android 11 and native runtimes for Robolectric
         run: |
           # Large downloads can hit Maven Central's rate limit. Verify either source.
           fetch_runtime() {
@@ -52,6 +52,11 @@ jobs:
           jar="android-all-instrumented-$version.jar"
           fetch_runtime "org/robolectric/android-all-instrumented/$version/$jar" "$RUNNER_TEMP/robolectric/$jar" \
             725bfeef52877008fda3ee2ab764577f50d4195ac8954ee54b937f1266bf48bb
+          # One widget test runs on Android 11, where the launcher is handed a single layout.
+          version=11-robolectric-6757853-i7
+          jar="android-all-instrumented-$version.jar"
+          fetch_runtime "org/robolectric/android-all-instrumented/$version/$jar" "$RUNNER_TEMP/robolectric/$jar" \
+            7f4accae465a47e75e7591877b98e71fb982a908cffc4ba4b3ca0319cb6a0a10
           runtime=org/robolectric/nativeruntime-dist-compat/1.0.20/nativeruntime-dist-compat-1.0.20.jar
           fetch_runtime "$runtime" "$RUNNER_TEMP/test-repo/$runtime" \
             f25c88ce3a02c5f88cf2fb474c2e9c220ec5fa7ba3ac3deeef3d6d26d7861385
