@@ -5,7 +5,7 @@ In [Room Left 0.9.12 for macOS](../README.md#get-started-on-macos) and
 [0.9.14 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
-check capacity on your phone with the [Android 0.3.8 preview](../android/README.md).
+check capacity on your phone with the [Android 0.3.9 preview](../android/README.md).
 
 <p align="center">
   <img src="devices.png" width="365" alt="Sample Windows dashboard with CPU, RAM, disk space, top apps and a low drive on another computer">
