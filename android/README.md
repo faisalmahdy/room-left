@@ -2,9 +2,11 @@
 
 Track subscriptions over Tailscale, even when your laptop is off. Your provider logins stay on the Linux host. Phone memory and storage work offline.
 
-**New in 0.3.7** · Refresh subscriptions and devices right on the home screen. Existing widgets update in place and keep your [refresh settings](#refresh-settings).
+**New in 0.3.8** · **Glance** and the [Overview widget](#overview-widget) recommend an account or flag what needs attention. See quotas and devices in rows, then check **Today** and **Next 7 days** for upcoming resets and renewals.
 
-**[Download the Android 0.3.7 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/RoomLeft-Android-0.3.7-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.7-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+**[Download the Android 0.3.8 preview](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.8-preview/RoomLeft-Android-0.3.8-preview.apk)** · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.8-preview/SHA256SUMS.txt) · [Linux installer](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Server checksums](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/SHA256SUMS.txt)
+
+**Already using Room Left?** [Check your build before uninstalling](#install-on-your-phone). Only the 0.3.7 redesign test build can update directly to this preview.
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/overview_widget_preview.png" width="320" alt="Room Left in light glass with sample readings">
@@ -13,7 +15,13 @@ Track subscriptions over Tailscale, even when your laptop is off. Your provider 
 
 ## Install on your phone
 
-Open the APK on Android 8 or later (ARM64 or x86-64) and tap **Install**. If you already use an earlier Room Left preview, tap **Update** to keep the connection and widget settings. The bottom of **Settings** shows the app version and, after a successful sync with a compatible host, the server version.
+Use Android 8 or later (ARM64 or x86-64). Both 0.3.7 downloads display the same version number. Open the dashboard to tell them apart.
+
+- **First install** — Open the APK and tap **Install**.
+- **0.3.7 redesign test** — The bottom bar has **Glance**, **Limits**, **Devices**, **Dates** and **Settings**. Open the APK and tap **Update** to keep your connection, local data and widgets.
+- **Original 0.3.7 preview or earlier** — The old dashboard has no bottom bar. Android requires a fresh install because the signing certificate changed. **Uninstalling erases local data.** Save your server address, notes and subscription dates first. Then uninstall Room Left, install the APK, reconnect and add your widgets again.
+
+After installation, check for **0.3.8-preview** at the bottom of **Settings**. After a successful sync with a compatible host, the server version appears there too.
 
 Choose **Explore sample readings** to try the dashboard offline. For live readings, use **Connect server** and enter the address printed by the Linux installer. The public APK comes with an empty server address. If you already have a server, see [Multiple subscriptions](#multiple-subscriptions) to upgrade it in place.
 
