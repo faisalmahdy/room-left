@@ -4,9 +4,9 @@
 
 **[Download Room Left 0.9.12 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/SHA256SUMS.txt)
 
-**[Download Android 0.3.8 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.8-preview/RoomLeft-Android-0.3.8-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.8-preview/SHA256SUMS.txt)
+**[Download Android 0.3.9 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.9-preview/RoomLeft-Android-0.3.9-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.9-preview/SHA256SUMS.txt)
 
-**Updating Android?** The 0.3.7 redesign test build updates in place. The original 0.3.7 preview and earlier builds require a fresh install that clears local data. [Check which build you have before uninstalling](android/README.md#install-on-your-phone).
+**Updating Android?** The 0.3.8 preview and the 0.3.7 redesign test build update in place. The original 0.3.7 preview and earlier builds require a fresh install that clears local data. [Check which build you have before uninstalling](android/README.md#install-on-your-phone).
 
 **See which AI apps are ready and when blocked ones reset.** Room Left follows
 Claude, Codex, Grok and Antigravity from the Mac menu bar, the Windows tray or a
@@ -77,9 +77,12 @@ Codex, Grok Build and Antigravity while your computer is off. They
 sync over Tailscale with a Linux host running the signed-in command-line
 tools. Android and the desktop apps share the Rust quota readers and forecasting logic.
 
-**New in Android 0.3.8** · **Glance** and the [Overview widget](android/README.md#overview-widget)
+**New in Android 0.3.9** · Choose one of [five designs](android/README.md#designs)
+for the Overview widget: Board, Dials, Fuel, Tiles or Headline.
+
+**Glance** and the [Overview widget](android/README.md#overview-widget)
 tell you which account to use first or what needs attention. See AI quotas, device
-CPU, free RAM and disk space in rows. Stretch the widget to see **Today** and
+CPU, free RAM and disk space in one place. Stretch the widget to see **Today** and
 **Next 7 days**. Tap the refresh arrows to check both sections without opening the app.
 [Choose devices](android/README.md#devices-widget) and [customize their names, icons and colors](android/README.md#customize-a-device).
 
