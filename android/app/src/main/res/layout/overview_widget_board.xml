@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Board. The sentence sits on a card of its own with the logo of what it names. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="8dp"
+    android:paddingBottom="6dp"
+    tools:ignore="Overdraw,NestedWeights,RtlSymmetry">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_marginTop="4dp">
+        <ImageView
+            android:id="@+id/overview_card"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/overview_plate" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp">
+            <ImageView
+                android:id="@+id/overview_mark"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/tide" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingBottom="2dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/overview_verdict"
+                        style="@style/OverviewText.Verdict"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+                    <ImageView
+                        android:id="@+id/overview_refresh"
+                        android:layout_width="@dimen/widget_refresh_width"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@string/overview_widget_refresh"
+                        android:paddingVertical="6dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="4dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_widget_refresh" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/overview_note"
+                    android:layout_width="match_parent"
+                    android:layout_height="16dp"
+                    android:orientation="horizontal"
+                    android:paddingEnd="8dp">
+                    <TextView
+                        android:id="@+id/overview_detail"
+                        style="@style/OverviewText.Line"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+                    <TextView
+                        android:id="@+id/overview_stamp"
+                        style="@style/OverviewText.Line"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/overview_empty"
+        style="@style/OverviewText"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/overview_widget_empty"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/overview_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_weight="1"
+        android:orientation="vertical" />
+
+    <include layout="@layout/overview_bands" />
+</LinearLayout>

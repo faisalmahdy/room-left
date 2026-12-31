@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The smallest sizes end with what happens next and the one machine that needs a look. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_foot"
+    android:layout_width="match_parent"
+    android:layout_height="16dp"
+    android:orientation="horizontal"
+    android:paddingHorizontal="4dp">
+    <TextView
+        android:id="@+id/overview_name"
+        style="@style/OverviewText.Line"
+        android:layout_width="0dp"
+        android:layout_weight="1" />
+    <TextView
+        android:id="@+id/overview_second"
+        style="@style/OverviewText.Line"
+        android:layout_width="wrap_content"
+        android:layout_marginStart="8dp" />
+</LinearLayout>

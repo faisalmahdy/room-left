@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three rings with their dates. A weight is a height in rows of 23dp. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_line"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="4.2"
+    android:baselineAligned="false"
+    android:orientation="horizontal" />

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One sentence, then a row per subscription and device. Today and the week
-     appear once every row has room. Bands that have nothing to say take no space. -->
+<!-- One sentence, then what the chosen design shows for each subscription and device.
+     Today and the week appear once that has room. Bands that have nothing to say take no space. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
@@ -75,117 +75,5 @@
         android:layout_weight="1"
         android:orientation="vertical" />
 
-    <!-- The next 24 hours. The first hours get the most room, as in the app. -->
-    <LinearLayout
-        android:id="@+id/overview_today"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:orientation="vertical"
-        android:paddingHorizontal="4dp"
-        android:visibility="gone">
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="16dp"
-            android:orientation="horizontal">
-            <TextView
-                android:id="@+id/overview_today_title"
-                style="@style/OverviewText.Band"
-                android:text="@string/overview_widget_today" />
-            <TextView
-                android:id="@+id/overview_today_next"
-                style="@style/OverviewText.Line"
-                android:layout_width="0dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1" />
-        </LinearLayout>
-        <LinearLayout
-            android:id="@+id/overview_pins"
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:orientation="horizontal" />
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <ImageView
-                android:id="@+id/overview_now"
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:contentDescription="@null"
-                android:src="@drawable/overview_dot" />
-            <ImageView
-                android:id="@+id/overview_track"
-                android:layout_width="0dp"
-                android:layout_height="2dp"
-                android:layout_weight="1"
-                android:contentDescription="@null" />
-        </LinearLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="10dp"
-            android:orientation="horizontal">
-            <TextView
-                android:id="@+id/overview_tick_0"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="9"
-                android:gravity="start"
-                android:text="@string/overview_widget_now" />
-            <TextView
-                android:id="@+id/overview_tick_1"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="18"
-                android:text="@string/overview_widget_1h" />
-            <TextView
-                android:id="@+id/overview_tick_2"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="18"
-                android:text="@string/overview_widget_3h" />
-            <TextView
-                android:id="@+id/overview_tick_3"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="20"
-                android:text="@string/overview_widget_6h" />
-            <TextView
-                android:id="@+id/overview_tick_4"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="23"
-                android:text="@string/overview_widget_12h" />
-            <TextView
-                android:id="@+id/overview_tick_5"
-                style="@style/OverviewText.Tick"
-                android:layout_weight="12"
-                android:gravity="end"
-                android:text="@string/overview_widget_24h" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/overview_week"
-        android:layout_width="match_parent"
-        android:layout_height="58dp"
-        android:orientation="vertical"
-        android:paddingHorizontal="4dp"
-        android:visibility="gone">
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="18dp"
-            android:orientation="horizontal">
-            <TextView
-                android:id="@+id/overview_week_title"
-                style="@style/OverviewText.Band"
-                android:text="@string/overview_widget_week" />
-            <TextView
-                android:id="@+id/overview_week_next"
-                style="@style/OverviewText.Line"
-                android:layout_width="0dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1" />
-        </LinearLayout>
-        <LinearLayout
-            android:id="@+id/overview_days"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:orientation="horizontal" />
-    </LinearLayout>
+    <include layout="@layout/overview_bands" />
 </LinearLayout>

@@ -105,13 +105,16 @@ object Store {
         val prefs = appearance(context)
         val saved = prefs.getString("widgetMode", null)
         val mode = WidgetMode.entries.firstOrNull { it.name == saved } ?: WidgetMode.SYSTEM
-        return WidgetAppearance(mode, prefs.getBoolean("widgetGlass", true), PaletteChoice.read(prefs))
+        val design = prefs.getString("widgetDesign", null)
+        return WidgetAppearance(mode, prefs.getBoolean("widgetGlass", true), PaletteChoice.read(prefs),
+            WidgetDesign.entries.firstOrNull { it.name == design } ?: WidgetDesign.BOARD)
     }
 
     internal fun setWidgetAppearance(context: Context, style: WidgetAppearance) {
         // A launcher may also call this while adding a widget with the default settings.
         appearance(context).edit().putString("widgetMode", style.mode.name)
-            .putBoolean("widgetGlass", style.glass).also { style.palette.write(it) }.apply()
+            .putBoolean("widgetGlass", style.glass).putString("widgetDesign", style.design.name)
+            .also { style.palette.write(it) }.apply()
         RoomWidget.refresh(context)
         PhoneWidget.redraw(context)
     }

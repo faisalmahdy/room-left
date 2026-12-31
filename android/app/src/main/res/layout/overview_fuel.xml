@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bar is the row: its fill is what is left. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_cell"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1.5"
+    android:paddingBottom="4dp">
+    <ImageView
+        android:id="@+id/overview_back"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_bed" />
+    <ImageView
+        android:id="@+id/overview_fill"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_fill"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/overview_wait"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="9dp"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_fill"
+        android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingEnd="10dp">
+        <ImageView
+            android:id="@+id/overview_symbol"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@null" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/overview_name"
+                style="@style/OverviewText"
+                android:layout_height="16dp"
+                android:fontFamily="sans-serif-medium" />
+            <TextView
+                android:id="@+id/overview_second"
+                style="@style/OverviewText"
+                android:layout_height="12dp"
+                android:autoSizeMaxTextSize="10sp" />
+        </LinearLayout>
+        <include layout="@layout/overview_tag" />
+        <TextView
+            android:id="@+id/overview_first"
+            style="@style/OverviewText.Figure"
+            android:layout_marginStart="8dp"
+            android:textSize="17sp" />
+    </LinearLayout>
+</FrameLayout>

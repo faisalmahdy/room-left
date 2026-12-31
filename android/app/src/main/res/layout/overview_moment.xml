@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One thing that happens today, with its clock time. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_cell"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="0.87"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="4dp">
+    <TextView
+        android:id="@+id/overview_first"
+        style="@style/OverviewText"
+        android:layout_width="38dp"
+        android:autoSizeMaxTextSize="12sp"
+        android:fontFamily="sans-serif-medium" />
+    <ImageView
+        android:id="@+id/overview_symbol"
+        android:layout_width="14dp"
+        android:layout_height="14dp"
+        android:layout_marginEnd="6dp"
+        android:contentDescription="@null" />
+    <TextView
+        android:id="@+id/overview_name"
+        style="@style/OverviewText"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:autoSizeMaxTextSize="12sp" />
+</LinearLayout>

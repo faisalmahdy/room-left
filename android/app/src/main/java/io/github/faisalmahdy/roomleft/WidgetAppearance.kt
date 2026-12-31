@@ -14,9 +14,16 @@ internal enum class WidgetMode(val label: Int, val glass: Int, val solid: Int) {
     DARK(R.string.widget_dark, R.drawable.widget_glass_dark, R.drawable.widget_solid_dark)
 }
 
+/** How the Overview widget lays out its readings. Every design shows the same facts. */
+internal enum class WidgetDesign(val label: Int) {
+    BOARD(R.string.widget_design_board), DIALS(R.string.widget_design_dials),
+    FUEL(R.string.widget_design_fuel), TILES(R.string.widget_design_tiles),
+    HEADLINE(R.string.widget_design_headline)
+}
+
 internal data class WidgetAppearance(
     val mode: WidgetMode = WidgetMode.SYSTEM, val glass: Boolean = true,
-    val palette: PaletteChoice = PaletteChoice()
+    val palette: PaletteChoice = PaletteChoice(), val design: WidgetDesign = WidgetDesign.BOARD
 )
 
 /** Android 12+ launchers can switch the same RemoteViews between day and
@@ -44,13 +51,9 @@ internal class WidgetPalette(private val context: Context, style: WidgetAppearan
         }
     }
 
-    fun refreshIcon(view: RemoteViews, id: Int, busy: Boolean) {
+    fun refreshIcon(view: RemoteViews, id: Int, busy: Boolean, color: (RoomPalette) -> Int = { it.mint }) {
         view.setImageViewResource(id, if (busy) R.drawable.ic_widget_checking else R.drawable.ic_widget_refresh)
-        if (Build.VERSION.SDK_INT >= 31) {
-            if (followSystem) view.setColorStateList(id, "setImageTintList",
-                ColorStateList.valueOf(light.mint), ColorStateList.valueOf(dark.mint))
-            else view.setColorStateList(id, "setImageTintList", ColorStateList.valueOf(current.mint))
-        } else view.setInt(id, "setColorFilter", current.mint)
+        tint(view, id, color)
     }
 
     /** Tints a white shape, such as the ring of a pin, in a palette color. */
@@ -60,6 +63,19 @@ internal class WidgetPalette(private val context: Context, style: WidgetAppearan
                 ColorStateList.valueOf(color(light)), ColorStateList.valueOf(color(dark)))
             else view.setColorStateList(id, "setImageTintList", ColorStateList.valueOf(color(current)))
         } else view.setInt(id, "setColorFilter", color(current))
+    }
+
+    /** A palette color at part strength. The strength is the picture's own, since
+     * the color filter of an older Android blends a see-through tint with white. */
+    fun wash(view: RemoteViews, id: Int, alpha: Int, color: (RoomPalette) -> Int) {
+        tint(view, id, color)
+        view.setInt(id, "setImageAlpha", alpha)
+    }
+
+    /** Text in any palette color, such as the canvas color on a solid tile. */
+    fun ink(view: RemoteViews, id: Int, color: (RoomPalette) -> Int) {
+        if (Build.VERSION.SDK_INT >= 31 && followSystem) view.setColorInt(id, "setTextColor", color(light), color(dark))
+        else view.setTextColor(id, color(current))
     }
 
     fun fill(view: RemoteViews, id: Int, color: (RoomPalette) -> Int) {
