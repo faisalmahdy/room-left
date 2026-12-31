@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A neutral translucent track works on both backgrounds. Its own size keeps it round in any cell. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:innerRadiusRatio="2.42"
+    android:shape="ring"
+    android:thicknessRatio="11.5"
+    android:useLevel="false">
+    <size android:width="48dp" android:height="48dp" />
+    <solid android:color="#4D81848D" />
+</shape>

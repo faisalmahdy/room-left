@@ -394,10 +394,11 @@ class WidgetTest {
         assertTrue(form().children().filterIsInstance<RadioButton>().single { it.isChecked }.text == "System")
         select("Dark")
         snapshot("editor-dark")
-        assertTrue(Color.red(form().findViewById<TextView>(R.id.widget_value).currentTextColor) > 200)
+        // Opened from the app, the sample is the Overview widget with the saved readings.
+        assertTrue(Color.red(form().findViewById<TextView>(R.id.overview_name).currentTextColor) > 200)
         select("Light")
         snapshot("editor-light")
-        assertTrue(Color.red(form().findViewById<TextView>(R.id.widget_value).currentTextColor) < 50)
+        assertTrue(Color.red(form().findViewById<TextView>(R.id.overview_name).currentTextColor) < 100)
         form().children().filterIsInstance<Switch>().single().performClick()
         assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
         controller.recreate()
@@ -407,6 +408,57 @@ class WidgetTest {
         assertEquals("sample.example.ts.net", Store.host(app))
         assertEquals(4, Store.load(app).size)
         controller.pause().stop().destroy()
+    }
+
+    @Test fun widgetEditorPreviewsADesignAndSavesItOnApply() {
+        val controller = Robolectric.buildActivity(WidgetStyleActivity::class.java).setup()
+        fun form() = controller.get().findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        fun select(label: String) = form().children().filterIsInstance<TextView>()
+            .single { it.text == label }.performClick()
+        val names = WidgetDesign.entries.map { app.getString(it.label) }
+        fun chosen() = form().children().filterIsInstance<TextView>()
+            .filter { it.isSelected && it.text.toString() in names }.map { it.text.toString() }
+        assertEquals(listOf("Board", "Dials", "Fuel", "Tiles", "Headline"), names)
+        assertEquals(listOf("Board"), chosen())
+        // A phone with no readings yet shows an example, so every design has something to draw.
+        assertEquals("Use Grok first", form().findViewById<TextView>(R.id.overview_verdict).text.toString())
+        assertNotNull(form().findViewById(R.id.overview_card))
+        for (name in names.drop(1)) {
+            select(name)
+            assertEquals(listOf(name), chosen())
+            measureAndDraw(form(), 328, 620, "editor-${name.lowercase()}")
+            assertNull(form().findViewById(R.id.overview_card))
+        }
+        select("Fuel")
+        assertNotNull(form().findViewById(R.id.overview_fill))
+        assertEquals(WidgetAppearance(), Store.widgetAppearance(app))
+        controller.recreate()
+        assertEquals(listOf("Fuel"), chosen())
+        select("Apply to all widgets")
+        assertEquals(WidgetAppearance(design = WidgetDesign.FUEL), Store.widgetAppearance(app))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun overviewWidgetOpensTheEditorFromItsOwnSettingsAndAStrangerCannot() {
+        val launcher = shadowOf(AppWidgetManager.getInstance(app))
+        val id = launcher.createWidgets(OverviewWidget::class.java, R.layout.overview_widget, 1).single()
+        fun launch(widget: Int) = Robolectric.buildActivity(WidgetStyleActivity::class.java,
+            Intent(app, WidgetStyleActivity::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)).setup()
+        val stranger = launch(id + 40)
+        assertTrue(stranger.get().isFinishing)
+        val editor = launch(id)
+        assertFalse(editor.get().isFinishing)
+        val labels = editor.get().window.decorView.children().filterIsInstance<TextView>()
+        labels.single { it.text == "Tiles" }.performClick()
+        labels.single { it.text == "Apply to all widgets" }.performClick()
+        assertEquals(Activity.RESULT_OK, shadowOf(editor.get() as Activity).resultCode)
+        assertEquals(WidgetDesign.TILES, Store.widgetAppearance(app).design)
+        // The placed widget is already the new design: the phone is a tile, not a row on the board.
+        assertNull(launcher.getViewFor(id).findViewById(R.id.overview_card))
+        assertEquals("This phone", launcher.getViewFor(id).findViewById<View>(R.id.overview_cell)
+            .findViewById<TextView>(R.id.overview_name).text.toString())
+        editor.pause().stop().destroy()
     }
 
     @Test fun launcherCanRestyleExistingWidgetsAndCancelWithoutSaving() {

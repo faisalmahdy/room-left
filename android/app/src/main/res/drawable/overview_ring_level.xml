@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Starts at the top. The image level is the share that is left. Tinted by the widget's palette. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="270"
+    android:pivotX="50%"
+    android:pivotY="50%"
+    android:toDegrees="270">
+    <shape
+        android:innerRadiusRatio="2.42"
+        android:shape="ring"
+        android:thicknessRatio="11.5"
+        android:useLevel="true">
+        <size android:width="48dp" android:height="48dp" />
+        <solid android:color="#FFFFFFFF" />
+    </shape>
+</rotate>

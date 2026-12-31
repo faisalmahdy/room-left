@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tiles at their smallest: one solid tile for the sentence, small tiles for the rest. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:baselineAligned="false"
+    android:orientation="horizontal"
+    android:padding="6dp"
+    tools:ignore="Overdraw,RtlSymmetry">
+    <FrameLayout
+        android:id="@+id/overview_hero"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="40"
+        android:padding="2dp">
+        <ImageView
+            android:id="@+id/overview_card"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/overview_plate" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="10dp"
+            android:paddingBottom="8dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/overview_caption"
+                    style="@style/OverviewText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:autoSizeMaxTextSize="10sp"
+                    android:textAllCaps="true"
+                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/overview_refresh"
+                    android:layout_width="32dp"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/overview_widget_refresh"
+                    android:paddingVertical="7dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_refresh" />
+            </LinearLayout>
+            <ImageView
+                android:id="@+id/overview_mark"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:contentDescription="@null" />
+            <TextView
+                android:id="@+id/overview_verdict"
+                style="@style/OverviewText.Verdict"
+                android:layout_height="0dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="15sp"
+                android:gravity="bottom|start" />
+            <TextView
+                android:id="@+id/overview_figure"
+                style="@style/OverviewText"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:autoSizeMaxTextSize="30sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/overview_detail"
+                style="@style/OverviewText"
+                android:layout_height="14dp"
+                android:layout_marginEnd="8dp"
+                android:autoSizeMaxTextSize="10sp" />
+            <TextView
+                android:id="@+id/overview_stamp"
+                style="@style/OverviewText"
+                android:layout_height="14dp"
+                android:layout_marginEnd="8dp"
+                android:autoSizeMaxTextSize="10sp" />
+        </LinearLayout>
+    </FrameLayout>
+    <LinearLayout
+        android:id="@+id/overview_rows"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="60"
+        android:orientation="vertical" />
+</LinearLayout>

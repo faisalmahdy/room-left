@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:targetApi="31"
     android:description="@string/overview_widget_description"
+    android:configure="io.github.faisalmahdy.roomleft.WidgetStyleActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
     android:initialLayout="@layout/overview_widget"
     android:previewLayout="@layout/overview_widget_preview"
     android:previewImage="@drawable/overview_widget_preview"

@@ -208,6 +208,22 @@ Tap the circular arrows in the upper-right corner to stay on your home screen. R
 
 The button works in manual mode. It never uploads phone readings or changes your [automatic refresh settings](#refresh-settings). Tap a subscription, a pin or a day to open that account, and a device row to open **Devices**. The same [device selection](#devices-widget) and [custom names and icons](#customize-a-device) apply to both widgets and the app overview.
 
+#### Designs
+
+The Overview widget comes in five designs that show the same readings. Tap **Style** in the app, or long-press the widget and open its settings. Pick one under **Overview widget design** and tap **Apply to all widgets**. The choice covers every Overview widget on this phone. The AI and Devices widgets keep their own look.
+
+<p align="center">
+  <img src="../docs/android-widget-designs.png" width="900" alt="The five Overview widget designs side by side: Board, Dials, Fuel, Tiles and Headline">
+</p>
+
+- **Board** is the default: the sentence, then a row for each account and device.
+- **Dials** draws each account as a ring of what is left. The smallest size lines the rings up in one strip.
+- **Fuel** draws each account as a bar filled with what is left, and each device’s RAM and disk as small gauges.
+- **Tiles** gives each account and device a tile. At the smallest size the account to use first becomes one solid tile with the others beside it.
+- **Headline** sets the sentence large and lists accounts, devices and the next few events as small print.
+
+Every design leads with what to use first, keeps the refresh arrows, adds **Today** and **Next 7 days** as it grows taller, and opens what you tap. What else fits depends on the widget’s size.
+
 ### Devices widget
 
 The former **Room Left · Phone** widget updates in place as **Room Left · Devices**. Your phone always appears first. It works offline and starts with no other devices selected.
@@ -243,7 +259,7 @@ These choices stay on this phone. Editing a name or icon never sends a report or
 
 ### Widget style and subscriptions
 
-Tap **Style** below the overview or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
+Tap **Style** below the overview or open the widget’s settings from a supported launcher. Choose from 15 palettes for the dashboard and widget. Under **Overview widget design**, pick one of the [five designs](#designs). Enable **Separate light and dark palettes** to pair different palettes. **System** follows the phone’s theme. **Light** and **Dark** stay fixed. Turn off **Glass background** for an opaque surface. The preview uses saved readings. Tap **Apply to all widgets** to save the app and widget colors on this phone. Android 8–11 uses a neutral widget background. Android 12 and newer can tint the background with the palette. The translucent finish lets wallpaper show through without reading or blurring it.
 
 On the **AI widget**, tap the circular arrows to refresh subscriptions on the home screen. Look in the header or along the right edge on compact layouts. The icon appears after you connect your server. A second tap while a check is running shares the same request.
 

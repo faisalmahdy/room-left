@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UseCompoundDrawables,NestedWeights,SmallSp"
+    android:id="@+id/overview_cell"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:padding="2dp">
+    <ImageView
+        android:id="@+id/overview_back"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_bed" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="9dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="7dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="17dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/overview_symbol"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="@null" />
+            <TextView
+                android:id="@+id/overview_name"
+                style="@style/OverviewText"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="12sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/overview_first"
+                style="@style/OverviewText"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="21sp"
+                android:autoSizeMinTextSize="12sp"
+                android:gravity="bottom|start"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/overview_second"
+                style="@style/OverviewText.Line"
+                android:layout_width="wrap_content"
+                android:layout_marginStart="6dp"
+                android:gravity="bottom|end"
+                android:paddingBottom="2dp"
+                android:textSize="10sp" />
+        </LinearLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="4dp">
+            <ImageView
+                android:id="@+id/overview_track"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitXY"
+                android:src="@drawable/overview_bed" />
+            <ImageView
+                android:id="@+id/overview_fill"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitXY"
+                android:src="@drawable/overview_fill"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

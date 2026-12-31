@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Use first" on a badge. The badge takes the size of its words. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="SmallSp"
+    android:id="@+id/overview_tag"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="5dp"
+    android:visibility="gone">
+    <ImageView
+        android:id="@+id/overview_tag_back"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignStart="@+id/overview_tag_text"
+        android:layout_alignTop="@+id/overview_tag_text"
+        android:layout_alignEnd="@+id/overview_tag_text"
+        android:layout_alignBottom="@+id/overview_tag_text"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_badge" />
+    <TextView
+        android:id="@id/overview_tag_text"
+        style="@style/OverviewText.Line"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="5dp"
+        android:paddingVertical="2dp"
+        android:text="@string/overview_widget_first"
+        android:textAllCaps="true"
+        android:textSize="9sp"
+        android:textStyle="bold" />
+</RelativeLayout>

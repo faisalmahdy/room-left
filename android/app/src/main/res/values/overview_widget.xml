@@ -24,6 +24,21 @@
     <string name="overview_widget_is_out">%1$s, out</string>
     <string name="overview_widget_back">Back %1$s</string>
     <string name="overview_widget_first">Use first</string>
+    <string name="overview_widget_low_ram">%1$s RAM low</string>
+    <string name="overview_widget_low_disk">%1$s disk low</string>
+    <plurals name="overview_widget_machines">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="widget_design">Overview widget design</string>
+    <string name="widget_design_hint">How the Overview widget lays out the same readings.</string>
+    <string name="widget_design_board">Board</string>
+    <string name="widget_design_dials">Dials</string>
+    <string name="widget_design_fuel">Fuel</string>
+    <string name="widget_design_tiles">Tiles</string>
+    <string name="widget_design_headline">Headline</string>
+    <string name="widget_design_example">Use Grok first</string>
+    <string name="widget_design_example_detail">Example until your first refresh.</string>
     <string name="overview_widget_today">Today</string>
     <string name="overview_widget_week">Next 7 days</string>
     <string name="overview_widget_tomorrow">Tomorrow</string>
@@ -66,6 +81,12 @@
         <item name="android:layout_width">0dp</item>
         <item name="android:textSize">8sp</item>
         <item name="android:gravity">center</item>
+    </style>
+    <!-- A figure takes the width of its digits and never shrinks. -->
+    <style name="OverviewText.Figure" parent="OverviewText.Line">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textStyle">bold</item>
     </style>
     <style name="OverviewText.Number">
         <item name="android:layout_width">0dp</item>

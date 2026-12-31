@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview_cell"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1">
+    <ImageView
+        android:id="@+id/overview_back"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="1dp"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/overview_plate"
+        android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="46dp">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:src="@drawable/overview_ring" />
+            <ImageView
+                android:id="@+id/overview_fill"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:src="@drawable/overview_ring_level"
+                android:visibility="gone" />
+            <ImageView
+                android:id="@+id/overview_symbol"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null" />
+        </FrameLayout>
+        <TextView
+            android:id="@+id/overview_first"
+            style="@style/OverviewText"
+            android:layout_height="20dp"
+            android:autoSizeMaxTextSize="16sp"
+            android:gravity="center"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/overview_name"
+            style="@style/OverviewText"
+            android:layout_height="14dp"
+            android:autoSizeMaxTextSize="11sp"
+            android:gravity="center"
+            android:paddingHorizontal="2dp" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="14dp">
+            <TextView
+                android:id="@+id/overview_second"
+                style="@style/OverviewText"
+                android:autoSizeMaxTextSize="10sp"
+                android:gravity="center" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center">
+                <include layout="@layout/overview_tag" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

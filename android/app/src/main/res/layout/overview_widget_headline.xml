@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Headline. The sentence is the widget, and everything else is small print. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="8dp"
+    android:paddingBottom="6dp"
+    tools:ignore="Overdraw">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="26dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@null"
+            android:src="@drawable/tide" />
+        <TextView
+            android:id="@+id/overview_brand"
+            style="@style/OverviewText.Band"
+            android:text="@string/app_name" />
+        <TextView
+            android:id="@+id/overview_stamp"
+            style="@style/OverviewText.Line"
+            android:layout_width="0dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1" />
+        <ImageView
+            android:id="@+id/overview_refresh"
+            android:layout_width="@dimen/widget_refresh_width"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/overview_widget_refresh"
+            android:paddingVertical="3dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="4dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_refresh" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/overview_verdict"
+        style="@style/OverviewText.Verdict"
+        android:layout_height="36dp"
+        android:autoSizeMaxTextSize="26sp"
+        android:paddingHorizontal="4dp" />
+
+    <LinearLayout
+        android:id="@+id/overview_note"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp">
+        <TextView
+            android:id="@+id/overview_detail"
+            style="@style/OverviewText.Line"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/overview_empty"
+        style="@style/OverviewText"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/overview_widget_empty"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/overview_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:orientation="vertical" />
+
+    <include layout="@layout/overview_bands" />
+</LinearLayout>
