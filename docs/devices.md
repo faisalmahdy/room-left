@@ -1,7 +1,7 @@
 # Memory and storage across your devices
 
 Open **Devices** to see available memory and disk space across your machines.
-In [Room Left 0.9.12 for macOS](../README.md#get-started-on-macos) and
+In [Room Left 0.9.15 for macOS](../README.md#get-started-on-macos) and
 [0.9.14 for Windows](../README.md#get-started-on-windows), you can also see
 CPU usage and the busiest apps on the computer in front of you. Select
 **Low** to find devices running short of RAM or disk space. You can also
