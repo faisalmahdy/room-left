@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
@@ -57,17 +57,27 @@ jobs:
           WEBKIT=1 node scripts/test-ui.cjs
       - name: Test Rust workspace
         run: cargo test --workspace --locked
-      - name: Check the iPhone and iPad companion without signing
+      - name: Check the iPhone and iPad app without signing
         working-directory: ios
         run: |
-          swiftc RoomLeft/Capacity.swift Tests/CapacityTests.swift -o "$RUNNER_TEMP/CapacityTests"
-          "$RUNNER_TEMP/CapacityTests"
+          ./Tests/run.sh
           for config in Debug Release
           do
             xcodebuild -project RoomLeft.xcodeproj -target RoomLeft \
               -configuration "$config" -sdk iphoneos CODE_SIGNING_ALLOWED=NO \
               SYMROOT="$RUNNER_TEMP/products" OBJROOT="$RUNNER_TEMP/objects" build
           done
+          # Unsigned, for a signing tool to install with your own Apple Account.
+          app="$RUNNER_TEMP/products/Release-iphoneos/RoomLeft.app"
+          test -s "$app/RoomLeft" && test -s "$app/Assets.car"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry RoomLeft-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: room-left-ios-unsigned
+          path: ${{ runner.temp }}/ipa/RoomLeft-unsigned.ipa
+          if-no-files-found: error
       - name: Build the universal app and disk image
         run: ./scripts/build-macos.sh universal
       - name: Check the bundled menu bar app without starting a provider

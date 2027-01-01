@@ -31,7 +31,10 @@ jobs:
           python3 -I android/server/bundle.py --reporter "$RUNNER_TEMP/RoomLeft-Reporter.pyz"
           python3 -I "$RUNNER_TEMP/RoomLeft-Reporter.pyz" --help
       - name: Test Rust quota readers
-        run: cargo test --locked --manifest-path android/native/Cargo.toml
+        run: |
+          # The readers and their tests are shared with the iPhone app. The Android crate only carries them over JNI.
+          cargo test --locked -p roomleft-core phone::
+          cargo check --locked --manifest-path android/native/Cargo.toml
       - name: Install Android build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"'
       - name: Prepare the Android 15, Android 11 and native runtimes for Robolectric

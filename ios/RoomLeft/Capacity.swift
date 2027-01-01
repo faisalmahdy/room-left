@@ -106,10 +106,13 @@ struct Sample: Decodable {
     let memory: Capacity?
     let disks: [Disk]
     let swap: Capacity?
+    /// One busy percentage for the whole computer. A phone cannot read its own.
+    let cpu: Double?
 
     var valid: Bool {
         timestamps.contains(at) && (memory != nil || !disks.isEmpty) &&
             memory?.valid != false && swap?.valid != false &&
+            (cpu.map { (0...100).contains($0) } ?? true) &&
             disks.count <= 32 && disks.allSatisfy(\.valid) &&
             Set(disks.map(\.name)).count == disks.count
     }

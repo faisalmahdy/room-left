@@ -10,10 +10,8 @@ name = "roomleft_android"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["std"] }
 jni = "0.21.1"
 roomleft-core = { path = "../../crates/core" }
-serde_json = "1"
 
 # Keep the Android toolchain and JNI dependencies separate from desktop builds.
 [workspace]

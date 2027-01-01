@@ -283,7 +283,7 @@ Install JDK 21, Android SDK 36, Build Tools 36.0.0, NDK 29.0.14206865 and Rust s
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
-cargo test --locked --manifest-path android/native/Cargo.toml
+cargo test --locked -p roomleft-core phone::
 python3 -B -I -m unittest discover -s android/tests
 cd android
 ./gradlew testDebugUnitTest assemblePreview

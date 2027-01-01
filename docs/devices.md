@@ -231,8 +231,9 @@ Otherwise the widget shows **Update** or a dash for CPU. Memory and disk keep wo
   [Devices widget](../android/README.md#devices-widget). Its refresh reads the
   phone locally and fetches server reports only if you have selected devices.
   It never uploads a phone reading.
-- **iPhone and iPad** on iOS or iPadOS 16+. [Build and sign the companion in
-  Xcode](../ios/README.md). Connect to the same server. **Share RAM** is
+- **iPhone and iPad** on iOS or iPadOS 16+. [Build and sign the app in
+  Xcode](../ios/README.md). Connect to the same server to see your
+  subscriptions and your other devices. **Share RAM** is
   optional and runs every 12 seconds in the foreground. Disk space appears
   on the device itself. Apple's disk-space rules restrict off-device sharing
   to a local network. A Tailscale connection may use the internet or a relay,

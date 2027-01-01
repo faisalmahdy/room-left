@@ -100,6 +100,16 @@ Install the APK on an Android 8+ phone with a 64-bit processor. Explore sample
 readings immediately or [set up live sync](android/README.md#install-on-omarchy-or-another-linux-host)
 on an always-on Linux host. For multiple accounts, [upgrade the sync service in place](android/README.md#multiple-subscriptions).
 
+## iPhone and iPad
+
+The [iPhone and iPad app](ios/README.md) has the same **Glance** as Android:
+which account to use first, a row for every subscription and device, today's
+resets and the next seven days. **Limits**, **Devices**, **Dates** and
+**Settings** sit in the tab bar. It reads the same Linux host over Tailscale and
+shares the Rust quota readers with the other apps. There is no App Store
+build. You build and sign it yourself in Xcode, or sign the unsigned build
+from this repository's checks with your own Apple Account.
+
 ## Get started on macOS
 
 Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.

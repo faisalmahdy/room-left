@@ -10,6 +10,7 @@ pub mod format;
 pub mod grok;
 pub mod model;
 pub mod pace;
+pub mod phone;
 pub mod view;
 
 pub use model::*;
