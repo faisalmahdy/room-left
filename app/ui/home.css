@@ -125,7 +125,7 @@
 .home .date b { font-size: 13px; line-height: 14px; font-weight: 640 }
 .home .date.idle b { font-weight: 450; color: var(--subtle) }
 .home .date:is(button):hover { background-color: var(--hover) }
-.home .date.on { background: color-mix(in oklab, var(--fill) 13%, transparent) }
+.home .date.on, .home .date.on:hover { background: color-mix(in oklab, var(--fill) 13%, transparent) }
 .home .date.ends b { color: var(--amber) }
 
 /* The five sections, always within reach. The bar is painted like the window, so it

@@ -2,7 +2,7 @@
 
 **[Download Room Left 0.9.14 for Windows x64](https://github.com/faisalmahdy/room-left/releases/download/v0.9.14/RoomLeft_0.9.14_x64-setup.exe)** · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/v0.9.14/SHA256SUMS.txt) · [All releases](https://github.com/faisalmahdy/room-left/releases)
 
-**[Download Room Left 0.9.12 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/SHA256SUMS.txt)
+**[Download Room Left 0.9.15 for macOS](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.15/RoomLeft_0.9.15_universal.dmg)** · Apple silicon and Intel · [Setup guide](#get-started-on-macos) · [SHA-256](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.15/SHA256SUMS.txt)
 
 **[Download Android 0.3.9 preview (APK)](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.9-preview/RoomLeft-Android-0.3.9-preview.apk)** · [Linux sync service](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.3-preview/RoomLeft-Server-0.3.3.sh) · [Setup guide](android/README.md) · [APK SHA-256](https://github.com/faisalmahdy/room-left/releases/download/android-v0.3.9-preview/SHA256SUMS.txt)
 
@@ -22,9 +22,10 @@ other computers, and the time and date of the last refresh.
   <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with a row for each sample subscription and device, today's resets on a 24-hour line and the next seven days">
 </p>
 
-**New in macOS 0.9.12** · The home page, **Glance**, says which subscription to use
-first. A Mac that shares its capacity now includes its CPU use, so your other
-computers can show it. App names stay on your Mac.
+**New in macOS 0.9.15** · The home page, [**Glance**](#desktop-widget), is laid out like the
+Android app: one sentence on what to use first, a row for every subscription and
+device, today's resets on a 24-hour line and the next seven days. A bar along the
+bottom opens Limits, Devices, Dates and Settings.
 
 **Subscription dates and credits** · The AI widget shows your remaining Higgsfield
 credits alongside your other subscriptions. Open **AI → Dates** to set a
@@ -104,7 +105,7 @@ on an always-on Linux host. For multiple accounts, [upgrade the sync service in 
 Room Left runs on macOS 14.5 or later, on Apple silicon and Intel Macs.
 
 1. If upgrading, quit Room Left from its menu bar icon first.
-   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.12/RoomLeft_0.9.12_universal.dmg)
+   [Download the universal disk image](https://github.com/faisalmahdy/room-left/releases/download/macos-v0.9.15/RoomLeft_0.9.15_universal.dmg)
    and drag **Room Left** into **Applications**. Replace your previous copy in
    the same folder to keep your login item working. The app is ad hoc signed and
    has no Apple notarization. macOS may block a downloaded copy. You can also
