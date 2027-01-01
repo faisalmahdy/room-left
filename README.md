@@ -19,7 +19,7 @@ other computers, and the time and date of the last refresh.
 
 <p align="center">
   <img src="docs/widget-everything.png" width="348" alt="Small Windows widget with sample subscription percentages above CPU, memory and disk for two computers, each figure with a bar that shows how much is used"><br><br>
-  <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with sample subscriptions and devices drawn as levels and a two-week ribbon of resets">
+  <img src="docs/glance.png" width="375" alt="Home page reading Use Grok first, with a row for each sample subscription and device, today's resets on a 24-hour line and the next seven days">
 </p>
 
 **New in macOS 0.9.12** · The home page, **Glance**, says which subscription to use
@@ -291,27 +291,39 @@ Room Left. Click the tray icon to bring a hidden widget back.
 </p>
 
 **Glance** is the home page on Windows and macOS, and an optional widget on Windows. It answers what to
-use now and where to run it. Every subscription and device is a column of water
-in a fixed place, and its logo floats at the level that is left. High means go.
-On the floor means stop.
+use now and where to run it.
 
-One subscription is lit when it is the one to **use first**: its weekly or monthly
-allowance has at least 25 points more left than the time to its reset, so that room
-would go to waste. The device with clearly the most free memory is lit too. Red and
-amber mark an AI allowance below **10%**, or memory or disk below **20% available**.
-The thin gauge beside a device is its disk.
+The home page is laid out like the [Android app](android/README.md). One sentence
+says what to use first or what needs you, beside how many subscriptions are ready now.
+Below it, every subscription is a row with what is **left** and when it **resets**,
+and every device is a row with its **CPU**, free **RAM** and free **disk**.
+**Today** puts the next 24 hours on one line, with the first hours given the most
+room, and names the next things to refill or come back. **Next 7 days** marks each
+day a longer allowance refills or a plan renews or ends. Click a day to read it.
+Click a row to open that account or device. The bar along the bottom opens
+**Limits**, **Devices**, **Dates** and **Settings**.
 
-Point at a column for its details. Click it to zoom in on that account's limits or
+As a widget, every subscription and device is a column of water in a fixed place,
+and its logo floats at the level that is left. High means go. On the floor means
+stop. Point at a column for its details. Click it to zoom in on that account's limits or
 that device's drives, where a dashed line marks an even pace. **Esc** goes back.
 A crisp waterline is a reading from the last 15 minutes. A misty one is older. Its
 number and warning stay, except for low memory, which changes by the minute.
+The thin gauge beside a device is its disk.
+
+One subscription is marked as the one to **use first**: its weekly or monthly
+allowance has at least 25 points more left than the time to its reset, so that room
+would go to waste. The device with clearly the most free memory stands out too. Red and
+amber mark an AI allowance below **10%**, or memory or disk below **20% available**.
+On the home page, a faded figure is a reading older than 15 minutes.
 
 Press **F5** or click Refresh to check everything without uploading capacity or
-scanning running apps. Opening Glance never starts a check. As a widget, it minimizes to a
-small button that keeps every column as a bar, beside the logo to use first or the one
-figure that needs a look.
-Choose **All limits** for a card per app with every quota, or make that your home
-page under **Settings → Opens to**.
+scanning running apps. Opening Glance never starts a check. While the home page is
+open, this computer's CPU figure is read from a local counter every few seconds.
+As a widget, it minimizes to a small button that keeps every column as a bar, beside
+the logo to use first or the one figure that needs a look.
+Choose **Limits** to open **All limits**, a card per app with every quota, or make
+that your home page under **Settings → Opens to**.
 
 Choose another widget under **Settings → Floating widget**. Windows also supports
 `roomleft.exe --overview-widget` for a direct shortcut. Under **AI**, use

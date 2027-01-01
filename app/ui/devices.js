@@ -17,14 +17,15 @@ const devicePanel = (() => {
   const {available: managed, showAll, localLabel} = deviceManager;
   const busy = () => localBusy || activityBusy || networkBusy || savingLink;
   const windows = () => prefs.platform === "windows";
-  let inspecting = false, inspectTop = 0, previous, load = null;
+  let inspecting = false, inspectTop = 0, previous, load = null, pulse = null;
 
   function reset(from, id) {
     parent = from;
     inspecting = windows() && id?.inspect === true;
     if (inspecting) appInspector.reset(id.sort);
     deviceManager.close();
-    direct = from === "mini" && !!id;
+    // A device opened from a widget or from its row on Home goes straight back there.
+    direct = (from === "mini" || from === "glance") && !!id;
     selectedId = inspecting ? null : id || null;
     filter = "all";
     setup = false;
@@ -62,16 +63,18 @@ const devicePanel = (() => {
     }
   }
 
-  // One number for the widget that stays open. Two readings make an interval,
-  // so the first one after a pause only starts the clock.
+  // One number for a view that shows this computer's load. Two readings make
+  // an interval, so the first one after a pause only starts the clock.
   async function readLoad() {
     const start = generation;
     try {
       const percent = await invoke("get_load");
       if (start !== generation) return;
-      if (Number.isFinite(percent)) { load = {at:Date.now(), percent}; render(); }
-      else if (!load || Date.now() - load.at > 15_000) setTimeout(() => active === "board" && start === generation && readLoad(), 700);
+      // Home writes the figure into the row that is already there. The widget redraws.
+      if (Number.isFinite(percent)) { load = {at:Date.now(), percent}; if (!pulse) render(); }
+      else if (!load || Date.now() - load.at > 15_000) setTimeout(() => (active === "board" || pulse) && start === generation && readLoad(), 700);
     } catch { if (start === generation) load = null; }
+    if (pulse && start === generation) home.load();
   }
 
   // The app list is local to this WebView. It is never stored or shared with peers.
@@ -142,9 +145,19 @@ const devicePanel = (() => {
     if (active !== "overview") readActivity();
   }
 
+  // Home shows this computer's load beside its memory. It is a local counter,
+  // so it stays current while the page is open, however devices are checked.
+  function watch(on) {
+    if (!!pulse === on) return;
+    clearInterval(pulse);
+    pulse = on ? setInterval(readLoad, 3000) : null;
+    if (on) readLoad();
+  }
+
   // Navigating or restoring a widget never initiates a manual check.
   // Reuse the last snapshot in memory until it expires or the app exits.
-  function visible(on) {
+  function visible(on, load = false) {
+    watch(!!on && load);
     // The board is always open and has nothing to click, so it keeps itself
     // current: this computer from local counters, the others by reading the
     // server. It never uploads and never checks a subscription.

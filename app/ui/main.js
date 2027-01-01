@@ -19,6 +19,7 @@ const paletteNow = () => known((!isDark() && display.palette_light) || display.p
 // Minutes in each kind of window. A wait is drawn against the window that ran out.
 const windowMinutes = { session: 300, weekly: 10080, monthly: 43200 };
 const icons = {
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
   repeat: '<path d="M20 10A8 8 0 0 0 6.3 6.3L4 9m0-5v5h5m-5 5a8 8 0 0 0 13.7 3.7L20 15m0 5v-5h-5"/>',
   devices: '<rect x="2" y="4" width="16" height="12" rx="2"/><path d="M6 20h5m-1-4v4"/><rect x="14" y="9" width="8" height="12" rx="1.7" fill="var(--bg)"/><path d="M17.5 18.5h1"/>',
@@ -1606,8 +1607,8 @@ function render() {
   document.documentElement.dataset.palette = paletteNow();
   document.documentElement.dataset.finish = display.solid || solidQuery.matches ? "solid" : "glass";
   glance.stop();
-  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "glance" ? "overview" : page === "mini" && miniMode !== "ai" && miniMode));
-  const html = ({ glance: glance.home, overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
+  devicePanel.visible(visible && (page === "devices" ? "devices" : page === "glance" ? "overview" : page === "mini" && miniMode !== "ai" && miniMode), page === "glance");
+  const html = ({ glance: home.view, overview, widget: widgetView, mini: miniView, settings, accounts, customize, resets, devices:devicePanel.view, subscriptions:subscriptions.view,
     detail: () => detail(provider(current)) })[page]();
   if (lastDraw === html) return;
   lastDraw = html;
@@ -1622,6 +1623,7 @@ function render() {
   if (root.querySelector(".board") || pageWide()) delete root.dataset.grow;
   else if (fromBoard) root.dataset.grow = "";
   glance.settle();
+  home.settle();
   board.settle();
   document.scrollingElement.scrollTop = scroll;
   const next = focus && root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
@@ -1708,7 +1710,7 @@ function collapse() {
 }
 
 function back() {
-  if ((page === "glance" || (page === "mini" && miniMode === "overview")) && glance.leave()) return;
+  if (page === "mini" && miniMode === "overview" && glance.leave()) return;
   if (page === "subscriptions") return subscriptions.back();
   if (page === "devices") return devicePanel.back();
   if (page === "accounts") {
@@ -1869,6 +1871,8 @@ function act(d) {
       return;
     case "glance-zoom": return glance.zoom(d.id);
     case "glance-out": glance.leave(); return;
+    case "home-day": return home.pick(d.id);
+    case "home-top": document.scrollingElement.scrollTop = 0; return;
     case "glance-refresh":
       if (page === "mini" && miniMode === "board" ? board.busy() : glance.busy()) return;
       devicePanel.act({act:"device-refresh"});
