@@ -18,3 +18,5 @@ Thumbs.db
 /android/**/.cxx/
 /android/native/target/
 /android/**/__pycache__/
+/ios/native/target/
+/ios/build/

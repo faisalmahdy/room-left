@@ -4,8 +4,9 @@ Room Left is licensed under the GNU General Public License v3.0 (see `LICENSE`).
 
 ## AI product logos
 
-Room Left bundles these first-party images in `app/ui/logos` and the Android
-drawable resources to identify the apps whose usage it displays.
+Room Left bundles these first-party images in `app/ui/logos`, the Android
+drawable resources and the iPhone app's asset catalog to identify the apps
+whose usage it displays.
 The marks belong to their respective owners.
 Room Left is independent and does not claim their endorsement.
 

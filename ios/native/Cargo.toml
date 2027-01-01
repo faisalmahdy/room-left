@@ -1,0 +1,22 @@
+[package]
+name = "roomleft-ios"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "roomleft_ios"
+crate-type = ["staticlib"]
+
+[dependencies]
+roomleft-core = { path = "../../crates/core" }
+
+# Keep the iPhone targets and their lock file separate from desktop builds.
+[workspace]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

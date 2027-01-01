@@ -13,6 +13,21 @@
 		A10000000000000000000005 /* LocalReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
 		A10000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006; };
 		A10000000000000000000007 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007; };
+		A10000000000000000000008 /* AccountCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009; };
+		A10000000000000000000009 /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010; };
+		A10000000000000000000010 /* DevicesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011; };
+		A10000000000000000000011 /* Glance.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
+		A10000000000000000000012 /* GlanceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013; };
+		A10000000000000000000013 /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014; };
+		A10000000000000000000014 /* Overview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015; };
+		A10000000000000000000015 /* Plans.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016; };
+		A10000000000000000000016 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017; };
+		A10000000000000000000017 /* Quotas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018; };
+		A10000000000000000000018 /* Readings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019; };
+		A10000000000000000000019 /* Samples.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020; };
+		A10000000000000000000020 /* Screens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021; };
+		A10000000000000000000021 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022; };
+		A10000000000000000000022 /* UsageClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +39,22 @@
 		B10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B10000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RoomLeft.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCard.swift; sourceTree = "<group>"; };
+		B10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesScreen.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlanceScreen.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Overview.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plans.swift; sourceTree = "<group>"; };
+		B10000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Quotas.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Readings.swift; sourceTree = "<group>"; };
+		B10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Samples.swift; sourceTree = "<group>"; };
+		B10000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screens.swift; sourceTree = "<group>"; };
+		B10000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B10000000000000000000023 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RoomLeftCore.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -42,6 +73,22 @@
 				B10000000000000000000005,
 				B10000000000000000000006,
 				B10000000000000000000007,
+				B10000000000000000000009,
+				B10000000000000000000010,
+				B10000000000000000000011,
+				B10000000000000000000012,
+				B10000000000000000000013,
+				B10000000000000000000014,
+				B10000000000000000000015,
+				B10000000000000000000016,
+				B10000000000000000000017,
+				B10000000000000000000018,
+				B10000000000000000000019,
+				B10000000000000000000020,
+				B10000000000000000000021,
+				B10000000000000000000022,
+				B10000000000000000000023,
+				B10000000000000000000024,
 			);
 			path = RoomLeft;
 			sourceTree = "<group>";
@@ -59,6 +106,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = F10000000000000000000002;
 			buildPhases = (
+				E10000000000000000000004 /* Build the shared readers */,
 				E10000000000000000000001 /* Sources */,
 				E10000000000000000000002 /* Frameworks */,
 				E10000000000000000000003 /* Resources */,
@@ -104,6 +152,21 @@
 				A10000000000000000000003,
 				A10000000000000000000004,
 				A10000000000000000000005,
+				A10000000000000000000008,
+				A10000000000000000000009,
+				A10000000000000000000010,
+				A10000000000000000000011,
+				A10000000000000000000012,
+				A10000000000000000000013,
+				A10000000000000000000014,
+				A10000000000000000000015,
+				A10000000000000000000016,
+				A10000000000000000000017,
+				A10000000000000000000018,
+				A10000000000000000000019,
+				A10000000000000000000020,
+				A10000000000000000000021,
+				A10000000000000000000022,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -126,6 +189,23 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		E10000000000000000000004 /* Build the shared readers */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputFileListPaths = ();
+			inputPaths = ();
+			name = "Build the shared readers";
+			outputFileListPaths = ();
+			outputPaths = ("$(DERIVED_FILE_DIR)/native/libroomleft_ios.a");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The quota readers are Rust, shared with the other Room Left apps. Cargo rebuilds only what changed.\nexec \"$SRCROOT/native/build.sh\" \"$DERIVED_FILE_DIR/native\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
 		F10000000000000000000003 /* Debug */ = {
@@ -157,19 +237,23 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Room Left";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Room Left server to view capacity and optionally share this device’s RAM readings.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Room Left server to view your subscriptions and devices, and optionally share this device’s RAM readings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(DERIVED_FILE_DIR)/native");
+				MARKETING_VERSION = 1.1;
+				OTHER_LDFLAGS = ("$(inherited)", "-lroomleft_ios", "-framework", CoreFoundation);
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.RoomLeftCapacity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "RoomLeft/RoomLeftCore.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -180,19 +264,23 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Room Left";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Room Left server to view capacity and optionally share this device’s RAM readings.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Room Left server to view your subscriptions and devices, and optionally share this device’s RAM readings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(DERIVED_FILE_DIR)/native");
+				MARKETING_VERSION = 1.1;
+				OTHER_LDFLAGS = ("$(inherited)", "-lroomleft_ios", "-framework", CoreFoundation);
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.RoomLeftCapacity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "RoomLeft/RoomLeftCore.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
