@@ -1,7 +1,8 @@
 "use strict";
 
-// Glance answers what to use now and where to run it. Every subscription and
-// device is a column of water in a fixed place. Its logo floats at the level
+// Glance answers what to use now and where to run it. Its sentence and its
+// readings are shared with the home page (home.js). In the floating widget every
+// subscription and device is a column of water in a fixed place. Its logo floats at the level
 // that is left, so high means go and on the floor means stop. One column is lit:
 // the one to use first. Clicking a column zooms into the same picture.
 // Nothing in here runs a provider or samples a device.
@@ -16,7 +17,6 @@ const glance = (() => {
   const stop = () => clearTimeout(expiry);
   const percent = n => n > 0 && n < 1 ? "<1%" : Math.floor(n) + "%";
   const noon = date => new Date(date + "T12:00:00");
-  const list = names => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names.at(-1);
   const gib = bytes => {
     const n = bytes / 2 ** 30;
     return n > 0 && n < .1 ? "<0.1" : String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
@@ -265,13 +265,13 @@ const glance = (() => {
   const state = (all, now) => (busy() ? " checking" : aged(all, now) ? " aged" : "") + (Math.max(all.ai.length, all.devices.length) > 6 ? " dense" : "");
 
   let peeks = new Map(), peeking, held = false;
-  function lines(all, now, extra = []) {
+  function lines(all, now) {
     const items = [...all.ai, ...all.devices], target = items.find(i => i.id === zoomed);
     if (zoomed && (!target || target.kind === "credit")) zoomed = null;
     const a = answer(all, now);
     sentence = target ? {title:esc(target.title), sub:esc(target.facts[0] || "")}
       : {title:a.html || esc(a.title), sub:esc(a.sub), short:esc(a.short || a.sub)};
-    peeks = new Map([...items, ...(target ? inside(target, now).columns : []), ...extra].map(i => [i.id, {title:esc(i.title), sub:esc(i.facts.join(" · "))}]));
+    peeks = new Map([...items, ...(target ? inside(target, now).columns : [])].map(i => [i.id, {title:esc(i.title), sub:esc(i.facts.join(" · "))}]));
     peeking = undefined;
     return `<div class="answer" aria-live="polite">${target ? button("glance-out", "Back to everything (Esc)", "back") + `<span class="face">${target.mark}</span>` : ""}<div><h2>${sentence.title}</h2><p>${sentence.sub}</p></div></div>`;
   }
@@ -334,40 +334,6 @@ const glance = (() => {
       ${lines(all, now)}${shelves(all, now)}</div>`;
   }
 
-  // The next two weeks as one ribbon. Refills sit on the line. A plan that ends is flagged.
-  function ahead(all, now) {
-    const days = Array.from({length:15}, (_, n) => ({n, at:new Date(now).setHours(12, 0, 0, 0) + n * day, refill:[], renew:[], end:[]}));
-    const add = (at, kind, i) => { const d = days[daysTo(at, now)]; if (d && at > now && !d[kind].includes(i)) d[kind].push(i); };
-    for (const i of all.ai) {
-      for (const l of i.p?.limits || []) if (l.kind !== "session" && l.scope.type !== "model" && l.resets_at) add(Date.parse(l.resets_at), "refill", i);
-      if (i.plan?.days >= 0) add(Date.parse(i.plan.date + "T23:59:00"), i.plan.monthly ? "renew" : "end", i);
-    }
-    const said = d => ["refill", "renew", "end"].filter(k => d[k].length).map(k => list(d[k].map(i => i.name)) + " " + k + (d[k].length === 1 ? "s" : ""));
-    const busyDays = days.filter(d => said(d).length);
-    if (!busyDays.length) return {html:"", peeks:[]};
-    const when = d => d.n === 0 ? "Today" : d.n === 1 ? "Tomorrow" : weekday.format(d.at) + " " + calendar.format(d.at);
-    const ends = days.filter(d => d.end.length).map(d => `${esc(list(d.end.map(i => i.name)))} <em class="warn">${d.end.length === 1 ? "ends" : "end"}</em> ${esc(calendar.format(d.at))}.`);
-    return {peeks:busyDays.map(d => ({id:"day-" + d.n, title:when(d), facts:[said(d).join(". ") + "."]})),
-      html:`<section class="ahead" aria-label="Next two weeks"><div class="ribbon">${days.map(d => {
-        const marks = [...new Set([...d.end, ...d.refill, ...d.renew].map(i => brand(i.id)))], label = said(d);
-        return `<span class="date${d.end.length ? " ends" : ""}${label.length ? "" : " idle"}"${label.length ? ` tabindex="0" data-peek="day-${d.n}" aria-label="${esc(when(d) + " · " + label.join(". "))}"` : ""}>
-          <span class="marks">${marks.map(icon).join("")}</span><i></i><small>${d.n === 0 ? "Now" : new Date(d.at).getDate()}</small></span>`;
-      }).join("")}</div>${ends.length ? `<p>${ends.join(" ")}</p>` : ""}</section>`};
-  }
-
-  function home() {
-    const now = Date.now(), all = gather(now), next = ahead(all, now);
-    schedule(all, now);
-    return `<div class="glance home${state(all, now)}${zoomed ? " into" : ""}">
-      <header>${icon("logo")}<span class="stamp">${esc(stamp(all, now))}</span>
-        ${button("glance-refresh", onMac() ? "Check everything (⌘R)" : "Check everything (F5)", "check", disabled(busy()))}
-        <span class="chrome">${button("mini", "Show floating widget", "mini")}${button("settings", onMac() ? "Settings (⌘,)" : "Settings")}${minimizeButton()}</span></header>
-      ${lines(all, now, next.peeks)}${shelves(all, now)}${next.html}
-      <footer><button class="link" data-act="overview" data-focus="overview">All limits</button>
-        <button class="link" data-act="resets" data-focus="resets">Credits &amp; resets</button>
-        <button class="link" data-act="subscription-dates" data-focus="subscription-dates">Plan dates</button></footer></div>`;
-  }
-
   // The same water at its smallest, and the one thing to know: the app to use
   // first, or else the figure that needs a look.
   function pill() {
@@ -384,5 +350,5 @@ const glance = (() => {
       <span class="bars">${all.ai.filter(i => i.kind === "ai").map(bar).join("")}<b></b>${all.devices.map(bar).join("")}</span>
       <strong class="${all.first ? "pick" : top?.tone || "good"}">${tell}</strong></button>${hideButton()}</div>`;
   }
-  return {widget, home, pill, peek, zoom, leave, settle, busy, stop, gather, gib, ago, schedule};
+  return {widget, pill, peek, zoom, leave, settle, busy, stop, gather, gib, ago, schedule, answer, stamp, aged};
 })();

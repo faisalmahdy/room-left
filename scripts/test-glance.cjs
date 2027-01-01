@@ -29,6 +29,8 @@ async function setupGlance() {
   v.higgsfield = {enabled:true, phase:"ready", reading:{credits:574, plan:"Pro", checked_at:v.now}};
   const calls = fixture.deviceCalls = [];
   fixture.deviceIPC = async (cmd,args) => {
+    // This computer's load is a local counter, read only while Home is open.
+    if (cmd === "get_load") { fixture.loads = (fixture.loads || 0) + 1; return fixture.loads === 1 ? null : fixture.load ?? 37; }
     calls.push([cmd,args?.refresh ?? null]);
     if (cmd === "get_capacity") return structuredClone(fixture.local);
     if (cmd === "get_devices") return {name:"computer", link:structuredClone(p.devices),
@@ -314,25 +316,145 @@ module.exports = async function testGlance(page) {
   await click("mini-overview");
   await card.waitFor();
 
-  // Home is the same card with the dates ahead. Every limit is one step away.
+  // Home is the Android layout: the same sentence, a row each, today on a line and the week ahead.
+  assert.equal(await page.evaluate(() => fixture.loads || 0), 0, "the widget never measures the processor");
   await click("expand");
   await page.locator('#app[data-page="glance"]').waitFor();
-  assert.equal(await card.locator(".ribbon .date").count(), 15);
-  await card.locator('[data-peek="day-9"]').hover();
-  assert.equal(await title(), "Wed Nov 18");
-  assert.equal(await sub(), "Higgsfield renews.");
-  await page.mouse.move(2, 2);
-  await capture("home");
+  const home = page.locator(".home");
+  const row = id => home.locator(`[data-row="${id}"]`);
+  const names = kind => home.locator(`.rows.${kind} .row .name`).allInnerTexts();
+  const verdict = async () => [await home.locator(".verdict h2").innerText(), await home.locator(".verdict p").innerText()];
+  const flat = async locator => (await locator.innerText()).replace(/\s+/g, " ").trim();
+  const shot = async state => {
+    for (const theme of ["dark","light"]) {
+      await page.evaluate(theme => { display.theme = theme; render(); }, theme);
+      assert.equal(await page.locator("#message").innerText(), "");
+      assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth), state + " overflow");
+      const clipped = await home.locator("header, .verdict h2, .verdict p, .row .name, .row .who small, .row .left, .row .when, .cap, .card-head, .moments .what, .quiet, .tab").evaluateAll(items =>
+        items.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()));
+      assert.deepEqual(clipped, [], state + " text should fit");
+      if (process.env.DEVICE_DOCS) await page.locator("#app").screenshot({omitBackground:true,
+        path:path.join(process.env.DEVICE_DOCS,`glance-${state}-${theme}.png`)});
+    }
+  };
+  assert.deepEqual(await verdict(), ["Use Grok first", "Refills Wed, partly unused."]);
+  assert.equal(await flat(home.locator(".ready")), "5 of 5 ready now");
+  assert.deepEqual(await names("ai"), ["Codex Personal", "Codex Work", "Claude · Weekly", "Grok", "Antigravity", "Higgsfield"]);
+  assert.equal(await flat(row("codex")), "Codex Personal 56% 2h");
+  assert.equal(await flat(row("claude")), "Claude · Weekly 43% 2d 17h", "the account week, not the model window");
+  assert.equal(await flat(row("grok")), "Grok Use first 62% 2d");
+  assert.equal(await home.locator(".rows.ai .row.lit").count(), 1);
+  assert.equal(await row("grok").locator(".bar").evaluate(e => e.style.getPropertyValue("--left")), "62.0%");
+  assert.equal(await flat(row("higgsfield")), "Higgsfield Credits · renews Nov 18 574");
+  assert.equal(await row("higgsfield").locator(".bar").count(), 0, "credits have no level");
+  assert.deepEqual(await names("devices"), ["ThinkPad", "Omarchy"]);
+  // This computer's processor is measured here; another device's comes with its report.
+  await home.locator('[data-row="this-computer"] .cpu', {hasText:"37%"}).waitFor();
+  assert.equal(await flat(row("this-computer")), "ThinkPad 37% 13 / 32 127 / 512");
+  assert.match(await flat(row("server")), /^Omarchy \S+ 7 \/ 16 96 \/ 256$/);
+  // Today is the next 24 hours: three in words, all of them on the line.
+  assert.deepEqual(await home.locator(".moments .what").allInnerTexts(),
+    ["Claude Fable · 7d refills", "Claude 5-hour refills", "Codex Personal 5-hour refills"]);
+  assert.deepEqual(await home.locator(".moments time").allInnerTexts(), ["08:04", "09:52", "10:00"]);
+  assert.equal(await home.locator(".dayline .knot").count(), 5);
+  assert.equal(await home.locator(".dayline .knot.warn").count(), 1, "a reset credit about to expire");
+  assert.equal(await flat(home.locator(".today .link")), "2 more today");
+  // The line's labels and the stops above it stay inside the card.
+  assert.deepEqual(await home.locator(".dayline i span").allInnerTexts(), ["now", "1h", "3h", "6h", "12h", "24h"]);
+  assert.ok(await home.locator(".today").evaluate(card => {
+    const box = card.getBoundingClientRect(), head = card.querySelector(".card-head").getBoundingClientRect();
+    return [...card.querySelectorAll(".knot, .dayline i span")].every(e => {
+      const r = e.getBoundingClientRect();
+      return r.left >= box.left && r.right <= box.right && r.top >= head.bottom - 1 && r.height < 20;
+    });
+  }), "the day line fits its card");
+  // The week opens on the first day that has something.
+  assert.equal(await home.locator(".dates .date").count(), 8);
+  assert.deepEqual(await home.locator(".dates .date:not(.idle) b").allInnerTexts(), ["11", "12", "13"]);
+  assert.equal(await flat(home.locator(".week .quiet")), "Wed Nov 11 · Grok refills");
+  await home.locator('.date[data-id="4"]').click();
+  assert.equal(await flat(home.locator(".week .quiet")), "Fri Nov 13 · Antigravity refills");
+  assert.equal(await home.locator(".date.on b").innerText(), "13");
+  await home.locator('.date[data-id="2"]').click();
+  assert.ok(await home.locator(".dates .date").evaluateAll(cells => cells.every(c => c.scrollHeight <= c.clientHeight)), "each day fits its cell");
+  await shot("home");
   assert.ok((await size()).height <= 680, "home fits the flyout");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), "nothing to scroll");
+
+  // An account that ran out says so, and when it is back.
+  await block(48);
+  assert.deepEqual(await verdict(), ["Grok is back at 08:48", "The rest has room."]);
+  assert.equal(await flat(row("grok")), "Grok Out 48m");
+  assert.equal(await row("grok").locator(".when.back").count(), 1);
+  assert.equal(await flat(home.locator(".ready")), "4 of 5 ready now");
+  assert.equal(await home.locator(".moments .what").first().innerText(), "Claude Fable · 7d refills");
+  assert.ok((await home.locator(".moments .what").allInnerTexts()).includes("Grok is back"));
+  await shot("home-out");
+  await page.evaluate(() => Object.assign(fixture.view.providers.find(p => p.provider === "grok"), {availability:"ready", blocked_until:null}));
+  await update({grok:2880});
+  // A long sentence gets smaller letters before it takes a second line, and the page still fits.
+  await page.evaluate(() => { appInfo("grok").label = "Research team"; });
+  await block(48);
+  assert.deepEqual(await verdict(), ["Grok Research team is back at 08:48", "The rest has room."]);
+  assert.equal(await home.locator(".verdict h2.long").count(), 1);
+  await shot("home-long");
+  assert.ok((await size()).height <= 680, "a two-line sentence still fits the flyout");
+  await page.evaluate(() => {
+    delete appInfo("grok").label;
+    Object.assign(fixture.view.providers.find(p => p.provider === "grok"), {availability:"ready", blocked_until:null});
+  });
+  await update({grok:2880});
+
+  // Old, ended and offline are said in the row, never drawn as room.
+  await update({age:20, ended:true, online:false, grok:2880});
+  await click("glance-refresh");
+  await home.locator('[data-row="server"] .note').waitFor();
+  assert.equal(await flat(row("codex")), "Codex Personal Ended");
+  assert.equal(await row("codex").locator(".bar").count(), 0, "an ended plan has no level");
+  assert.equal(await flat(row("server")), "Omarchy Offline");
+  assert.equal(await row("server").locator(".bar").count(), 0, "an offline device has no level");
+  assert.equal(await flat(home.locator(".ready")), "4 of 5 ready now");
+  assert.deepEqual(await home.locator(".moments .what").allInnerTexts(),
+    ["Claude Fable · 7d refills", "Claude 5-hour refills", "Antigravity Gemini · 5h refills"], "an ended plan has nothing coming back");
+  assert.equal(await home.locator(".dayline .knot").count(), 3);
+  await shot("home-away");
+  await update({grok:2880});
+  await click("glance-refresh");
+  await home.locator('[data-row="server"] .cap').first().waitFor();
+
+  // Every section is one step away, and Back returns here.
   await click("overview");
   await page.locator('#app[data-page="overview"]').waitFor();
   assert.equal(await page.locator("h1").innerText(), "All limits");
+  // The processor is only measured while Home is open.
+  const measured = await page.evaluate(() => fixture.loads);
+  await page.waitForTimeout(3400);
+  assert.equal(await page.evaluate(() => fixture.loads), measured, "leaving Home stops measuring");
   await click("back");
   await page.locator('#app[data-page="glance"]').waitFor();
+  await row("claude").click();
+  await page.locator('#app[data-page="detail"]').waitFor();
+  await click("back");
+  await row("server").click();
+  await page.locator('#app[data-page="devices"]').waitFor();
+  await click("back");
+  await home.locator(".today .link").click();
+  await page.locator('#app[data-page="resets"]').waitFor();
+  await click("back");
+  await home.locator('.tab[data-act="subscription-dates"]').click();
+  await page.locator('#app[data-page="subscriptions"]').waitFor();
+  await click("back");
+  await page.locator('#app[data-page="glance"]').waitFor();
+  assert.equal(await home.locator('.tab[aria-current="page"]').innerText(), "Glance");
   await page.evaluate(() => {fixture.check = undefined; fixture.deviceCalls.length = 0;});
   await page.keyboard.press("F5");
   assert.deepEqual(await page.evaluate(() => fixture.check), {provider:null});
   assert.deepEqual(await calls(), [["get_capacity",null],["get_devices",false]]);
+  // A new processor figure is written into the row. The page is not drawn again, so no click is lost.
+  await row("this-computer").evaluate(e => { e.kept = true; });
+  await page.evaluate(() => { fixture.load = 91; });
+  await home.locator('[data-row="this-computer"] .cpu.low', {hasText:"91%"}).waitFor();
+  assert.ok(await row("this-computer").evaluate(e => e.kept === true), "the row is still the same element");
 
   // Anyone who prefers the cards can open to them.
   await click("settings");
