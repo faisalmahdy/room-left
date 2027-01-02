@@ -70,7 +70,9 @@ EOF
 grep -q " $host\$" /etc/hosts || echo "127.0.0.1 $host" | sudo tee -a /etc/hosts > /dev/null
 python3 "$here/server.py" "$work/tls/leaf.pem" "$work/tls/leaf.key" 8443 "$work/offline" > "$out/server.log" 2>&1 &
 server=$!
-trap 'kill $server 2> /dev/null || true' EXIT
+# Only the last line of this script may report success.
+finished=0
+trap 'kill $server 2> /dev/null || true; [ "$finished" = 1 ] || exit 1' EXIT
 tries=0
 until curl -fsS --cacert "$work/tls/ca.pem" "https://$host:8443/v1/capacity" > /dev/null 2>&1; do
   tries=$((tries + 1))
@@ -101,22 +103,26 @@ sys.exit("error: no " + kind + " simulator is installed")
 
 # One walk: <device id> <folder> <test> [recording]
 walk() {
-  mkdir -p "$3"
-  xcrun simctl uninstall "$1" "$id" > /dev/null 2>&1 || true
-  xcrun simctl install "$1" "$app"
+  phone="$1"
+  shots="$2"
+  name="$3"
+  film="${4:-}"
+  mkdir -p "$shots"
+  xcrun simctl uninstall "$phone" "$id" > /dev/null 2>&1 || true
+  xcrun simctl install "$phone" "$app"
   recorder=""
-  if [ -n "${5:-}" ]; then
-    xcrun simctl io "$1" recordVideo --codec h264 --force "$5" > /dev/null 2>&1 &
+  if [ -n "$film" ]; then
+    xcrun simctl io "$phone" recordVideo --codec h264 --force "$film" > /dev/null 2>&1 &
     recorder=$!
     sleep 2
   fi
-  TEST_RUNNER_SHOTS="$3" TEST_RUNNER_HOST="$host" TEST_RUNNER_OFFLINE="$work/offline" TEST_RUNNER_TEXT="${text:-}" \
+  TEST_RUNNER_SHOTS="$shots" TEST_RUNNER_HOST="$host" TEST_RUNNER_OFFLINE="$work/offline" TEST_RUNNER_TEXT="${text:-}" \
     xcodebuild test-without-building -project "$here/Walk.xcodeproj" -scheme Walk \
-    -destination "platform=iOS Simulator,id=$1" -derivedDataPath "$work/derived" \
-    -resultBundlePath "$3/result.xcresult" "-only-testing:Walk/Walk/$4" > "$3/test.log" 2>&1 || {
+    -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/derived" \
+    -resultBundlePath "$shots/result.xcresult" "-only-testing:Walk/Walk/$name" > "$shots/test.log" 2>&1 || {
       failed=1
-      echo "-- $4 reported problems:"
-      grep -E "error:|XCTAssert|failed|Could not" "$3/test.log" | head -40 || true
+      echo "-- $name reported problems:"
+      grep -E "error:|XCTAssert|failed|Could not" "$shots/test.log" | head -40 || true
     }
   rm -f "$work/offline"
   if [ -n "$recorder" ]; then
@@ -124,10 +130,16 @@ walk() {
     wait "$recorder" 2> /dev/null || true
   fi
   # The test saves its pictures itself. If it could not, take them from its report.
-  if ! ls "$3"/*.png > /dev/null 2>&1; then
-    xcrun xcresulttool export attachments --path "$3/result.xcresult" --output-path "$3" > /dev/null 2>&1 || true
+  if ! ls "$shots"/*.png > /dev/null 2>&1; then
+    xcrun xcresulttool export attachments --path "$shots/result.xcresult" --output-path "$shots" > /dev/null 2>&1 || true
   fi
-  echo "-- $4: $(find "$3" -name '*.png' | wc -l | tr -d ' ') pictures"
+  pictures="$(find "$shots" -name '*.png' | wc -l | tr -d ' ')"
+  echo "-- $name: $pictures pictures"
+  # A walk that ran nothing must not pass for one that went well.
+  if ! grep -q "Test Case .*$name.* passed" "$shots/test.log" || [ "$pictures" -eq 0 ]; then
+    grep -q "Test Case .*$name" "$shots/test.log" || { echo "error: $name did not run"; tail -20 "$shots/test.log"; }
+    failed=1
+  fi
 }
 
 device() {
@@ -178,4 +190,5 @@ fi
 # The reports hold every picture a second time.
 find "$out" -name '*.xcresult' -prune -exec rm -rf {} +
 echo "== $(find "$out" -name '*.png' | wc -l | tr -d ' ') pictures in $out"
+finished=1
 exit "$failed"
