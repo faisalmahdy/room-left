@@ -22,8 +22,9 @@ jobs:
           workspaces: ios/native
       - name: Use Room Left on an iPhone and an iPad simulator
         env:
-          WALKS: devices
+          WALKS: devices sample
           KINDS: iPhone
+          LOOKS: light
         run: ios/Walk/run.sh "$RUNNER_TEMP/walk"
       - uses: actions/upload-artifact@v4
         if: always()

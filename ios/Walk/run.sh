@@ -140,7 +140,8 @@ walk() {
   fi
   observe "$shots" &
   observer=$!
-  TEST_RUNNER_SHOTS="$shots" TEST_RUNNER_HOST="$host" TEST_RUNNER_OFFLINE="$work/offline" TEST_RUNNER_TEXT="${text:-}" \
+  TEST_RUNNER_SHOTS="$shots" TEST_RUNNER_HOST="$host" TEST_RUNNER_OFFLINE="$work/offline" \
+    TEST_RUNNER_TEXT="${text:-}" TEST_RUNNER_LOOK="${look:-light}" \
     xcodebuild test-without-building -project "$here/Walk.xcodeproj" -scheme Walk \
     -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/derived" \
     -resultBundlePath "$shots/result.xcresult" "-only-testing:Walk/Walk/$name" > "$shots/test.log" 2>&1 || {
@@ -192,9 +193,16 @@ device() {
   fi
   xcrun simctl terminate "$udid" "$id" || true
 
-  case " $walks " in *" sample "*) walk "$udid" "$folder/sample" testSample "${3:+$folder/sample.mov}" ;; esac
-  case " $walks " in *" live "*) walk "$udid" "$folder/live" testLive ;; esac
-  case " $walks " in *" devices "*) walk "$udid" "$folder/devices" testLiveDevices ;; esac
+  for look in $looks; do
+    xcrun simctl ui "$udid" appearance "$look" || echo "warning: could not turn the simulator $look"
+    in="$folder"
+    [ "$look" = light ] || in="$folder/$look"
+    case " $walks " in *" sample "*) walk "$udid" "$in/sample" testSample "${3:+$in/sample.mov}" ;; esac
+    case " $walks " in *" live "*) walk "$udid" "$in/live" testLive ;; esac
+    case " $walks " in *" devices "*) walk "$udid" "$in/devices" testLiveDevices ;; esac
+  done
+  look=light
+  xcrun simctl ui "$udid" appearance light || true
   case " $walks " in *" text "*)
     for text in extra-extra-extra-large accessibility-extra-large; do
       xcrun simctl ui "$udid" content_size "$text" || echo "warning: could not set the text size to $text"
@@ -206,9 +214,10 @@ device() {
   xcrun simctl shutdown "$udid" || true
 }
 
-# WALKS and KINDS narrow a run, and FILM=1 keeps a recording of the sample walk.
+# WALKS, KINDS and LOOKS narrow a run, and FILM=1 keeps recordings of the sample walk.
 walks="${WALKS:-sample live devices text}"
 kinds="${KINDS:-iPhone iPad}"
+looks="${LOOKS:-light dark}"
 case " $kinds " in *" iPhone "*)
   device iPhone "iPhone 17 Pro|iPhone 17|iPhone 16 Pro|iPhone 16|iPhone 15" ${FILM:+record} ;;
 esac

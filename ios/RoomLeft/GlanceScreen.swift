@@ -44,7 +44,7 @@ struct GlanceScreen: View {
             content.padding(.horizontal, large ? 12 : 16).padding(.top, 2).padding(.bottom, 20)
                 .readable()
         }
-        .background(colors.night.ignoresSafeArea())
+        .ground(colors)
         .refreshable { [reload = actions.reload] in await reload() }
     }
 

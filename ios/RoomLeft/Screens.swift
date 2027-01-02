@@ -15,7 +15,7 @@ private struct Page<Content: View>: View {
         ScrollView {
             content().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 22).readable()
         }
-        .background(colors.night.ignoresSafeArea())
+        .ground(colors)
     }
 }
 

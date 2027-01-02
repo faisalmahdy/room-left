@@ -82,6 +82,16 @@ extension View {
         frame(maxWidth: 620).frame(maxWidth: .infinity)
     }
 
+    /// The ground of a scrolling page. It also lies over the strip with the
+    /// clock and battery, so a page scrolled up goes under it instead of
+    /// showing through the time.
+    func ground(_ colors: Palette) -> some View {
+        background(colors.night.ignoresSafeArea())
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0).background(colors.night)
+            }
+    }
+
     /// A surface that holds a group: the sentence, a day, an account.
     func card(_ colors: Palette, corner: CGFloat = 18) -> some View {
         background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(colors.panel))

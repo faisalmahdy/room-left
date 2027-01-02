@@ -5,6 +5,8 @@ import XCTest
 final class Walk: XCTestCase {
     private static var taken = 0
     private let given = ProcessInfo.processInfo.environment
+    /// `run.sh` turns the simulator dark for a second, shorter round.
+    private var dark: Bool { given["LOOK"] == "dark" }
 
     @MainActor private var app: XCUIApplication { XCUIApplication(bundleIdentifier: "org.example.RoomLeftCapacity") }
 
@@ -20,7 +22,7 @@ final class Walk: XCTestCase {
     @MainActor
     private func keep(_ png: Data, _ name: String) {
         Walk.taken += 1
-        let title = String(format: "%02d-", Walk.taken) + name
+        let title = String(format: "%02d-", Walk.taken) + (dark ? "dark-" : "") + name
         if let folder = given["SHOTS"] {
             let file = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(title + ".png")
             do {
@@ -70,11 +72,10 @@ final class Walk: XCTestCase {
     }
 
     @MainActor
-    private func begin(dark: Bool = false) {
+    private func begin() {
         continueAfterFailure = true
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = dark ? .dark : .light
         app.launch()
     }
 
@@ -143,7 +144,19 @@ final class Walk: XCTestCase {
         page("sample-glance")
         for place in ["Limits", "Devices", "Dates", "Settings"] {
             tab(place)
-            page("sample-" + place.lowercased())
+            page("sample-" + place.lowercased(), most: dark ? 3 : 6)
+        }
+
+        // Leaving the sample: the tabs as they are with no server.
+        press(button(startingWith: "Sample readings"), "Exit preview")
+        shot("settings-no-server")
+        if dark { return app.terminate() }
+        flip("Claude weekly limit")
+        shot("settings-weekly-off")
+        flip("Claude weekly limit")
+        for place in ["Limits", "Devices", "Dates", "Glance"] {
+            tab(place)
+            shot("no-server-" + place.lowercased())
         }
 
         // An account opened in place, and the app held sideways.
@@ -157,30 +170,6 @@ final class Walk: XCTestCase {
         tab("Limits")
         shot("sample-limits-sideways")
         XCUIDevice.shared.orientation = .portrait
-
-        begin(dark: true)
-        shot("dark-welcome")
-        explore()
-        page("dark-sample-glance", most: 4)
-        tab("Limits")
-        page("dark-sample-limits", most: 4)
-        for place in ["Devices", "Dates", "Settings"] {
-            tab(place)
-            shot("dark-sample-" + place.lowercased())
-        }
-
-        // Leaving the sample: the tabs as they are with no server.
-        press(button(startingWith: "Sample readings"), "Exit preview")
-        shot("dark-settings-no-server")
-        XCUIDevice.shared.appearance = .light
-        shot("settings-no-server")
-        flip("Claude weekly limit")
-        shot("settings-weekly-off")
-        flip("Claude weekly limit")
-        for place in ["Limits", "Devices", "Dates", "Glance"] {
-            tab(place)
-            shot("no-server-" + place.lowercased())
-        }
         app.terminate()
     }
 
@@ -238,7 +227,7 @@ final class Walk: XCTestCase {
         connect(host, pictures: true)
         page("live-glance")
         tab("Limits")
-        page("live-limits", most: 12)
+        page("live-limits", most: dark ? 4 : 12)
         tab("Dates")
         page("live-dates")
 
@@ -283,27 +272,17 @@ final class Walk: XCTestCase {
             XCTFail("Could not take the stand-in server away")
         }
 
-        begin(dark: true)
-        XCTAssertTrue(button(startingWith: "Codex 1").waitForExistence(timeout: 30), "Saved readings were not shown")
-        page("dark-live-glance", most: 4)
-        tab("Limits")
-        page("dark-live-limits", most: 5)
-        for place in ["Dates", "Settings"] {
-            tab(place)
-            shot("dark-live-" + place.lowercased())
-        }
-
         // Leave the server: the readings go with it.
+        tab("Settings")
         if press(button(startingWith: "box"), "the server's entry") {
             press(app.buttons["Disconnect and clear readings"], "Disconnect and clear readings")
-            shot("dark-disconnect-question")
+            shot("disconnect-question")
             press(app.alerts.buttons["Disconnect"].firstMatch, "Disconnect")
             tab("Glance")
             XCTAssertTrue(app.buttons["Explore sample readings"].waitForExistence(timeout: 15),
                           "The welcome screen did not return")
-            shot("dark-after-disconnect")
+            shot("after-disconnect")
         }
-        XCUIDevice.shared.appearance = .light
         app.terminate()
     }
 
@@ -323,10 +302,6 @@ final class Walk: XCTestCase {
             shot("offline-devices")
             try? FileManager.default.removeItem(atPath: flag)
         }
-        XCUIDevice.shared.appearance = .dark
-        Thread.sleep(forTimeInterval: 14)
-        shot("dark-live-devices")
-        XCUIDevice.shared.appearance = .light
         app.terminate()
     }
 }
