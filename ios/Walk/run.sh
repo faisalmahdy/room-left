@@ -170,6 +170,60 @@ walk() {
   fi
 }
 
+# Processor seconds the app has used so far.
+spent() {
+  ps -o time= -p "$1" 2> /dev/null | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print s }'
+}
+
+# Waits for the test to say where it is, then measures the app there: <folder> <mark> <seconds>
+gauge() {
+  until [ -e "$1/$2" ] || [ -e "$1/over" ]; do sleep 0.5; done
+  [ -e "$1/$2" ] || return 0
+  pid="$(pgrep -x RoomLeft | head -1 || true)"
+  [ -n "$pid" ] || return 0
+  before="$(spent "$pid")"
+  sleep "$3"
+  after="$(spent "$pid")"
+  echo "${before:-0} ${after:-0} $3" | awk '{ printf "%.0f\n", ($2 - $1) / $3 * 100 }' > "$1/$2.percent"
+}
+
+# The same still minute on the Devices tab in several trial builds of the app,
+# to see which part of that screen keeps the app busy: <device id> <folder>
+compare() {
+  if [ -n "$(git -C "$ios" status --porcelain -- RoomLeft)" ]; then
+    echo "error: the comparison rewrites ios/RoomLeft, which has changes that are not committed"
+    failed=1
+    return 0
+  fi
+  made="$app"
+  mkdir -p "$work/trial/kept"
+  cp -R "$made" "$work/trial/kept/RoomLeft.app"
+  for variant in ${VARIANTS:-$(python3 "$here/variants.py" --list)}; do
+    python3 "$here/variants.py" "$variant" "$ios"
+    built=0
+    xcodebuild -project "$ios/RoomLeft.xcodeproj" -target RoomLeft -configuration Release -sdk iphonesimulator \
+      ARCHS="$arch" ONLY_ACTIVE_ARCH=NO SYMROOT="$work/products" OBJROOT="$work/objects" build \
+      > "$out/build-$variant.log" 2>&1 && built=1
+    git -C "$ios" checkout -q -- RoomLeft
+    if [ "$built" = 0 ]; then
+      echo "-- $variant did not build"; grep -E "error" "$out/build-$variant.log" | head -10; failed=1
+      continue
+    fi
+    rm -rf "$work/trial/$variant"
+    mkdir -p "$work/trial/$variant" "$2/$variant"
+    cp -R "$made" "$work/trial/$variant/RoomLeft.app"
+    app="$work/trial/$variant/RoomLeft.app"
+    (gauge "$2/$variant" at-glance 10; gauge "$2/$variant" at-devices 24) &
+    gauging=$!
+    walk "$1" "$2/$variant" testStill
+    touch "$2/$variant/over"
+    wait "$gauging" 2> /dev/null || true
+    echo "-- $variant: home screen $(cat "$2/$variant/at-glance.percent" 2> /dev/null || echo "?")%," \
+      "Devices $(cat "$2/$variant/at-devices.percent" 2> /dev/null || echo "?")% of one processor"
+  done
+  app="$work/trial/kept/RoomLeft.app"
+}
+
 device() {
   kind="$1"
   udid="$(pick "$1" "$2")"
@@ -203,6 +257,7 @@ device() {
   done
   look=light
   xcrun simctl ui "$udid" appearance light || true
+  case " $walks " in *" still "*) compare "$udid" "$folder/still" ;; esac
   case " $walks " in *" text "*)
     for text in extra-extra-extra-large accessibility-extra-large; do
       xcrun simctl ui "$udid" content_size "$text" || echo "warning: could not set the text size to $text"
@@ -215,6 +270,7 @@ device() {
 }
 
 # WALKS, KINDS and LOOKS narrow a run, and FILM=1 keeps recordings of the sample walk.
+# The walk named "still" is only run when asked for: it compares trial builds.
 walks="${WALKS:-sample live devices text}"
 kinds="${KINDS:-iPhone iPad}"
 looks="${LOOKS:-light dark}"

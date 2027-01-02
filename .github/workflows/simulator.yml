@@ -11,7 +11,7 @@ permissions:
 jobs:
   walk:
     runs-on: macos-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,9 +22,9 @@ jobs:
           workspaces: ios/native
       - name: Use Room Left on an iPhone and an iPad simulator
         env:
-          WALKS: devices sample
+          WALKS: still sample
           KINDS: iPhone
-          LOOKS: light
+          LOOKS: dark
         run: ios/Walk/run.sh "$RUNNER_TEMP/walk"
       - uses: actions/upload-artifact@v4
         if: always()

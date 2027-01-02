@@ -304,4 +304,24 @@ final class Walk: XCTestCase {
         }
         app.terminate()
     }
+
+    /// The Devices tab held still, so `run.sh` can measure how busy it keeps the app.
+    @MainActor
+    func testStill() throws {
+        guard let host = given["HOST"], !host.isEmpty, let folder = given["SHOTS"] else {
+            throw XCTSkip("No stand-in server to connect to")
+        }
+        func mark(_ name: String) {
+            FileManager.default.createFile(atPath: folder + "/" + name, contents: nil)
+        }
+        connect(host, pictures: false)
+        Thread.sleep(forTimeInterval: 3)
+        mark("at-glance")
+        Thread.sleep(forTimeInterval: 14)
+        tab("Devices")
+        mark("at-devices")
+        Thread.sleep(forTimeInterval: 30)
+        shot("still-devices")
+        app.terminate()
+    }
 }
