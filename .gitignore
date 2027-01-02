@@ -20,3 +20,4 @@ Thumbs.db
 /android/**/__pycache__/
 /ios/native/target/
 /ios/build/
+/ios/Walk/Walk.xcodeproj/

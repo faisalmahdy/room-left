@@ -1,0 +1,24 @@
+# The project around Walk.swift, the test that uses Room Left on a simulator.
+# XcodeGen turns this into Walk.xcodeproj. run.sh does that and runs the test.
+name: Walk
+targets:
+  Walk:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - Walk.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.RoomLeftWalk
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  Walk:
+    build:
+      targets:
+        Walk: [test]
+    test:
+      targets:
+        - Walk

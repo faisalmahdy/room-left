@@ -1,0 +1,30 @@
+name: iPhone simulator
+
+# A one-off run of the iPhone and iPad app on simulators, from this branch only.
+on:
+  push:
+    branches: [ios/simulator-run]
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ios/native
+      - name: Use Room Left on an iPhone and an iPad simulator
+        run: ios/Walk/run.sh "$RUNNER_TEMP/walk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-left-ios-simulator
+          path: ${{ runner.temp }}/walk/out
+          if-no-files-found: warn
