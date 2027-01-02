@@ -101,6 +101,28 @@ sys.exit("error: no " + kind + " simulator is installed")
 ' "$1" "$2"
 }
 
+# Notes how busy the app is every few seconds. When it is very busy, also
+# notes what it is doing, a few times at most.
+observe() {
+  while :; do
+    pid="$(pgrep -x RoomLeft | head -1 || true)"
+    if [ -n "$pid" ]; then
+      cpu="$(ps -o %cpu= -p "$pid" 2> /dev/null | tr -d ' ' || true)"
+      echo "$(date +%H:%M:%S) $cpu" >> "$1/cpu.log"
+      case "${cpu%%.*}" in
+        '' | [0-9] | [1-3][0-9]) ;;
+        *)
+          taken="$(find "$1" -name 'busy-*.txt' | wc -l | tr -d ' ')"
+          if [ "$taken" -lt 3 ]; then
+            sample "$pid" 3 -file "$1/busy-$((taken + 1)).txt" > /dev/null 2>&1 ||
+              sudo sample "$pid" 3 -file "$1/busy-$((taken + 1)).txt" > /dev/null 2>&1 || true
+          fi ;;
+      esac
+    fi
+    sleep 4
+  done
+}
+
 # One walk: <device id> <folder> <test> [recording]
 walk() {
   phone="$1"
@@ -116,6 +138,8 @@ walk() {
     recorder=$!
     sleep 2
   fi
+  observe "$shots" &
+  observer=$!
   TEST_RUNNER_SHOTS="$shots" TEST_RUNNER_HOST="$host" TEST_RUNNER_OFFLINE="$work/offline" TEST_RUNNER_TEXT="${text:-}" \
     xcodebuild test-without-building -project "$here/Walk.xcodeproj" -scheme Walk \
     -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/derived" \
@@ -124,6 +148,8 @@ walk() {
       echo "-- $name reported problems:"
       grep -E "error:|XCTAssert|failed|Could not" "$shots/test.log" | head -40 || true
     }
+  kill "$observer" 2> /dev/null || true
+  wait "$observer" 2> /dev/null || true
   rm -f "$work/offline"
   if [ -n "$recorder" ]; then
     kill -INT "$recorder" 2> /dev/null || true
@@ -134,7 +160,8 @@ walk() {
     xcrun xcresulttool export attachments --path "$shots/result.xcresult" --output-path "$shots" > /dev/null 2>&1 || true
   fi
   pictures="$(find "$shots" -name '*.png' | wc -l | tr -d ' ')"
-  echo "-- $name: $pictures pictures"
+  busiest="$(sort -k2 -n -r "$shots/cpu.log" 2> /dev/null | head -1 | cut -d' ' -f2)"
+  echo "-- $name: $pictures pictures, busiest moment ${busiest:-?}% of one processor"
   # A walk that ran nothing must not pass for one that went well.
   if ! grep -q "Test Case .*$name.* passed" "$shots/test.log" || [ "$pictures" -eq 0 ]; then
     grep -q "Test Case .*$name" "$shots/test.log" || { echo "error: $name did not run"; tail -20 "$shots/test.log"; }
@@ -165,20 +192,29 @@ device() {
   fi
   xcrun simctl terminate "$udid" "$id" || true
 
-  walk "$udid" "$folder/sample" testSample "${3:+$folder/sample.mov}"
-  walk "$udid" "$folder/live" testLive "${3:+$folder/live.mov}"
-  for text in extra-extra-extra-large accessibility-extra-large; do
-    xcrun simctl ui "$udid" content_size "$text" || echo "warning: could not set the text size to $text"
-    walk "$udid" "$folder/text-$text" testLargeText
-  done
-  text=""
-  xcrun simctl ui "$udid" content_size large || true
+  case " $walks " in *" sample "*) walk "$udid" "$folder/sample" testSample "${3:+$folder/sample.mov}" ;; esac
+  case " $walks " in *" live "*) walk "$udid" "$folder/live" testLive ;; esac
+  case " $walks " in *" devices "*) walk "$udid" "$folder/devices" testLiveDevices ;; esac
+  case " $walks " in *" text "*)
+    for text in extra-extra-extra-large accessibility-extra-large; do
+      xcrun simctl ui "$udid" content_size "$text" || echo "warning: could not set the text size to $text"
+      walk "$udid" "$folder/text-$text" testLargeText
+    done
+    text=""
+    xcrun simctl ui "$udid" content_size large || true ;;
+  esac
   xcrun simctl shutdown "$udid" || true
 }
 
-xcrun simctl list devices available
-device iPhone "iPhone 17 Pro|iPhone 17|iPhone 16 Pro|iPhone 16|iPhone 15" record
-device iPad "iPad Air 11-inch (M3)|iPad (A16)|iPad Air 11-inch (M2)|iPad Pro 11-inch (M5)|iPad Pro 11-inch (M4)"
+# WALKS and KINDS narrow a run, and FILM=1 keeps a recording of the sample walk.
+walks="${WALKS:-sample live devices text}"
+kinds="${KINDS:-iPhone iPad}"
+case " $kinds " in *" iPhone "*)
+  device iPhone "iPhone 17 Pro|iPhone 17|iPhone 16 Pro|iPhone 16|iPhone 15" ${FILM:+record} ;;
+esac
+case " $kinds " in *" iPad "*)
+  device iPad "iPad Air 11-inch (M3)|iPad (A16)|iPad Air 11-inch (M2)|iPad Pro 11-inch (M5)|iPad Pro 11-inch (M4)" ;;
+esac
 
 # A crash leaves a report behind even when a later step went well.
 mkdir -p "$out/crashes"

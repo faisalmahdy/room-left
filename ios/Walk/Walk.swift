@@ -202,19 +202,18 @@ final class Walk: XCTestCase {
         app.terminate()
     }
 
-    /// Connect to the stand-in server, sync, set a date, lose the server and leave it.
+    /// From the welcome screen to the first readings of the stand-in server.
     @MainActor
-    func testLive() throws {
-        guard let host = given["HOST"], !host.isEmpty else { throw XCTSkip("No stand-in server to connect to") }
+    private func connect(_ host: String, pictures: Bool) {
         begin()
         press(app.buttons["Connect server"], "Connect server", wait: 30)
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "The server sheet did not open")
-        shot("server-sheet")
+        if pictures { shot("server-sheet") }
         field.tap()
         Thread.sleep(forTimeInterval: 1)
         field.typeText(host)
-        shot("server-sheet-filled")
+        if pictures { shot("server-sheet-filled") }
         let bar = app.navigationBars.buttons["Connect"]
         press(bar.exists ? bar : app.buttons["Connect"].firstMatch, "Connect")
 
@@ -227,14 +226,19 @@ final class Walk: XCTestCase {
                 break
             }
         }
-        shot("live-just-connected")
+        if pictures { shot("live-just-connected") }
         let synced = button(startingWith: "Codex 1").waitForExistence(timeout: 60)
         XCTAssertTrue(synced, "The first sync showed no accounts")
+    }
+
+    /// Connect to the stand-in server, sync, set a date, lose the server and leave it.
+    @MainActor
+    func testLive() throws {
+        guard let host = given["HOST"], !host.isEmpty else { throw XCTSkip("No stand-in server to connect to") }
+        connect(host, pictures: true)
         page("live-glance")
         tab("Limits")
         page("live-limits", most: 12)
-        tab("Devices")
-        page("live-devices")
         tab("Dates")
         page("live-dates")
 
@@ -271,11 +275,7 @@ final class Walk: XCTestCase {
             shot("offline-glance")
             tab("Limits")
             shot("offline-limits")
-            tab("Devices")
-            Thread.sleep(forTimeInterval: 8)
-            shot("offline-devices")
             try? FileManager.default.removeItem(atPath: flag)
-            tab("Limits")
             press(app.buttons["Sync now"], "Sync now")
             XCTAssertTrue(words("Synced").waitForExistence(timeout: 30), "The app did not recover when the server came back")
             shot("back-online-limits")
@@ -288,7 +288,7 @@ final class Walk: XCTestCase {
         page("dark-live-glance", most: 4)
         tab("Limits")
         page("dark-live-limits", most: 5)
-        for place in ["Devices", "Dates", "Settings"] {
+        for place in ["Dates", "Settings"] {
             tab(place)
             shot("dark-live-" + place.lowercased())
         }
@@ -303,6 +303,29 @@ final class Walk: XCTestCase {
                           "The welcome screen did not return")
             shot("dark-after-disconnect")
         }
+        XCUIDevice.shared.appearance = .light
+        app.terminate()
+    }
+
+    /// The Devices tab with the server's machines on it, then without the server.
+    @MainActor
+    func testLiveDevices() throws {
+        guard let host = given["HOST"], !host.isEmpty else { throw XCTSkip("No stand-in server to connect to") }
+        connect(host, pictures: false)
+        tab("Devices")
+        shot("live-devices")
+        // Long enough for one machine's reading to go stale and for two more polls.
+        Thread.sleep(forTimeInterval: 30)
+        shot("live-devices-half-a-minute-later")
+        page("live-devices-scrolled", most: 5)
+        if let flag = given["OFFLINE"], FileManager.default.createFile(atPath: flag, contents: nil) {
+            Thread.sleep(forTimeInterval: 16)
+            shot("offline-devices")
+            try? FileManager.default.removeItem(atPath: flag)
+        }
+        XCUIDevice.shared.appearance = .dark
+        Thread.sleep(forTimeInterval: 14)
+        shot("dark-live-devices")
         XCUIDevice.shared.appearance = .light
         app.terminate()
     }
